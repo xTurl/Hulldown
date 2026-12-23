@@ -45,6 +45,18 @@ function battle(overrides: Partial<BattleRecord> = {}): BattleRecord {
 }
 
 describe('resolveAbandonedDelta', () => {
+  it('rejects fractional, non-finite and impossible survival changes in both reconstruction methods', () => {
+    const prev = snapshot({
+      battles: 0, wins: 0, losses: 0, survivedBattles: 0, damageDealt: 0, frags: 0, spotted: 0,
+      droppedCapturePoints: 0, xp: 0, assistedDamage: 0,
+    });
+    for (const patch of [{ survivedBattles: -1 }, { survivedBattles: 2 }, { damageDealt: NaN }, { frags: 1.5 }]) {
+      const current = { ...prev, battles: 1, wins: 1, ...patch };
+      expect(resolveAbandonedDelta(prev, current, [battle()])).toBeNull();
+      expect(resolveFromLifetimeRemainder(current, [battle()])).toBeNull();
+    }
+  });
+
   it('resolves using a baseline from before the battle count jumped (EBR-style case)', () => {
     // Many post-battle snapshots at 829 battles; baseline must be the 828 row.
     const prev = snapshot({

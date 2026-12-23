@@ -1,412 +1,599 @@
 <script setup lang="ts">
-import { ref, computed, onActivated } from 'vue';
-import { useRouter } from 'vue-router';
-import type { FreeAIFeatureUsage, WeeklyCoachReport } from '../../shared/types';
-import { getWrColor } from '../../shared/utils/wn8';
-import FreeAIUsageBadge from '../components/FreeAIUsageBadge.vue';
+import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue';
+import type { BattleRecord, SessionReview, WeeklyCoachReport } from '../../shared/types';
+import { normalizeMapName } from '../../shared/utils/mapNames';
+import { useRoute, useRouter } from 'vue-router';
+import { useGoal } from '../composables/useGoal';
+import { useScanStore } from '../stores/scan';
+import { drillFromInsight, criterion, type Goal } from '../utils/drill';
+import { date, number } from '../utils/format';
+import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import CoachTimeline from '../components/CoachTimeline.vue';
+import EvidenceList from '../components/EvidenceList.vue';
+import Wn8Lab from '../components/Wn8Lab.vue';
+import DrillHistory from '../components/DrillHistory.vue';
+import Icon from '../components/Icon.vue';
+import DrillDialog from '../components/DrillDialog.vue';
 
-const router = useRouter();
-
-const report = ref<WeeklyCoachReport | null>(null);
-const loading = ref(false);
-const error = ref<string | null>(null);
-
-// AI works out of the box via Hulldown's free built-in AI; this only fires
-// when the free tier's fair-use limit is hit or the build has no proxy
-// configured at all — either way, adding an own Claude key is the fix.
-const aiUpsell = computed(() => error.value?.includes('Claude API key in Settings') ?? false);
-
-// null while using an own Claude key (unlimited — nothing to show) or before the first fetch resolves.
-const reportUsage = ref<FreeAIFeatureUsage | null>(null);
-
-async function refreshUsage() {
-  try {
-    const usage = await window.api.getAIUsage();
-    reportUsage.value = usage?.features['weekly-coach'] ?? null;
-  } catch {
-    reportUsage.value = null;
+const scan = useScanStore();
+const { run } = useGoal();
+const route = useRoute(),
+  router = useRouter();
+const tab = computed(() =>
+  route.query.tab === 'lab' || route.query.tab === 'history' ? route.query.tab : 'review',
+);
+function go(to: 'review' | 'history' | 'lab') {
+  void router.push({ path: '/coach', query: to === 'review' ? {} : { tab: to } });
+}
+const period = ref<'last' | 7 | 30>(7);
+const choice = ref('');
+const options = computed(() => review.value?.insights ?? []);
+const selection = computed(
+  () => options.value.find((i) => i.family + '/' + i.kind + '/' + i.key === choice.value) ?? options.value[0],
+);
+const report = shallowRef<WeeklyCoachReport | null>(null);
+const review = shallowRef<SessionReview | null>(null);
+const battle = shallowRef<BattleRecord | null>(null);
+const highlight = ref<number | null>(null);
+const pendingGoal = shallowRef<Goal | null>(null);
+const week = ref('');
+watch(() => route.fullPath, () => {
+  if (route.path === '/coach' && route.query.weekly === '1') {
+    period.value = 7;
+    week.value = '';
   }
+}, { immediate: true });
+function lastWeek() {
+  period.value = 7;
+  week.value = '';
 }
-
-function goToSettings() {
-  router.push('/settings');
+function selectPeriod(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  if (value === '7' || value === '30' || value === 'last') {
+    period.value = value === 'last' ? value : value === '7' ? 7 : 30;
+    week.value = '';
+  } else week.value = value;
 }
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function formatPeriod(startMs: number, endMs: number): string {
-  const start = new Date(startMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const end = new Date(endMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${start} – ${end}`;
-}
-
-function deltaTone(delta: string): 'up' | 'down' | 'neutral' {
-  const t = delta.trim();
-  if (t.startsWith('+')) return 'up';
-  if (t.startsWith('-') || t.startsWith('−')) return 'down';
-  return 'neutral';
-}
-
-const hasReport = computed(() => report.value !== null);
-
-async function generate(force = false) {
-  loading.value = true;
-  error.value = null;
-  try {
-    report.value = await window.api.getWeeklyReport(force);
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    loading.value = false;
-    void refreshUsage();
-  }
-}
-
-let initialized = false;
-onActivated(async () => {
-  void refreshUsage();
-  if (initialized) return;
-  initialized = true;
-  loading.value = true;
-  error.value = null;
-  try {
-    report.value = await window.api.getWeeklyReport(false);
-  } catch (e) {
-    report.value = null;
-    const msg = e instanceof Error ? e.message : String(e);
-    // Only surface real failures — "No battles this week" on first open is expected.
-    if (!msg.includes('No battles this week')) error.value = msg;
-  } finally {
-    loading.value = false;
+const history = ref<{ isoWeek: string; createdAt: number }[]>([]);
+const historyFailed = ref(false);
+const older = ref(false);
+const readingHistory = ref(false);
+const pageSize = 50;
+const relatedGuide = computed(() => {
+  switch (goal.value?.kind) {
+    case 'opening': return ['map-awareness', 'Map awareness'];
+    case 'damage': return ['damage-trading', 'Trading damage'];
+    case 'accuracy': return ['hull-down', 'Hull-down positions'];
+    case 'penetration': return ['ammo-types', 'Ammunition'];
+    case 'assist': return ['spotting', 'Spotting'];
+    default: return null;
   }
 });
+const error = ref('');
+const loading = ref(true);
+const active = ref(true);
+const retry = ref(0);
+const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const drill = computed(() => selection.value && drillFromInsight(selection.value));
+const goal = computed(() => drill.value?.goal);
+const timeline = computed(() => {
+  const d = drill.value;
+  if (!d || !review.value || !d.insight || d.insight.family === 'class' || d.insight.family === 'highlight')
+    return [];
+  const first = d.evidence[0];
+  return review.value.chart.filter(
+    (b) =>
+      b.tankKey === d.goal.key &&
+      (!first || b.battleType === first.battleType) &&
+      (['opening', 'vehicle', 'shooting', 'trend'].includes(d.insight!.family) ||
+        d.insight!.evidenceIds.includes(b.id)),
+  );
+});
+const custom = computed<Goal | null>(() => {
+  const g = goal.value;
+  if (!g) return null;
+  const recent = review.value?.comparisons.find((c) => c.key === g.key)?.recent;
+  if (g.kind === 'opening' || selection.value?.canTrain === false) {
+    return {
+      key: g.key,
+      name: g.name,
+      title: 'Practise consistent damage',
+      kind: 'damage',
+      target: !recent || recent.battles < 4 ? 1 : Math.max(1, recent.avgDamage),
+      instruction:
+        !recent || recent.battles < 4
+          ? 'Start with one damaging shot. A larger sample will give you a personal target.'
+          : 'Before moving, look for a second firing lane. Try to match your recent damage in four battles.',
+    };
+  }
+  return {
+    key: g.key,
+    name: g.name,
+    title: 'Protect the opening',
+    kind: 'opening',
+    target: 120,
+    instruction: 'Before the first shot, find a route back into cover. Keep contributing damage or assist.',
+  };
+});
+const top = computed(() => report.value?.highlightBattle);
+async function openTop() {
+  if (!top.value) return;
+  try {
+    const [row] = await window.api.getEvidence(top.value.arenaId);
+    if (!row) throw new Error();
+    battle.value = row;
+  } catch {
+    error.value = 'This battle is unavailable.';
+  }
+}
+const tanks = computed(() => (report.value ? [...report.value.focusTanks, ...report.value.restTanks] : []));
+const maps = computed(() =>
+  report.value
+    ? [...report.value.mapPlaybook, ...report.value.mapsToAvoid.map((m) => ({ ...m, tip: m.reason }))]
+    : [],
+);
+
+onActivated(() => {
+  active.value = true;
+});
+onDeactivated(() => {
+  active.value = false;
+  battle.value = null;
+  pendingGoal.value = null;
+  highlight.value = null;
+});
+
+// Read one extra row so exactly 50 entries do not offer an empty page.
+// Historical reports are immutable and this view is keyed by account.
+async function readArchive() {
+  if (readingHistory.value) return;
+  readingHistory.value = true;
+  try {
+    const page = await window.api.getReportHistory(pageSize + 1, history.value.length);
+    history.value.push(...page.slice(0, pageSize));
+    older.value = page.length > pageSize;
+    historyFailed.value = false;
+  } catch {
+    historyFailed.value = true;
+  } finally {
+    readingHistory.value = false;
+  }
+}
+void readArchive();
+
+// Selecting a saved report is read-only. A new scan refreshes the rolling
+// report in place and never changes the historical report under the reader.
+watch(
+  [active, week, period, tab, () => (week.value ? null : scan.battlesVersion), retry],
+  async ([show, selected, range, view], previous, cleanup) => {
+    if (!show || view !== 'review') return;
+    let cancelled = false;
+    cleanup(() => {
+      cancelled = true;
+    });
+    if (previous?.[1] !== selected || previous?.[2] !== range) {
+      choice.value = '';
+      report.value = null;
+      review.value = null;
+      battle.value = null;
+      highlight.value = null;
+    }
+    loading.value = true;
+    error.value = '';
+    try {
+      const [result, data] = selected
+        ? ([await window.api.getHistoricalReport(selected), null] as const)
+        : await Promise.all([
+            range === 7 ? window.api.getLocalWeeklyReport() : null,
+            window.api.getSessionReview({ period: range, reportsOnly: true, limit: 1 }),
+          ]);
+      if (!cancelled) {
+        report.value = result;
+        review.value = data;
+      }
+    } catch (e) {
+      if (!cancelled) error.value = e instanceof Error ? e.message : 'Could not load the report.';
+    } finally {
+      if (!cancelled) loading.value = false;
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <div class="p-6 w-full max-w-5xl mx-auto space-y-5">
-
-    <!-- Header -->
-    <div class="flex items-start justify-between gap-4 flex-wrap">
-      <div>
-        <h2 class="text-2xl font-bold text-fg">Coach</h2>
-        <p class="text-sm text-muted mt-0.5">Your weekly action plan</p>
-      </div>
-      <div class="flex items-center gap-3 shrink-0 flex-wrap justify-end">
-        <FreeAIUsageBadge
-          v-if="reportUsage"
-          :remaining="reportUsage.remaining"
-          :limit="reportUsage.limit"
-          label="reports"
-          :global-available="reportUsage.globalAvailable"
-        />
-        <div v-if="hasReport && !loading" class="flex items-center gap-3">
-          <span class="text-xs text-faint">
-            {{ formatPeriod(report!.periodStartMs, report!.periodEndMs) }}
-            <span class="mx-1">·</span>
-            Generated {{ formatDate(report!.generatedAt) }}
-          </span>
-          <button
-          @click="generate(true)"
-          class="text-xs text-gold hover:text-gold-dim disabled:text-faint transition-colors px-2 py-1 rounded hover:bg-sub"
-        >
-          Re-generate
-        </button>
+  <div class="page coach">
+    <header class="page-head">
+      <div class="tools">
+        <h2>Coach</h2>
+        <div class="tabs" aria-label="Coach tools">
+          <button :aria-pressed="tab === 'review'" @click="go('review')">Review</button>
+          <button :aria-pressed="tab === 'lab'" @click="go('lab')">WN8 lab</button>
+          <button :aria-pressed="tab === 'history'" @click="go('history')">Drill history</button>
         </div>
       </div>
-    </div>
-
-    <!-- Loading -->
-    <div v-if="loading" class="space-y-4">
-      <div class="bg-card border border-line rounded-xl p-6 animate-pulse">
-        <div class="h-4 bg-sub rounded w-3/4" />
-      </div>
-      <div class="grid grid-cols-2 gap-4">
-        <div class="bg-card border border-line rounded-xl p-5 animate-pulse space-y-3">
-          <div class="h-3 bg-sub rounded w-1/3" />
-          <div class="h-3 bg-sub rounded w-4/5" />
-          <div class="h-3 bg-sub rounded w-3/5" />
-        </div>
-        <div class="bg-card border border-line rounded-xl p-5 animate-pulse space-y-3">
-          <div class="h-3 bg-sub rounded w-1/3" />
-          <div class="h-3 bg-sub rounded w-4/5" />
-          <div class="h-3 bg-sub rounded w-3/5" />
-        </div>
-      </div>
-      <p class="text-center text-sm text-muted">Analyzing your week...</p>
-    </div>
-
-    <!-- Error -->
-    <div v-else-if="error" class="bg-card border border-line rounded-xl p-6 text-center space-y-3">
-      <template v-if="error.includes('No battles this week')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-          class="w-12 h-12 mx-auto text-faint">
-          <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-          <rect x="9" y="3" width="6" height="4" rx="1" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        <p class="text-fg font-medium">No battles this week yet</p>
-        <p class="text-sm text-muted">Play some tanks first, then come back for your report.</p>
-      </template>
-      <template v-else-if="aiUpsell">
-        <p class="text-fg font-medium">Free AI is unavailable right now</p>
-        <p class="text-sm text-muted">{{ error }}</p>
-        <button
-          @click="goToSettings"
-          class="mt-2 px-4 py-2 text-sm bg-gold-bg text-gold border border-gold/30 hover:opacity-80 transition-opacity rounded-lg"
+      <div class="tools">
+        <select
+          v-if="tab === 'review'"
+          class="field"
+          aria-label="Review period"
+          :value="week || period"
+          @change="selectPeriod"
         >
-          Go to Settings
+          <option value="last">Last session</option>
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <optgroup v-if="history.length" label="Saved reports">
+            <option v-for="h of history" :key="h.isoWeek" :value="h.isoWeek">
+              {{ h.isoWeek }} · {{ date.format(h.createdAt) }}
+            </option>
+          </optgroup>
+        </select>
+        <button v-if="tab === 'review' && older && !historyFailed" class="action" :disabled="readingHistory" @click="readArchive">
+          Load older weeks
         </button>
-      </template>
-      <template v-else>
-        <p class="text-fg font-medium">Something went wrong</p>
-        <p class="text-sm text-muted">{{ error }}</p>
-        <button
-          @click="generate(false)"
-          class="mt-2 px-4 py-2 text-sm bg-gold-bg text-gold border border-gold/30 hover:opacity-80 transition-opacity rounded-lg"
-        >
-          Retry
-        </button>
-      </template>
-    </div>
-
-    <!-- Generate CTA -->
-    <div v-else-if="!hasReport" class="bg-card border border-line rounded-xl p-8 text-center space-y-4 max-w-lg mx-auto">
-      <FreeAIUsageBadge
-        v-if="reportUsage"
-        :remaining="reportUsage.remaining"
-        :limit="reportUsage.limit"
-        label="reports"
-        :global-available="reportUsage.globalAvailable"
-        variant="prominent"
-      />
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-        class="w-14 h-14 mx-auto text-gold">
-        <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-        <rect x="9" y="3" width="6" height="4" rx="1" />
-        <path d="M9 12l2 2 4-4" />
-      </svg>
-      <div>
-        <p class="text-lg font-semibold text-fg">Get your weekly action plan</p>
-        <p class="text-sm text-muted mt-1">Tanks to focus on, tanks to rest, maps to target. Takes ~10 seconds.</p>
+        <router-link class="btn" to="/tutorials">Guides <Icon name="next" /></router-link>
       </div>
-      <button
-        @click="generate(false)"
-        class="px-6 py-2.5 bg-gold-bg text-gold border border-gold/30 hover:opacity-80 transition-opacity rounded-lg font-medium"
-      >
-        Generate report
+    </header>
+
+    <DrillHistory v-if="tab === 'history'" @train="pendingGoal = $event" @explore="go('review')" />
+    <template v-else>
+      <button v-if="run" class="active-run spread" @click="go('history')">
+        <b>{{ run.finished ? 'Completed · ' + date.format(run.battles.at(-1)!.playedAt) : 'On monitor' }} · {{ run.goal.name }} · {{ criterion(run.goal) }}</b>
+        <span>{{ run.battles.length }}/5 reports →</span>
       </button>
-    </div>
-
-    <!-- Report -->
-    <template v-else-if="hasReport && !loading">
-
-      <!-- Headline summary -->
-      <div class="bg-card border border-line rounded-xl px-5 py-4">
-        <p class="text-base text-fg leading-relaxed">{{ report!.summary }}</p>
-      </div>
-
-      <!-- One thing to fix (hero CTA) -->
-      <div class="rounded-xl px-5 py-4 border border-gold/30 bg-gold-bg">
-        <div class="flex items-start gap-3">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-            class="w-5 h-5 mt-0.5 shrink-0 text-gold">
-            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-          </svg>
-          <div>
-            <p class="text-[11px] font-semibold text-gold uppercase tracking-wider mb-1">Do this first</p>
-            <p class="text-sm text-fg leading-relaxed">{{ report!.oneThingToFix }}</p>
-          </div>
+      <Wn8Lab v-if="tab === 'lab'" @train="pendingGoal = $event" />
+      <template v-else>
+        <div v-if="historyFailed" class="error-line spread" role="alert">
+          Saved reports are unavailable. <button class="action" @click="readArchive">Retry</button>
         </div>
-      </div>
-
-      <!-- Tanks: focus + rest -->
-      <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr))">
-
-        <!-- Focus tanks -->
-        <div v-if="(report!.focusTanks?.length ?? 0) > 0" class="bg-card border border-line rounded-xl p-5">
-          <div class="flex items-center gap-2 mb-4">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-              class="w-4 h-4 text-emerald-400">
-              <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
-            </svg>
-            <h3 class="text-sm font-semibold text-fg">Keep grinding</h3>
-          </div>
-          <ul class="space-y-3">
-            <li v-for="(tank, i) in report!.focusTanks" :key="i"
-              class="bg-sub rounded-lg p-3 flex items-start gap-3">
-              <div class="shrink-0 text-xs font-bold px-2 py-1 rounded"
-                :class="deltaTone(tank.delta) === 'up' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-sub text-muted'">
-                {{ tank.delta }}
-              </div>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-fg truncate">{{ tank.tankName }}</p>
-                <p class="text-xs text-muted mt-0.5 leading-relaxed">{{ tank.reason }}</p>
-              </div>
-            </li>
-          </ul>
+        <div v-if="error" class="error-line spread" role="alert">
+          {{ error }} <button class="action" @click="retry++">Retry</button>
+        </div>
+        <div v-if="loading && !report && !review" class="blank" role="status">Reading battle reports…</div>
+        <div v-else-if="!report && !review?.reports.battles && !error && (week || !scan.error)" class="blank">
+          <template v-if="week">
+            <h3>This saved report is unavailable</h3>
+            <button class="btn mt-3" @click="lastWeek">Return to last 7 days</button>
+          </template>
+          <template v-else>
+            <h3>No complete Random Battle reports in this period</h3>
+            <p>
+              Finish a Random Battle with replays enabled. If you left early, open the battle result in the garage
+              and scan again.
+            </p>
+            <div class="tools justify-center mt-4">
+              <button class="btn primary" :disabled="scan.scanning" @click="scan.scan()">
+                <Icon name="scan" /> Scan replays
+              </button>
+              <router-link class="btn" to="/settings">Check replay folder</router-link>
+            </div>
+          </template>
         </div>
 
-        <!-- Rest tanks -->
-        <div v-if="(report!.restTanks?.length ?? 0) > 0" class="bg-card border border-line rounded-xl p-5">
-          <div class="flex items-center gap-2 mb-4">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-              class="w-4 h-4 text-amber-400">
-              <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
-            </svg>
-            <h3 class="text-sm font-semibold text-fg">Rest this week</h3>
-          </div>
-          <ul class="space-y-3">
-            <li v-for="(tank, i) in report!.restTanks" :key="i"
-              class="bg-sub rounded-lg p-3 flex items-start gap-3">
-              <div class="shrink-0 text-xs font-bold px-2 py-1 rounded bg-amber-500/10 text-amber-400">
-                {{ tank.delta }}
-              </div>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-fg truncate">{{ tank.tankName }}</p>
-                <p class="text-xs text-muted mt-0.5 leading-relaxed">{{ tank.reason }}</p>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Map playbook -->
-      <div v-if="(report!.mapPlaybook?.length ?? 0) > 0" class="bg-card border border-line rounded-xl p-5">
-        <div class="flex items-center gap-2 mb-4">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-            class="w-4 h-4 text-gold">
-            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-            <line x1="8" y1="2" x2="8" y2="18" /><line x1="16" y1="6" x2="16" y2="22" />
-          </svg>
-          <h3 class="text-sm font-semibold text-fg">Map playbook</h3>
-        </div>
-        <ul class="space-y-2.5">
-          <li v-for="(m, i) in report!.mapPlaybook" :key="i"
-            class="border border-line rounded-lg px-3 py-2.5 flex items-start gap-3">
-            <div class="shrink-0 min-w-[48px] text-center">
-              <div class="text-base font-bold tabular-nums" :style="{ color: getWrColor(m.winRate) }">
-                {{ Math.round(m.winRate) }}%
-              </div>
-              <div class="text-[10px] text-faint uppercase tracking-wider">WR</div>
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-fg">{{ m.mapName }}</p>
-              <p class="text-xs text-muted mt-0.5 leading-relaxed">{{ m.tip }}</p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <!-- Maps to avoid -->
-      <div v-if="(report!.mapsToAvoid?.length ?? 0) > 0" class="bg-card border border-line rounded-xl p-5">
-        <div class="flex items-center gap-2 mb-4">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            class="w-4 h-4 text-red-400">
-            <circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-          </svg>
-          <h3 class="text-sm font-semibold text-fg">Reroll these</h3>
-        </div>
-        <ul class="space-y-2.5">
-          <li v-for="(m, i) in report!.mapsToAvoid" :key="i"
-            class="border border-line rounded-lg px-3 py-2.5 flex items-start gap-3">
-            <div class="shrink-0 min-w-[48px] text-center">
-              <div class="text-base font-bold tabular-nums" :style="{ color: getWrColor(m.winRate) }">
-                {{ Math.round(m.winRate) }}%
-              </div>
-              <div class="text-[10px] text-faint uppercase tracking-wider">WR</div>
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-fg">{{ m.mapName }}</p>
-              <p class="text-xs text-muted mt-0.5 leading-relaxed">{{ m.reason }}</p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <!-- Common mistakes -->
-      <div v-if="(report!.commonMistakes?.length ?? 0) > 0" class="bg-card border border-line rounded-xl p-5">
-        <div class="flex items-center gap-2 mb-4">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-            class="w-4 h-4 text-amber-400">
-            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-          <h3 class="text-sm font-semibold text-fg">Patterns to break</h3>
-        </div>
-        <ul class="space-y-3">
-          <li v-for="(m, i) in report!.commonMistakes" :key="i"
-            class="border border-line rounded-lg overflow-hidden">
-            <div class="px-3 py-2.5 bg-sub border-b border-line">
-              <p class="text-sm font-semibold text-fg">{{ m.pattern }}</p>
-              <p class="text-xs text-muted mt-0.5 font-mono">{{ m.evidence }}</p>
-            </div>
-            <div class="px-3 py-2.5 flex items-start gap-2.5">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                class="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              <p class="text-xs text-fg leading-relaxed">{{ m.fix }}</p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <!-- Highlight battle -->
-      <div v-if="report!.highlightBattle" class="bg-card border border-line rounded-xl p-5">
-        <div class="flex items-center gap-2 mb-3">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-            class="w-4 h-4 text-gold">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-          </svg>
-          <h3 class="text-sm font-semibold text-fg">Battle of the week</h3>
-        </div>
-        <div class="flex items-center justify-between gap-4 flex-wrap">
-          <div class="min-w-0">
-            <p class="text-base font-semibold text-fg">{{ report!.highlightBattle.tankName }}</p>
-            <p class="text-sm text-muted">{{ report!.highlightBattle.mapName }}</p>
-          </div>
-          <div class="flex items-center gap-4">
-            <div class="text-center">
-              <div class="text-lg font-bold text-fg tabular-nums">{{ report!.highlightBattle.damage.toLocaleString() }}</div>
-              <div class="text-[10px] text-faint uppercase tracking-wider">Damage</div>
-            </div>
-            <div class="text-center">
-              <div class="text-lg font-bold text-fg tabular-nums">{{ report!.highlightBattle.frags }}</div>
-              <div class="text-[10px] text-faint uppercase tracking-wider">Frags</div>
-            </div>
-            <div
-              class="px-2.5 py-1 text-xs font-bold uppercase rounded"
-              :class="{
-                'bg-emerald-500/10 text-emerald-400': report!.highlightBattle.result === 'win',
-                'bg-red-500/10 text-red-400': report!.highlightBattle.result === 'loss',
-                'bg-sub text-muted': report!.highlightBattle.result === 'draw',
-              }"
+        <template v-else-if="report || review?.reports.battles">
+          <div v-if="options.length > 1" class="tools findings mb-4">
+            <label for="finding" class="metric-label">Explore</label>
+            <select
+              id="finding"
+              class="field"
+              :value="selection.family + '/' + selection.kind + '/' + selection.key"
+              @change="choice = ($event.target as HTMLSelectElement).value"
             >
-              {{ report!.highlightBattle.result }}
+              <option
+                v-for="(item, i) of options"
+                :key="i"
+                :value="item.family + '/' + item.kind + '/' + item.key"
+              >
+                {{ !i && item.canTrain ? 'Top pick' : item.family }} · {{ item.name }} · {{ item.title }}
+              </option>
+            </select>
+            <span v-if="review?.startedAt && review.endedAt" class="note ml-auto"
+              >{{ shortDate.formatRange(review.startedAt, review.endedAt) }} · {{ review.reports.battles }} full
+              {{ review.reports.battles === 1 ? 'report' : 'reports' }} / {{ review.total }} {{ review.total === 1 ? 'start' : 'starts' }}</span
+            >
+          </div>
+          <div class="overview">
+            <section v-if="drill && goal" class="drill">
+              <div class="spread">
+                <div class="eyebrow">{{ selection.canTrain ? 'Next five battles' : 'Observation' }}</div>
+                <b>{{ goal.name }}</b>
+              </div>
+              <h3 class="display">{{ goal.title }}</h3>
+              <p class="dim">{{ drill.reason }}</p>
+              <img
+                v-if="goal.kind === 'opening'"
+                width="430"
+                height="170"
+                src="../assets/position.svg"
+                alt="Tank using the crest of a ridge for cover"
+              />
+              <p>{{ goal.instruction }}</p>
+              <template v-if="selection.canTrain">
+                <b class="target">{{ criterion(goal) }}</b>
+                <button class="btn primary" @click="pendingGoal = goal">
+                  <Icon name="pin" /> {{ run && !run.finished ? 'Change drill' : 'Pin to monitor' }}
+                </button>
+              </template>
+              <button class="action" v-if="custom" @click="pendingGoal = custom">
+                {{ selection.canTrain ? 'Alternative' : 'Starter drill' }} ·
+                {{ custom.kind === 'opening' ? 'Survive or last 2:00' : custom.target === 1 ? 'At least 1 damage' : criterion(custom) }}
+              </button>
+              <p v-if="custom?.kind === 'damage' && custom.target === 1" class="note">
+                Too few reports for a personal damage target. Start with one damaging shot.
+              </p>
+              <router-link v-if="relatedGuide" class="action" :to="{ path: '/tutorials', query: { guide: relatedGuide[0] } }">
+                Guide · {{ relatedGuide[1] }} →
+              </router-link>
+            </section>
+            <section v-else-if="report" class="drill">
+              <h3 class="eyebrow">{{ week ? 'Saved focus' : 'Next battle' }}</h3>
+              <p class="focus">{{ report.oneThingToFix }}</p>
+              <p v-if="week" class="note">Archived analysis · {{ report.model }}</p>
+              <button v-if="week" class="btn" @click="lastWeek">Return to last 7 days <Icon name="next" /></button>
+            </section>
+
+            <div class="evidence">
+              <p v-if="report" class="summary">{{ report.summary }}</p>
+              <template v-if="drill && goal">
+                <CoachTimeline
+                  v-if="selection.canTrain && timeline.length > 1"
+                  :key="choice + period"
+                  :battles="timeline"
+                  :goal="goal"
+                  :highlight="highlight"
+                  @focus="highlight = $event"
+                  @open="battle = $event"
+                />
+                <EvidenceList
+                  :key="choice"
+                  :drill="drill"
+                  :highlight="highlight"
+                  @open="battle = $event"
+                  @focus="highlight = $event"
+                />
+                <details class="basis">
+                  <summary>
+                    {{
+                      selection === options[0] && selection.canTrain ? 'Why this drill?' : 'How this was measured'
+                    }}
+                  </summary>
+                  <p>{{ selection.detail }}</p>
+                  <p class="note mt-2" v-if="selection.canTrain">
+                    Ranked by the size of the change, how often it repeated and the number of comparable reports.
+                    The drill tests one adjustment. A scorecard cannot establish the cause.
+                  </p>
+                </details>
+              </template>
+              <div v-if="top" class="spotlight spread">
+                <div>
+                  <p class="metric-label">
+                    {{ week ? 'Saved highlight' : review?.count === 1 ? 'Battle review' : 'Highest damage' }}
+                  </p>
+                  <b>{{ top.tankName }} · {{ normalizeMapName(top.mapName) }}</b>
+                </div>
+                <div class="tools">
+                  <b class="section-title">{{ number(top.damage) }} dmg</b>
+                  <span>{{ top.frags }} {{ top.frags === 1 ? 'frag' : 'frags' }}</span>
+                  <b class="uppercase text-xs" :class="top.result">{{ top.result }}</b>
+                  <button v-if="!week" class="btn" @click="openTop">Debrief <Icon name="next" /></button>
+                </div>
+              </div>
+              <router-link
+                v-if="!week"
+                class="action justify-self-start"
+                :to="{ path: '/', query: { period, reports: '1' } }"
+              >
+                Review battles in this period <Icon name="next" />
+              </router-link>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- Footer link to analytics -->
-      <div class="text-center">
-        <button
-          @click="router.push('/analytics')"
-          class="text-xs text-faint hover:text-gold transition-colors px-2 py-1 rounded hover:bg-sub"
-        >
-          See full analytics →
-        </button>
-      </div>
-
+          <section v-if="week && report?.commonMistakes.length" class="notes">
+            <h3 class="section-title">Patterns to watch</h3>
+            <div v-for="(item, i) of report.commonMistakes" :key="i" class="pattern">
+              <b>{{ item.pattern }}</b>
+              <p class="dim">{{ item.evidence }}</p>
+              <p>{{ item.fix }}</p>
+            </div>
+          </section>
+          <div class="breakdown">
+            <section v-if="tanks.length">
+              <h3 class="section-title">{{ week ? 'Tank notes' : 'Damage vs previous week' }}</h3>
+              <div v-for="(t, i) of tanks" :key="i" class="entry">
+                <b>{{ t.tankName }}</b>
+                <b :class="{ positive: t.delta.startsWith('+'), negative: /^[-−]/.test(t.delta) }">{{
+                  t.delta
+                }}</b>
+                <span class="dim">{{ t.reason }}</span>
+              </div>
+            </section>
+            <section v-if="maps.length">
+              <h3 class="section-title">Map notes</h3>
+              <div v-for="(m, i) of maps" :key="i" class="entry">
+                <b v-if="week">{{ normalizeMapName(m.mapName) }}</b>
+                <router-link
+                  v-else
+                  class="map-link"
+                  :to="{ path: '/', query: { period: 7, reports: 1, map: m.mapName } }"
+                >
+                  {{ normalizeMapName(m.mapName) }} <Icon name="next" />
+                </router-link>
+                <b>{{ Math.round(m.winRate) }}% wins</b>
+                <span class="dim">{{ m.tip }}</span>
+              </div>
+            </section>
+          </div>
+        </template>
+      </template>
     </template>
-
+    <DrillDialog v-if="pendingGoal" :goal="pendingGoal" @close="pendingGoal = null" @started="go('history')" />
+    <BattleDebriefModal v-if="battle" :battle="battle" @close="battle = null" />
   </div>
 </template>
+
+<style scoped>
+.coach {
+  max-width: 1480px;
+  overflow-wrap: anywhere;
+}
+.btn,
+.field,
+.action {
+  min-height: 44px;
+}
+.overview {
+  display: grid;
+  grid-template-columns: minmax(315px, 0.75fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: clamp(20px, 3vw, 48px);
+}
+.drill {
+  display: grid;
+  background: var(--card);
+  border: 1px solid var(--control);
+  padding: clamp(16px, 1.7vw, 28px);
+  gap: 14px;
+}
+.drill img {
+  width: 100%;
+  max-height: 175px;
+  object-fit: contain;
+  margin: auto;
+}
+.drill .target {
+  color: var(--gold);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.focus {
+  font-size: 19px;
+  line-height: 1.5;
+}
+.evidence {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.summary {
+  font-weight: 700;
+  font-size: 15px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 4px 14px;
+}
+.active-run {
+  width: 100%;
+  padding: 10px 16px;
+  background: var(--gold-bg);
+  color: var(--gold);
+  margin-bottom: 14px;
+  text-align: left;
+  min-height: 44px;
+}
+.findings {
+  border-block: 1px solid var(--line);
+  padding-block: 6px;
+}
+.findings .field {
+  max-width: 100%;
+  border-color: transparent;
+  padding-left: 8px;
+  color: var(--gold);
+  background: var(--sub);
+}
+.basis summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: bold;
+  min-height: 44px;
+  padding-block: 10px;
+}
+.basis p {
+  line-height: 1.55;
+}
+.spotlight {
+  background: var(--sub);
+  padding: 14px 18px;
+  border-left: 3px solid var(--gold);
+}
+.notes,
+.breakdown {
+  margin-top: 28px;
+}
+.pattern,
+.entry {
+  display: grid;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 14px;
+}
+.pattern {
+  grid-template-columns: minmax(155px, 0.65fr) minmax(0, 1fr) minmax(0, 1.5fr);
+}
+.breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 42px;
+}
+.breakdown section {
+  flex: 1 1 400px;
+}
+.entry {
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+.entry span {
+  grid-column: 1 / -1;
+}
+.map-link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--gold);
+  font-weight: bold;
+  width: fit-content;
+  min-height: 44px;
+  margin-block: -11px;
+}
+.map-link:hover {
+  text-decoration: underline;
+}
+@media (max-width: 899px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .drill img {
+    max-height: 125px;
+  }
+  .pattern {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+@media (max-height: 780px) {
+  .evidence,
+  .drill {
+    gap: 11px;
+  }
+  .drill img {
+    max-height: 108px;
+  }
+}
+@media (max-height: 630px) {
+  .drill img {
+    display: none;
+  }
+  .drill {
+    gap: 8px;
+    padding: 12px;
+    font-size: 13px;
+  }
+  .drill h3 {
+    font-size: 24px;
+  }
+  .findings {
+    padding-block: 0;
+    margin-bottom: 10px;
+  }
+}
+</style>

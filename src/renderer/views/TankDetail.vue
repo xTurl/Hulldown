@@ -1,381 +1,290 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
-import { useRouter } from 'vue-router';
-import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import type { TankAdvice, ReplayTankStat, TankDetails } from '../../shared/types';
 import { normalizeMapName } from '../../shared/utils/mapNames';
-import StatCard from '../components/StatCard.vue';
-import FreeAIUsageBadge from '../components/FreeAIUsageBadge.vue';
-import type { FreeAIFeatureUsage, TankDetails } from '../../shared/types';
-import { TANK_TYPE_LABELS, tankTypeIcon, nationFlag as getNationFlag } from '../utils/tankDisplay';
-
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
+import { friendlyWgError } from '../../shared/utils/wgErrors';
+import { getWrColor } from '../../shared/utils/wn8';
+import { DAY } from '../../shared/utils/time';
+import TankMetrics from '../components/TankMetrics.vue';
+import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
+import { useTanksStore } from '../stores/tanks';
+import { TANK_TYPE_LABELS, tankTypeIcon, masteryLabel } from '../utils/tankDisplay';
+import { formatMetric, nationName, tankHistory, tankPeriod, tankPeriodLabel, tankPeriods } from '../utils/tankMetrics';
+import { date, clock } from '../utils/format';
 
 const props = defineProps<{ id: string }>();
+const store = useTanksStore();
+const details = ref<TankDetails | null>(null);
+const route = useRoute();
 const router = useRouter();
-
-const tank = ref<TankDetails | null>(null);
+const period = computed({
+  get: () => tankPeriod(route.query.days),
+  set: days => { void router.replace({ query: { ...route.query, days } }); },
+});
+const periodLabel = computed(() => tankPeriodLabel(period.value));
+const reports = shallowRef<ReplayTankStat[]>([]);
+const tank = computed(() => details.value ?? store.tankList.find(t => t.tankId === Number(props.id)));
+const variants = computed(() => reports.value.filter(t => t.tankId === Number(props.id)));
+const selectedKey = computed({
+  get: () => typeof route.query.variant === 'string' ? route.query.variant : '',
+  set: variant => { void router.replace({ query: { ...route.query, variant: variant || undefined } }); },
+});
+const recent = computed(() => (selectedKey.value
+  ? variants.value.find(t => t.tankKey === selectedKey.value)
+  : variants.value[0]) ?? null);
+const title = computed(() => tank.value?.name ?? recent.value?.tankName ?? 'Tank details');
 const loading = ref(false);
-const error = ref<string | null>(null);
-const aiError = ref<string | null>(null);
-const activeTab = ref<'stats' | 'maps' | 'ai'>('stats');
-const generatingAI = ref(false);
-const replayMaps = ref<{ mapName: string; battles: number; winRate: number; avgDamage: number }[]>([]);
-const fetchingMaps = ref(false);
-const mapsError = ref<string | null>(null);
+const localLoading = ref(false);
+const mapLoading = ref(false);
+const error = ref('');
+const replayError = ref('');
+const tipsError = ref('');
+const mapsError = ref('');
+const maps = ref<Awaited<ReturnType<Window['api']['getTankMapStats']>>>([]);
+const tips = ref<TankAdvice | null>(null);
+const tab = ref<'stats' | 'maps'>('stats');
+const archive = shallowRef<TankAdvice | null>(null);
+const archiveError = ref('');
+const history = computed(() => tankHistory(recent.value?.tankKey ?? '', period.value));
+const timestamp = (time: number) => `${date.format(time)} · ${clock.format(time)}`;
+let request = 0;
+let localRequest = 0;
 
-const tankId = computed(() => Number(props.id));
-// AI works out of the box via Hulldown's free built-in AI; this only fires
-// when the free tier's fair-use limit is hit or the build has no proxy
-// configured at all — either way, adding an own Claude key is the fix.
-const aiUpsell = computed(() => aiError.value?.includes('Claude API key in Settings') ?? false);
-
-// null while using an own Claude key (unlimited — nothing to show) or before the first fetch resolves.
-const tipsUsage = ref<FreeAIFeatureUsage | null>(null);
-
-async function refreshUsage() {
+// Saved advice is local and can outlive all WG data. The account-scoped
+// router view unmounts on a player switch, cancelling this watcher too.
+watch(() => props.id, async (id, _, cleanup) => {
+  let stale = false;
+  cleanup(() => { stale = true; });
+  archive.value = null;
+  archiveError.value = '';
   try {
-    const usage = await window.api.getAIUsage();
-    tipsUsage.value = usage?.features['tank-tips'] ?? null;
+    const saved = await window.api.getSavedTankTips(Number(id));
+    if (!stale) archive.value = saved;
   } catch {
-    tipsUsage.value = null;
+    if (!stale) archiveError.value = 'Could not read saved advice.';
   }
-}
+}, { immediate: true });
 
-async function loadTank() {
+async function loadDetails() {
+  const token = ++request;
   loading.value = true;
-  error.value = null;
+  error.value = '';
   try {
-    tank.value = await window.api.getTankDetails(tankId.value);
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load tank data';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function generateAI(force = false) {
-  aiError.value = null;
-  generatingAI.value = true;
-  try {
-    tank.value = await window.api.getTankRecommendations(tankId.value, force);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (msg.includes('401') || msg.toLowerCase().includes('authentication') || msg.toLowerCase().includes('invalid x-api-key')) {
-      aiError.value = 'Invalid Claude API key. Please check your key in Settings.';
-    } else {
-      aiError.value = msg || 'Failed to generate recommendations';
+    const next = await window.api.getTankDetails(Number(props.id));
+    if (token !== request) return;
+    details.value = next;
+    if (!next.stale) {
+      const index = store.tankList.findIndex(t => t.tankId === next.tankId);
+      if (index >= 0) store.tankList[index] = next;
     }
+  } catch (e) {
+    if (token === request) error.value = friendlyWgError(e, 'Could not load career results');
   } finally {
-    generatingAI.value = false;
-    void refreshUsage();
+    if (token === request) loading.value = false;
   }
 }
 
-async function fetchMaps() {
-  if (!tank.value) return;
-  fetchingMaps.value = true;
-  mapsError.value = null;
-  try {
-    const maps = await window.api.getTankMapStats(tank.value.name);
-    replayMaps.value = maps;
-    if (maps.length === 0) mapsError.value = 'No map data in replays for this tank yet (need ≥2 battles per map).';
-  } catch (e) {
-    mapsError.value = e instanceof Error ? e.message : 'Failed to load map data';
-  } finally {
-    fetchingMaps.value = false;
+async function loadReplays() {
+  const token = ++localRequest;
+  const id = Number(props.id);
+  localLoading.value = true;
+  replayError.value = tipsError.value = '';
+  const [results, advice] = await Promise.allSettled([
+    window.api.getTankRecentStats(period.value * DAY),
+    window.api.getLocalTankTips(id),
+  ]);
+  if (token !== localRequest) return;
+  if (advice.status === 'fulfilled') tips.value = advice.value;
+  else tipsError.value = 'Could not load local practice tips.';
+  if (results.status === 'fulfilled') {
+    reports.value = results.value;
+  } else {
+    replayError.value = 'Could not load recent reports.';
   }
+  if (token === localRequest) localLoading.value = false;
 }
+
+watch(recent, async (current, previous, cleanup) => {
+  let stale = false;
+  cleanup(() => { stale = true; });
+  if (previous?.tankKey !== current?.tankKey) maps.value = [];
+  mapsError.value = '';
+  mapLoading.value = !!current;
+  if (!current) return;
+  try {
+    const data = await window.api.getTankMapStats(current.tankName, current.tankKey, period.value * DAY);
+    if (!stale) maps.value = data;
+  } catch {
+    if (!stale) mapsError.value = 'Could not load map results.';
+  } finally {
+    if (!stale) mapLoading.value = false;
+  }
+});
 
 async function refresh() {
-  await window.api.clearCache();
-  await loadTank();
+  const id = props.id;
+  await store.fetchTankList(true);
+  if (route.path === '/tanks/' + id) void loadReplays();
 }
 
-const sortedMaps = computed(() =>
-  [...replayMaps.value].sort((a, b) => b.battles - a.battles)
-);
-
-const tankTypeLabel = computed(() => tank.value ? (TANK_TYPE_LABELS[tank.value.type] ?? capitalize(tank.value.type)) : '');
-const tankTypeImg = computed(() => tank.value ? tankTypeIcon(tank.value.type, tank.value.isPremium) : '');
-const nationFlag = computed(() => tank.value ? getNationFlag(tank.value.nation) : '');
-const nationLabel = computed(() => tank.value ? capitalize(tank.value.nation) : '');
-
-watch(activeTab, (tab) => {
-  if (tab === 'maps' && replayMaps.value.length === 0 && !fetchingMaps.value) {
-    fetchMaps();
-  }
-  if (tab === 'ai') {
-    void refreshUsage();
-  }
+// Global WG sync replaces the list. Invalidate older detail requests immediately,
+// then read metadata from the newly warmed cache. A reset must stay empty.
+watch(() => store.tankList, list => {
+  request++;
+  details.value = null;
+  loading.value = false;
+  error.value = '';
+  if (list.some(t => t.tankId === Number(props.id))) void loadDetails();
 });
-
-// Reload when navigating between tank pages (/tanks/1 → /tanks/2) — with
-// <keep-alive> the component instance is reused, so onMounted won't re-fire.
-watch(() => props.id, () => {
-  tank.value = null;
-  replayMaps.value = [];
-  mapsError.value = null;
-  aiError.value = null;
-  activeTab.value = 'stats';
-  loadTank();
+useBattlesInvalidation(loadReplays);
+onBeforeUnmount(() => {
+  request++;
+  localRequest++;
 });
-
-onMounted(loadTank);
+watch([() => props.id, period], ([id], [previous]) => {
+  reports.value = [];
+  maps.value = [];
+  if (id !== previous) {
+    details.value = null;
+    tips.value = null;
+    tab.value = 'stats';
+    void loadDetails();
+  }
+  void loadReplays();
+}, { immediate: true });
 </script>
 
 <template>
-  <div class="p-6 max-w-5xl mx-auto w-full">
-    <!-- Back button -->
-    <button @click="router.back()" class="flex items-center gap-1 text-sm text-muted hover:text-fg mb-4 transition-colors">
-      ← Back
-    </button>
-
-    <!-- Loading -->
-    <div v-if="loading" class="space-y-4">
-      <div class="h-8 bg-sub rounded w-64 animate-pulse"></div>
-      <div class="grid grid-cols-4 gap-4">
-        <div v-for="i in 4" :key="i" class="bg-card border border-line rounded-xl p-4 animate-pulse h-20"></div>
+  <div class="page detail">
+    <div class="page-head">
+      <div>
+        <h2>{{ title }}</h2>
+        <p v-if="tank" class="identity">
+          <img v-if="tankTypeIcon(tank.type)" :src="tankTypeIcon(tank.type, tank.isPremium)" alt="" />
+          Tier {{ tank.tier || '—' }} · {{ TANK_TYPE_LABELS[tank.type] ?? tank.type }} · {{ nationName(tank.nation) }}
+          <span v-if="tank.isPremium" class="text-gold">Premium</span>
+        </p>
+      </div>
+      <div class="tools">
+        <RouterLink class="action" to="/tanks">All tanks</RouterLink>
+        <button class="btn" :disabled="store.loading || loading || localLoading" @click="refresh">
+          {{ store.loading || loading || localLoading ? 'Loading…' : 'Refresh' }}
+        </button>
+        <RouterLink v-if="tank" class="btn primary" :to="{ path: '/compare', query: { a: id } }">Compare WG careers</RouterLink>
       </div>
     </div>
 
-    <template v-else-if="tank">
-      <!-- Header -->
-      <div class="flex items-start justify-between mb-6">
-        <div>
-          <div class="flex items-center gap-2 mb-1">
-            <span v-if="tank.isPremium" class="text-xs px-2 py-0.5 bg-yellow-900/50 text-yellow-400 rounded">Premium</span>
-            <span class="text-xs text-muted flex items-center gap-1.5">
-              Tier {{ tank.tier }}
-              <span class="text-faint">·</span>
-              <span class="inline-flex items-center gap-1">
-                <img v-if="tankTypeImg" :src="tankTypeImg" class="w-5 h-5 object-contain" alt="" />{{ tankTypeLabel }}
-              </span>
-              <span class="text-faint">·</span>
-              {{ nationFlag }} {{ nationLabel }}
-            </span>
+    <p v-if="error || store.error || details?.stale" role="alert" class="error-line">
+      {{ error || store.error || 'Wargaming is unavailable.' }} {{ tank ? 'Showing the last available career results.' : '' }}
+    </p>
+    <p v-if="replayError" role="alert" class="error-line">{{ replayError }}</p>
+
+    <div class="layout">
+      <section>
+        <div class="spread">
+          <div class="tabs">
+            <button :aria-pressed="tab === 'stats'" @click="tab = 'stats'">Performance</button>
+            <button :aria-pressed="tab === 'maps'" @click="tab = 'maps'">Maps</button>
           </div>
-          <h2 class="text-2xl font-bold text-fg">{{ tank.name }}</h2>
-          <p class="text-sm text-muted mt-0.5">{{ tank.battles.toLocaleString('en-US') }} battles</p>
+          <select v-model="period" class="field" aria-label="Local report period">
+            <option v-for="days in tankPeriods" :key="days" :value="days">{{ tankPeriodLabel(days) }}</option>
+          </select>
+          <RouterLink v-if="recent" class="action" :to="history">Review {{ recent.battles }} {{ recent.battles === 1 ? 'battle' : 'battles' }} →</RouterLink>
         </div>
-        <button @click="refresh" class="px-3 py-1.5 text-xs bg-sub hover:bg-card text-muted rounded-lg border border-line">
-          ↻ Refresh
-        </button>
-      </div>
+        <label v-if="selectedKey || variants.length > 1" class="tools my-2">
+          Replay variant
+          <select v-model="selectedKey" class="field">
+            <option value="">Most played in period</option>
+            <option v-if="selectedKey && !recent" :value="selectedKey">{{ selectedKey }} · {{ localLoading ? '…' : '0' }}</option>
+            <option v-for="v of variants" :key="v.tankKey" :value="v.tankKey">{{ v.tankKey }} · {{ v.battles }}</option>
+          </select>
+        </label>
+        <template v-if="tab === 'stats'">
+          <p class="note my-3">
+            {{ periodLabel }} · Full local Random Battle reports. Career results from Wargaming
+            <template v-if="details?.updatedAt"> · {{ timestamp(details.updatedAt) }}</template>
+          </p>
+          <p v-if="!recent && !localLoading && !replayError" class="note mb-3">No full local reports for this {{ selectedKey ? 'variant' : 'tank' }} in the selected period.</p>
+          <TankMetrics v-if="tank || recent" :left="recent" :right="tank ?? null" :left-label="'Local · ' + periodLabel" right-label="WG career" />
+          <p v-else-if="loading || localLoading" class="blank" role="status">Loading results…</p>
+          <p v-if="recent" class="note my-3">
+            {{ periodLabel }} · Net credits <b>{{ formatMetric('netCredits', recent.netCredits) }}</b>
+            · Best mastery <b>{{ masteryLabel(recent.bestMastery) || 'None' }}</b>
+          </p>
+        </template>
 
-      <!-- Stat cards -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <StatCard title="Win Rate" :value="tank.winRate.toFixed(1) + '%'" :color="getWrColor(tank.winRate)" />
-        <StatCard
-          title="WN8"
-          :value="tank.hasExpectedValues ? tank.wn8 : '—'"
-          :color="tank.hasExpectedValues ? getWn8Color(tank.wn8) : undefined"
-          :subtitle="tank.hasExpectedValues ? 'direct dmg only' : 'no expected values yet'"
-        />
-        <StatCard
-          title="WNX"
-          :value="tank.hasExpectedValues ? tank.wnx : '—'"
-          :color="tank.hasExpectedValues ? getWn8Color(tank.wnx) : undefined"
-          :subtitle="tank.hasExpectedValues ? (tank.wnx > tank.wn8 ? `+${tank.wnx - tank.wn8} vs WN8` : 'with assisted dmg') : 'no expected values yet'"
-        />
-        <StatCard title="Avg Damage" :value="tank.avgDamage.toLocaleString('en-US')" />
-      </div>
-
-      <!-- Assisted damage highlight -->
-      <div v-if="tank.avgDamageAssisted > 0 || tank.avgDamageAssistedTrack > 0" class="grid grid-cols-3 gap-3 mb-6">
-        <div class="bg-card border border-line rounded-xl p-3 text-center">
-          <p class="text-xs text-muted mb-1">Avg Spotting (radio)</p>
-          <p class="text-lg font-bold text-gold">{{ tank.avgDamageAssisted.toLocaleString('en-US') }}</p>
-        </div>
-        <div class="bg-card border border-line rounded-xl p-3 text-center">
-          <p class="text-xs text-muted mb-1">Avg Tracking</p>
-          <p class="text-lg font-bold text-gold">{{ tank.avgDamageAssistedTrack.toLocaleString('en-US') }}</p>
-        </div>
-        <div class="bg-card border border-line rounded-xl p-3 text-center">
-          <p class="text-xs text-muted mb-1">Avg Blocked</p>
-          <p class="text-lg font-bold text-muted">{{ tank.avgDamageBlocked.toLocaleString('en-US') }}</p>
-        </div>
-      </div>
-      <div v-else class="mb-6"></div>
-
-      <!-- Tabs -->
-      <div class="flex gap-1 bg-sub border border-line rounded-xl p-1 mb-4 w-fit">
-        <button
-          v-for="tab in (['stats', 'maps', 'ai'] as const)"
-          :key="tab"
-          @click="activeTab = tab"
-          :class="['px-4 py-1.5 text-sm rounded-lg transition-colors', activeTab === tab ? 'bg-gold-bg text-gold' : 'text-muted hover:text-fg']"
-        >
-          {{ tab === 'stats' ? 'Stats' : tab === 'maps' ? 'Maps' : 'AI Tips' }}
-        </button>
-      </div>
-
-      <!-- Stats tab -->
-      <div v-if="activeTab === 'stats'" class="bg-card border border-line rounded-xl overflow-hidden">
-        <table class="w-full">
-          <tbody>
-            <tr v-for="(row, i) in [
-              ['Battles', tank.battles.toLocaleString('en-US')],
-              ['Wins', tank.wins.toLocaleString('en-US')],
-              ['Win Rate', tank.winRate.toFixed(1) + '%'],
-              ['WN8 (direct dmg)', tank.hasExpectedValues ? tank.wn8 : '—'],
-              ['WNX (with assisted)', tank.hasExpectedValues ? tank.wnx : '—'],
-              ['Avg damage (direct)', tank.avgDamage.toLocaleString('en-US')],
-              ['Avg spotting (radio)', tank.avgDamageAssisted.toLocaleString('en-US')],
-              ['Avg tracking', tank.avgDamageAssistedTrack.toLocaleString('en-US')],
-              ['Avg blocked', tank.avgDamageBlocked.toLocaleString('en-US')],
-              ['Avg frags', tank.avgFrags.toFixed(2)],
-              ['Avg spots', tank.avgSpots.toFixed(2)],
-              ['Survival rate', tank.survivalRate.toFixed(1) + '%'],
-              ['Avg XP', tank.avgXp.toLocaleString('en-US')],
-            ]" :key="i" :class="[i % 2 === 0 ? '' : 'bg-sub/50']">
-              <td class="px-5 py-3 text-sm text-muted">{{ row[0] }}</td>
-              <td class="px-5 py-3 text-sm font-medium text-fg text-right">{{ row[1] }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Maps tab -->
-      <div v-else-if="activeTab === 'maps'">
-        <div v-if="fetchingMaps" class="bg-card border border-line rounded-xl p-8 text-center">
-          <p class="text-muted animate-pulse">Loading map data...</p>
-        </div>
-        <div v-else-if="sortedMaps.length === 0" class="bg-card border border-line rounded-xl p-8 text-center">
-          <p class="text-muted mb-2">No map data yet</p>
-          <p class="text-sm text-faint mb-4">Map stats are built from your replay files (min. 2 battles per map).</p>
-          <p v-if="mapsError" class="text-sm text-amber-400 mb-3">{{ mapsError }}</p>
-          <button @click="fetchMaps"
-            class="px-5 py-2.5 bg-gold-bg text-gold border border-gold/30 hover:opacity-80 text-sm rounded-lg transition-opacity"
-          >
-            ↓ Load from replays
-          </button>
-        </div>
-        <div v-else class="bg-card border border-line rounded-xl overflow-hidden">
-          <div class="px-5 py-3 border-b border-line flex items-center justify-between">
-            <span class="text-xs text-faint">{{ sortedMaps.length }} maps · from your replays</span>
-            <button @click="fetchMaps" :disabled="fetchingMaps"
-              class="text-xs text-gold hover:text-gold-dim disabled:text-faint"
-            >{{ fetchingMaps ? 'Refreshing...' : '↻ Refresh' }}</button>
-          </div>
-          <table class="w-full">
+        <template v-else>
+          <p class="note my-3">{{ periodLabel }} · 10 most played maps with at least 2 full local Random Battle reports each.</p>
+          <p v-if="mapsError" class="error-line" role="alert">{{ mapsError }}</p>
+          <table v-if="maps.length" class="data-table">
             <thead>
-              <tr class="text-xs text-faint uppercase border-b border-line">
-                <th class="px-5 py-3 text-left">Map</th>
-                <th class="px-4 py-3 text-right">Battles</th>
-                <th class="px-4 py-3 text-right">WR%</th>
-                <th class="px-4 py-3 text-right">Avg DMG</th>
-              </tr>
+              <tr><th>Map</th><th>Battles</th><th>Win rate</th><th>Avg damage</th></tr>
             </thead>
             <tbody>
-              <tr v-for="(map, i) in sortedMaps" :key="map.mapName"
-                :class="['border-t border-line', i % 2 === 0 ? '' : 'bg-sub/50']">
-                <!-- Safe normalization for replays parsed before Polish map translation was added -->
-                <td class="px-5 py-3 text-sm text-fg">{{ normalizeMapName(map.mapName) }}</td>
-                <td class="px-4 py-3 text-right text-sm text-muted">{{ map.battles }}</td>
-                <td class="px-4 py-3 text-right text-sm font-medium" :style="{ color: getWrColor(map.winRate) }">{{ map.winRate.toFixed(1) }}%</td>
-                <td class="px-4 py-3 text-right text-sm text-muted">{{ map.avgDamage.toLocaleString('en-US') }}</td>
+              <tr v-for="map in maps" :key="map.mapName">
+                <td><RouterLink v-if="recent" class="hover:text-gold" :to="{path:'/',query:{...history.query,map:map.mapName}}">{{ normalizeMapName(map.mapName) }} →</RouterLink><span v-else>{{ normalizeMapName(map.mapName) }}</span></td>
+                <td>{{ map.battles }}</td>
+                <td><span class="rating" :style="{ '--rating': getWrColor(map.winRate) }">{{ formatMetric('winRate', map.winRate) }}</span></td>
+                <td>{{ formatMetric('avgDamage', map.avgDamage) }}</td>
               </tr>
             </tbody>
           </table>
-        </div>
-      </div>
+          <p v-else-if="!mapsError && !replayError" class="blank" role="status">{{ localLoading || mapLoading ? 'Loading maps…' : 'No map has two reports yet.' }}</p>
+        </template>
+      </section>
 
-      <!-- AI tab -->
-      <div v-else-if="activeTab === 'ai'" class="space-y-4">
-        <FreeAIUsageBadge
-          v-if="tipsUsage"
-          :remaining="tipsUsage.remaining"
-          :limit="tipsUsage.limit"
-          label="tips"
-          :global-available="tipsUsage.globalAvailable"
-          variant="prominent"
-        />
-        <div v-if="!tank.recommendations">
-          <div class="bg-card border border-line rounded-xl p-8 text-center">
-            <p class="text-muted mb-2">AI tips haven't been generated yet</p>
-            <p class="text-sm text-faint mb-4">Click below to generate personalized tips for this tank.</p>
-            <div v-if="aiUpsell" class="mb-4 px-4 py-2.5 bg-sub border border-line rounded-lg text-sm text-muted inline-block max-w-md">
-              {{ aiError }}
-              <router-link to="/settings" class="text-gold hover:text-gold-dim font-medium">Go to Settings</router-link>
-            </div>
-            <div v-else-if="aiError" class="mb-4 px-4 py-2.5 bg-red-900/20 border border-red-700/50 rounded-lg text-sm text-red-300 inline-block">
-              {{ aiError }}
-            </div>
-            <div>
-              <button
-                @click="generateAI"
-                :disabled="generatingAI"
-                class="px-5 py-2.5 bg-gold-bg text-gold border border-gold/30 hover:opacity-80 disabled:opacity-50 text-sm rounded-lg transition-opacity"
-              >
-                {{ generatingAI ? 'Generating tips...' : '✨ Generate AI tips' }}
-              </button>
-            </div>
-          </div>
-        </div>
-        <div v-else class="space-y-4">
-          <!-- Summary -->
-          <div class="bg-card border border-line rounded-xl p-5">
-            <h3 class="text-sm font-semibold text-muted mb-2">Summary</h3>
-            <p class="text-sm text-fg leading-relaxed">{{ tank.recommendations.summary }}</p>
-          </div>
-          <!-- Strengths / Weaknesses -->
-          <div class="grid grid-cols-2 gap-4">
-            <div class="bg-card border border-line rounded-xl p-5">
-              <h3 class="text-sm font-semibold text-green-400 mb-3">✓ Strengths</h3>
-              <ul class="space-y-1">
-                <li v-for="s in tank.recommendations.strengths" :key="s" class="text-sm text-muted flex gap-2">
-                  <span class="text-green-500 flex-shrink-0">+</span>{{ s }}
-                </li>
-              </ul>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-5">
-              <h3 class="text-sm font-semibold text-red-400 mb-3">✗ Weaknesses</h3>
-              <ul class="space-y-1">
-                <li v-for="w in tank.recommendations.weaknesses" :key="w" class="text-sm text-muted flex gap-2">
-                  <span class="text-red-500 flex-shrink-0">−</span>{{ w }}
-                </li>
-              </ul>
-            </div>
-          </div>
-          <!-- Tips -->
-          <div class="bg-card border border-line rounded-xl p-5">
-            <h3 class="text-sm font-semibold text-gold mb-3">💡 Tips</h3>
-            <ol class="space-y-3">
-              <li v-for="(tip, i) in tank.recommendations.tips" :key="i" class="flex gap-3 text-sm text-fg">
-                <span class="flex-shrink-0 w-5 h-5 rounded-full bg-gold-bg text-gold text-xs flex items-center justify-center font-bold">{{ i + 1 }}</span>
-                {{ tip }}
-              </li>
-            </ol>
-          </div>
-          <div v-if="aiUpsell" class="px-4 py-2.5 bg-sub border border-line rounded-lg text-sm text-muted">
-            {{ aiError }}
-            <router-link to="/settings" class="text-gold hover:text-gold-dim font-medium">Go to Settings</router-link>
-          </div>
-          <div v-else-if="aiError" class="px-4 py-2.5 bg-red-900/20 border border-red-700/50 rounded-lg text-sm text-red-300">
-            {{ aiError }}
-          </div>
-          <div class="flex items-center justify-between gap-3 flex-wrap">
-            <p class="text-xs text-faint">
-              Generated: {{ new Date(tank.recommendations.generatedAt).toLocaleString('en-US') }}
-            </p>
-            <button
-              @click="generateAI(true)"
-              :disabled="generatingAI"
-              class="text-xs text-faint hover:text-gold disabled:opacity-40 transition-colors px-2 py-1 rounded hover:bg-sub"
-            >
-              {{ generatingAI ? 'Regenerating...' : '↻ Regenerate with replay data' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- Error state -->
-    <div v-else-if="error" class="bg-red-900/20 border border-red-700 rounded-xl p-6 text-center">
-      <p class="text-red-300 mb-2">{{ error }}</p>
-      <button @click="loadTank" class="text-sm text-red-400 hover:text-red-300 underline">Try again</button>
+      <aside class="practice">
+        <h3 class="eyebrow">Practice</h3>
+        <p class="note my-2">Up to 20 latest local reports · all dates</p>
+        <p v-if="tipsError" role="alert" class="error-line">{{ tipsError }}</p>
+        <template v-if="tips">
+          <p class="summary">{{ tips.summary }}</p>
+          <h4>Next battles</h4>
+          <ol>
+            <li v-for="(tip, i) of tips.tips" :key="i">{{ tip }}</li>
+          </ol>
+          <template v-if="tips.weaknesses.length">
+            <h4>What to watch</h4>
+            <p v-for="item of tips.weaknesses" :key="item">{{ item }}</p>
+          </template>
+          <template v-if="tips.strengths.length">
+            <h4>Highlights</h4>
+            <p v-for="item of tips.strengths" :key="item">{{ item }}</p>
+          </template>
+        </template>
+        <p v-else-if="!tipsError" role="status">
+          {{ localLoading ? 'Checking local reports…' : 'Finish a random battle in this tank and save its replay for a practice drill.' }}
+        </p>
+        <p v-if="archiveError" role="alert" class="error-line">{{ archiveError }}</p>
+        <details v-if="archive">
+          <summary>Saved advice · {{ timestamp(archive.generatedAt) }}</summary>
+          <p>{{ archive.summary }}</p>
+          <ul class="list-disc ml-4">
+            <li v-for="(item, i) of [...archive.strengths, ...archive.weaknesses, ...archive.tips]" :key="i">{{ item }}</li>
+          </ul>
+        </details>
+      </aside>
     </div>
   </div>
 </template>
+
+<style scoped>
+.page.detail { max-width: 1420px; }
+.identity { margin-top: .5rem; display: flex; align-items: center; gap: .6rem; color: var(--muted); }
+.identity img { width: 22px; height: 22px; object-fit: contain; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 30%, 380px); gap: 2rem; align-items: start; }
+.layout section { min-width: 0; }
+.practice { border-top: 3px solid var(--gold); padding: 1.15rem 1.25rem 1.4rem; background: var(--card); overflow-wrap: anywhere; }
+.summary { font-weight: bold; }
+.practice h4 { margin: 1.25rem 0 .4rem; color: var(--muted); letter-spacing: .03em; text-transform: uppercase; font: 800 1rem var(--display); }
+.practice ol { counter-reset: drill; }
+.practice ol li { display: flex; gap: .7rem; font-weight: bold; margin-bottom: .85rem; }
+.practice ol li::before { flex-shrink: 0; counter-increment: drill; content: counter(drill, decimal-leading-zero); font: 800 1.45rem/1 var(--display); color: var(--gold); }
+.practice p + p { margin-top: .45rem; }
+.practice details { margin-top: 1.2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.practice summary { color: var(--gold); font-weight: bold; cursor: pointer; margin-bottom: .75rem; }
+@media (max-width: 950px) {
+  .layout { grid-template-columns: 1fr; gap: 1.2rem; }
+}
+</style>

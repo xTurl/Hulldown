@@ -103,7 +103,10 @@ export async function getPlayerInfo(accountId: number, apiKey: string, region: s
     10000,
   ) as Record<string, unknown>;
   if (data.status === 'error') throw new Error((data.error as Record<string, unknown>).message as string);
-  return (data.data as Record<string, unknown>)[accountId.toString()] as WgPlayerInfo;
+  const player = (data.data as Record<number, WgPlayerInfo | null> | null)?.[accountId];
+  if (!player?.statistics?.all || player.account_id !== accountId)
+    throw new Error('Player profile unavailable. Check your account and region in Settings.');
+  return player;
 }
 
 export async function getPlayerTankStats(
@@ -146,8 +149,8 @@ export interface Wn8ExpEntry {
 
 export async function getWn8ExpectedValues(): Promise<Map<number, Wn8ExpEntry>> {
   const data = await fetchJson(
-    'https://static.modxvm.com/wn8-data-exp/json/wn8exp.json',
-    15000,
+    'https://static.modxvm.com/wn8-data-exp/json/wg/wn8exp.json',
+    3000,
   ) as { data: Array<{ IDNum: number; expDef: number; expFrag: number; expSpot: number; expDamage: number; expWinRate: number }> };
   const map = new Map<number, Wn8ExpEntry>();
   for (const item of data.data) {

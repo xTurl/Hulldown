@@ -1,562 +1,516 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
-import type { ReplayMapStat, ReplayTankStat, EconomyDay, SessionSummary } from '../../shared/types';
-import { getWn8Color, getWrColor, calculateWn8, calculateWnx } from '../../shared/utils/wn8';
-import { MASTERY_LABELS, MASTERY_COLORS } from '../utils/tankDisplay';
+import { usePlayerStore } from '../stores/player';
+import type { ReplayMapStat, EconomyDay, SessionSummary, ProgressSnapshot } from '../../shared/types';
+import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { normalizeMapName } from '../../shared/utils/mapNames';
-import { use } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import { BarChart, LineChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
-import VChart from 'vue-echarts';
+import { DAY, MINUTE } from '../../shared/utils/time';
+import { assistedRating, clock, date, number, signed } from '../utils/format';
+import TrendBars, { type TrendBar } from '../components/TrendBars.vue';
+import CareerTrend from '../components/CareerTrend.vue';
+import Icon from '../components/Icon.vue';
+import { barScale, economyTotals, ratedBattles } from '../components/trend-values';
 
-use([CanvasRenderer, BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent]);
+const router = useRouter(),
+  player = usePlayerStore();
+const tabs = { sessions: 'Sessions', economy: 'Economy', maps: 'Maps', career: 'Career' };
+type Tab = keyof typeof tabs;
+const active = ref<Tab>('sessions');
+const ranges = [
+  { id: 1, label: 'Today' },
+  { id: 3, label: '3 days' },
+  { id: 7, label: '7 days' },
+  { id: 30, label: '30 days' },
+  { id: 0, label: 'All time' },
+];
+const days = ref(30);
+const sessionLimit = ref(30);
+const sessions = ref<SessionSummary[]>([]);
+const economy = ref<EconomyDay[]>([]);
+const maps = ref<ReplayMapStat[]>([]);
+const progress = ref<ProgressSnapshot[]>([]);
+const recent = ref<Awaited<ReturnType<Window['api']['getRecentStats']>> | null>(null);
+const focus = ref<string>();
+const error = ref('');
+const loading = ref(false);
+let request = 0;
 
-type Tab = 'economy' | 'maps' | 'tanks' | 'sessions';
-const activeTab = ref<Tab>('economy');
-
-// Shared error state for all tab loaders — set by whichever loader failed last.
-const loadError = ref<string | null>(null);
-
-async function withLoad(loadingRef: { value: boolean }, fn: () => Promise<void>) {
-  loadingRef.value = true;
-  loadError.value = null;
+async function load(clear = false) {
+  const id = ++request;
+  loading.value = true;
+  error.value = '';
+  if (clear) {
+    focus.value = undefined;
+    sessions.value = [];
+    maps.value = [];
+    economy.value = [];
+    progress.value = [];
+    recent.value = null;
+  }
   try {
-    await fn();
+    if (active.value === 'sessions') {
+      const result = await window.api.getSessions(sessionLimit.value);
+      if (id === request) sessions.value = result;
+    } else if (active.value === 'economy') {
+      const result = await window.api.getEconomy(days.value);
+      if (id === request) economy.value = result;
+    } else if (active.value === 'maps') {
+      const result = await window.api.getMapStats(days.value * DAY);
+      if (id === request) maps.value = result;
+    } else {
+      const [result, ratings] = await Promise.all([
+        window.api.getProgress(),
+        window.api.getRecentStats(1000).catch(() => null),
+      ]);
+      if (id === request) {
+        progress.value = result;
+        recent.value = ratings;
+      }
+    }
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : 'Failed to load data';
+    if (id === request) error.value = e instanceof Error ? e.message : 'Could not load trends.';
   } finally {
-    loadingRef.value = false;
+    if (id === request) loading.value = false;
   }
 }
+watch([active, days, sessionLimit], () => load(true));
+useBattlesInvalidation(load);
+onMounted(() => load());
 
-// ── Economy ───────────────────────────────────────────────────────────────────
-const economyDays = ref(30);
-const economyData = ref<EconomyDay[]>([]);
-const economyLoading = ref(false);
-
-const economySummary = computed(() => {
-  if (!economyData.value.length) return null;
-  const total = economyData.value.reduce((a, d) => ({
-    battles: a.battles + d.battles,
-    wins: a.wins + d.wins,
-    netCredits: a.netCredits + d.netCredits,
-    totalRepairs: a.totalRepairs + d.totalRepairs,
-    grossCredits: a.grossCredits + d.grossCredits,
-  }), { battles: 0, wins: 0, netCredits: 0, totalRepairs: 0, grossCredits: 0 });
-  return {
-    ...total,
-    avgPerBattle: total.battles ? Math.round(total.netCredits / total.battles) : 0,
-    winRate: total.battles ? (total.wins / total.battles) * 100 : 0,
-    bestDay: [...economyData.value].sort((a, b) => b.netCredits - a.netCredits)[0],
-  };
-});
-
-const economyChartOption = computed(() => {
-  if (!economyData.value.length) return null;
-  const style = getComputedStyle(document.documentElement);
-  const colorCard = style.getPropertyValue('--card').trim();
-  const colorFg = style.getPropertyValue('--fg').trim();
-  const colorMuted = style.getPropertyValue('--muted').trim();
-  const colorLine = style.getPropertyValue('--line').trim();
-  const colorGold = style.getPropertyValue('--gold').trim();
-
-  const days = [...economyData.value];
-  const dates = days.map(d => d.day);
-  const netVals = days.map(d => d.netCredits);
-  let sum = 0;
-  const cumulative = netVals.map(v => { sum += v; return sum; });
-
-  return {
-    backgroundColor: 'transparent',
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: colorCard,
-      borderColor: colorLine,
-      textStyle: { color: colorFg, fontSize: 12 },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      formatter(params: any[]) {
-        const idx = params[0].dataIndex as number;
-        const d = days[idx];
-        const wr = d.battles ? ((d.wins / d.battles) * 100).toFixed(1) : '—';
-        let html = `<div style="font-weight:600;margin-bottom:4px">${d.day}</div>`;
-        html += `<div style="font-size:11px;margin-bottom:4px">Battles: ${d.battles} &nbsp;·&nbsp; WR: ${wr}%</div>`;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params.forEach((p: any) => {
-          const val = Math.round(p.value as number);
-          const sign = val >= 0 ? '+' : '';
-          html += `<div>${p.marker}${p.seriesName}: <b>${sign}${val.toLocaleString('en-US')}</b></div>`;
-        });
-        return html;
-      },
-    },
-    grid: { left: 8, right: 8, top: 12, bottom: 0, containLabel: true },
-    xAxis: {
-      type: 'category',
-      data: dates,
-      axisLabel: { color: colorMuted, fontSize: 10 },
-      axisLine: { lineStyle: { color: colorLine } },
-      axisTick: { show: false },
-    },
-    yAxis: [
-      {
-        type: 'value',
-        axisLabel: {
-          color: colorMuted, fontSize: 10,
-          formatter: (v: number) => (v >= 0 ? '+' : '') + (v / 1000).toFixed(0) + 'k',
-        },
-        splitLine: { lineStyle: { color: colorLine, opacity: 0.5 } },
-      },
-      {
-        type: 'value',
-        axisLabel: {
-          color: colorMuted, fontSize: 10,
-          formatter: (v: number) => (v / 1000).toFixed(0) + 'k',
-        },
-        splitLine: { show: false },
-      },
-    ],
-    series: [
-      {
-        name: 'Net credits',
-        type: 'bar',
-        yAxisIndex: 0,
-        barMaxWidth: 32,
-        data: netVals.map(v => ({
-          value: v,
-          itemStyle: { color: v >= 0 ? '#34d399' : '#f87171', opacity: 0.85 },
-        })),
-      },
-      {
-        name: 'Cumulative',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        data: cumulative,
-        lineStyle: { color: colorGold, width: 2 },
-        itemStyle: { color: colorGold },
-        symbol: 'none',
-        areaStyle: { color: colorGold + '22' },
-      },
-    ],
-  };
-});
-
-async function loadEconomy() {
-  await withLoad(economyLoading, async () => {
-    economyData.value = await window.api.getEconomy(economyDays.value);
-  });
-}
-
-watch(economyDays, loadEconomy);
-
-// ── Maps ──────────────────────────────────────────────────────────────────────
-const mapData = ref<ReplayMapStat[]>([]);
-const mapLoading = ref(false);
-const mapSort = ref<'battles' | 'winRate' | 'avgDamage'>('battles');
-const mapPeriod = ref<number>(30 * 86400000); // ms, default 30 days
-
-const MAP_PERIODS = [
-  { label: 'Today',    ms: -1 }, // sentinel: calendar day (not rolling 24h)
-  { label: '7 days',  ms: 7  * 86400000 },
-  { label: '14 days', ms: 14 * 86400000 },
-  { label: '30 days', ms: 30 * 86400000 },
-  { label: '90 days', ms: 90 * 86400000 },
-  { label: 'All time', ms: 0 },
-];
-
-const sortedMaps = computed(() =>
-  [...mapData.value].sort((a, b) => b[mapSort.value] - a[mapSort.value])
+const currentData = computed(
+  () =>
+    ({
+      sessions: sessions.value,
+      economy: economy.value,
+      maps: maps.value,
+      career: progress.value,
+    })[active.value],
 );
-
-function startOfTodayMs(): number {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-async function loadMaps() {
-  await withLoad(mapLoading, async () => {
-    const sinceMs = mapPeriod.value === -1
-      ? Date.now() - startOfTodayMs()
-      : mapPeriod.value;
-    mapData.value = await window.api.getMapStats(sinceMs);
-  });
-}
-
-watch(mapPeriod, loadMaps);
-
-// ── Tanks ─────────────────────────────────────────────────────────────────────
-const tankData = ref<ReplayTankStat[]>([]);
-const tankLoading = ref(false);
-const tankPeriod = ref<number>(30 * 86400000); // ms
-const tankSort = ref<'battles' | 'winRate' | 'avgDamage' | 'netCredits'>('battles');
-
-const PERIODS = [
-  { label: '7 days',  ms: 7  * 86400000 },
-  { label: '30 days', ms: 30 * 86400000 },
-  { label: '60 days', ms: 60 * 86400000 },
-  { label: 'All time', ms: 0 },
-];
-
-const sortedTanks = computed(() =>
-  [...tankData.value].sort((a, b) => b[tankSort.value] - a[tankSort.value])
-);
-
-async function loadTanks() {
-  await withLoad(tankLoading, async () => {
-    tankData.value = await window.api.getTankRecentStats(tankPeriod.value);
-  });
-}
-
-watch(tankPeriod, loadTanks);
-
-// ── Sessions ──────────────────────────────────────────────────────────────────
-const sessionData = ref<SessionSummary[]>([]);
-const sessionLoading = ref(false);
-
-async function loadSessions() {
-  await withLoad(sessionLoading, async () => {
-    sessionData.value = await window.api.getSessions(30);
-  });
-}
-
-// ── Lifecycle ─────────────────────────────────────────────────────────────────
-async function switchTab(tab: Tab) {
-  activeTab.value = tab;
-  if (tab === 'economy' && !economyData.value.length) await loadEconomy();
-  if (tab === 'maps'    && !mapData.value.length)     await loadMaps();
-  if (tab === 'tanks'   && !tankData.value.length)    await loadTanks();
-  if (tab === 'sessions'&& !sessionData.value.length) await loadSessions();
-}
-
-function retryActiveTab() {
-  if (activeTab.value === 'economy')  return loadEconomy();
-  if (activeTab.value === 'maps')     return loadMaps();
-  if (activeTab.value === 'tanks')    return loadTanks();
-  return loadSessions();
-}
-
-// When the battle database changes (new scan results, cleared battles, player
-// switch), drop all cached tab data and reload whichever tab is visible.
-useBattlesInvalidation(() => {
-  economyData.value = [];
-  mapData.value = [];
-  tankData.value = [];
-  sessionData.value = [];
-  retryActiveTab();
+const localDate = (day: string) => date.format(new Date(day + 'T12:00:00'));
+const sessionDate = (s: SessionSummary) => date.format(s.startedAt) + ' · ' + clock.format(s.startedAt);
+const sessionLink = (s: SessionSummary) => ({ path: '/', query: { period: 'all', session: String(s.startedAt) } });
+const dayLink = (d: EconomyDay) => ({ path: '/', query: { period: 'all', day: d.day, reports: '1' } });
+const mapLink = (m: ReplayMapStat) => ({
+  path: '/',
+  query: { period: String(days.value || 'all'), map: m.mapName, reports: '1' },
 });
+const money = (n: number) => (n > 0 ? 'positive' : n < 0 ? 'negative' : 'dim');
+const record = (r: { wins: number; losses: number; draws: number }) => r.wins + ' / ' + r.losses + ' / ' + r.draws;
 
-onMounted(() => loadEconomy());
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-// Single source of WR colors so all views paint the same win rate the same way
-const wrColor = getWrColor;
-
-function creditsColor(n: number) { return n >= 0 ? '#34d399' : '#f87171'; }
-
-function formatCredits(n: number) {
-  const sign = n >= 0 ? '+' : '';
-  return sign + Math.round(n).toLocaleString('en-US');
+function sessionLength(s: SessionSummary) {
+  const m = Math.round((s.endedAt - s.startedAt) / MINUTE);
+  return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m ? m + 'm' : '—';
 }
 
-function formatDate(ts: number) {
-  return new Date(ts).toLocaleString('pl-PL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const sessionMetric = ref<'avgDamage' | 'wn8' | 'winRate'>('avgDamage');
+const sessionOptions = { avgDamage: 'Avg damage', wn8: 'WN8', winRate: 'Win rate' };
+const sessionBars = computed<TrendBar[]>(() =>
+  sessions.value
+    .slice()
+    .reverse()
+    .map((s) => {
+      const value = s.battles ? (s[sessionMetric.value] ?? null) : null;
+      const amount = value == null ? null : Math.round(value * 10) / 10;
+      const label = amount == null ? 'No data' : number(amount) + (sessionMetric.value === 'winRate' ? '%' : '');
+      return {
+        id: String(s.startedAt),
+        amount,
+        date: date.format(s.startedAt),
+        to: sessionLink(s),
+        detail: sessionDate(s) + ' · ' + label + ' · ' +
+          (sessionMetric.value === 'wn8' ? ratedBattles(s.rated, s.total) : s.battles + '/' + s.total + ' results'),
+        partial: s.reports < s.total,
+      };
+    }),
+);
+const economyBars = computed<TrendBar[]>(() =>
+  economy.value.map((d) => ({
+    id: d.day,
+    amount: d.netCredits,
+    date: localDate(d.day),
+    to: dayLink(d),
+    detail: localDate(d.day) + ' · ' + signed(d.netCredits) + ' credits · ' + d.battles + ' battles',
+  })),
+);
+const finances = computed(() => economyTotals(economy.value));
+const minBattles = ref(1);
+const mapColumns = {
+  battles: 'Battles',
+  winRate: 'Win rate',
+  avgDamage: 'Avg damage',
+  avgAssist: 'Assist',
+  avgKills: 'Kills',
+  avgSpotted: 'Spots',
+};
+type MapSort = keyof typeof mapColumns;
+const sort = ref<MapSort>('battles');
+const ascending = ref(false);
+function sortBy(key: MapSort) {
+  ascending.value = key === sort.value && !ascending.value;
+  sort.value = key;
 }
-
-function sessionDuration(s: SessionSummary) {
-  const ms = s.endedAt - s.startedAt;
-  const h = Math.floor(ms / 3600000);
-  const m = Math.floor((ms % 3600000) / 60000);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
-}
-
-function sessionWn8(s: SessionSummary): number {
-  return calculateWn8({
-    battles: s.battles, wins: s.wins,
-    damage_dealt: s.totalDamage, frags: s.totalFrags,
-    spotted: s.totalSpotted, dropped_capture_points: s.totalDropped,
-  });
-}
-
-function sessionWnx(s: SessionSummary): number {
-  const avgAssist = s.battles > 0 ? s.totalAssist / s.battles : 0;
-  return calculateWnx({
-    battles: s.battles, wins: s.wins,
-    damage_dealt: s.totalDamage, frags: s.totalFrags,
-    spotted: s.totalSpotted, dropped_capture_points: s.totalDropped,
-    avg_damage_assisted_radio: avgAssist,
-  });
-}
+const filteredMaps = computed(() =>
+  maps.value
+    .filter((m) => m.battles >= minBattles.value)
+    .sort(
+      (a, b) =>
+        (a[sort.value] - b[sort.value]) * (ascending.value ? 1 : -1) ||
+        b.battles - a.battles ||
+        a.mapName.localeCompare(b.mapName),
+    ),
+);
+const mapMax = computed(() => barScale(sort.value, filteredMaps.value.map((m) => m[sort.value])));
+const mapValue = (m: ReplayMapStat, key: MapSort) =>
+  key === 'winRate' ? m.winRate.toFixed(1) + '%' : number(m[key]);
+const career = computed(() => player.playerInfo?.statistics);
+const playerWR = computed(() => (career.value?.battles ? (100 * career.value.wins) / career.value.battles : null));
 </script>
 
 <template>
-  <div class="flex-1 overflow-auto">
-    <div class="max-w-5xl mx-auto px-6 py-6">
-      <div class="flex items-center gap-3 mb-6">
-        <h2 class="text-2xl font-bold text-fg">Analytics</h2>
-        <div class="group relative flex items-center">
-          <svg class="w-4 h-4 text-faint hover:text-muted cursor-default transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          <div class="absolute left-6 top-1/2 -translate-y-1/2 z-50 hidden group-hover:block w-72 bg-card border border-line rounded-lg px-3 py-2.5 shadow-xl">
-            <p class="text-xs text-fg font-medium mb-1">Completed battles only</p>
-            <p class="text-xs text-muted leading-relaxed">Stats include only battles you played to the end. Battles where you left to the garage early are recorded in Recent Battles as <span class="italic text-faint">abandoned</span> but excluded from all analytics to keep your numbers accurate.</p>
-          </div>
-        </div>
+  <div class="page">
+    <div class="page-head">
+      <h2>Trends</h2>
+      <div class="tabs" aria-label="Trends">
+        <button v-for="(label, key) in tabs" :key="key" :aria-pressed="active === key" @click="active = key">
+          {{ label }}
+        </button>
       </div>
-
-      <!-- Tabs -->
-      <div class="flex gap-1 mb-6 bg-sub border border-line rounded-xl p-1">
-        <button
-          v-for="{ id, label } in [
-            { id: 'economy', label: 'Economy' },
-            { id: 'maps', label: 'Maps' },
-            { id: 'tanks', label: 'Tanks' },
-            { id: 'sessions', label: 'Sessions' },
-          ]"
-          :key="id"
-          @click="switchTab(id as Tab)"
-          :class="[
-            'flex-1 py-2 text-sm font-medium rounded-lg transition-colors',
-            activeTab === id
-              ? 'bg-gold-bg text-gold'
-              : 'text-muted hover:text-fg hover:bg-sub',
-          ]"
-        >{{ label }}</button>
-      </div>
-
-      <!-- Load error banner -->
-      <div v-if="loadError" class="flex items-center justify-between gap-3 px-4 py-3 mb-4 bg-red-900/20 border border-red-700/50 rounded-lg">
-        <p class="text-sm text-red-300">{{ loadError }}</p>
-        <button
-          @click="retryActiveTab"
-          class="text-xs text-red-400 hover:text-red-300 underline shrink-0"
-        >Try again</button>
-      </div>
-
-      <!-- ── ECONOMY ── -->
-      <div v-if="activeTab === 'economy'">
-        <!-- Period selector -->
-        <div class="flex items-center gap-2 mb-5">
-          <span class="text-xs text-faint">Period:</span>
-          <button v-for="d in [7, 14, 30, 90]" :key="d"
-            @click="economyDays = d"
-            :class="['px-3 py-1 text-xs rounded-lg transition-colors', economyDays === d ? 'bg-gold-bg text-gold' : 'bg-sub text-muted hover:text-fg']"
-          >{{ d }}d</button>
-        </div>
-
-        <div v-if="economyLoading" class="py-16 text-center text-faint animate-pulse">Loading...</div>
-        <template v-else-if="economySummary">
-          <!-- Summary cards -->
-          <div class="grid grid-cols-3 sm:grid-cols-6 gap-3 mb-6">
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Net credits</p>
-              <p class="text-lg font-bold" :style="{ color: creditsColor(economySummary.netCredits) }">
-                {{ formatCredits(economySummary.netCredits) }}
-              </p>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Per battle</p>
-              <p class="text-lg font-bold" :style="{ color: creditsColor(economySummary.avgPerBattle) }">
-                {{ formatCredits(economySummary.avgPerBattle) }}
-              </p>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Battles</p>
-              <p class="text-lg font-bold text-fg">{{ economySummary.battles.toLocaleString('en-US') }}</p>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Win rate</p>
-              <p class="text-lg font-bold" :style="{ color: wrColor(economySummary.winRate) }">
-                {{ economySummary.winRate.toFixed(1) }}%
-              </p>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Gross earned</p>
-              <p class="text-lg font-bold text-fg">{{ Math.round(economySummary.grossCredits).toLocaleString('en-US') }}</p>
-            </div>
-            <div class="bg-card border border-line rounded-xl p-4">
-              <p class="text-xs text-faint mb-1">Repairs</p>
-              <p class="text-lg font-bold text-red-400">-{{ economySummary.totalRepairs.toLocaleString('en-US') }}</p>
-            </div>
-          </div>
-
-          <!-- Credits chart -->
-          <div class="bg-card border border-line rounded-xl p-5">
-            <div class="flex items-center justify-between mb-4">
-              <h3 class="text-sm font-semibold text-muted">Credits by day</h3>
-              <div class="flex items-center gap-4 text-xs text-faint">
-                <span class="flex items-center gap-1.5">
-                  <span class="inline-block w-3 h-2 rounded-sm bg-emerald-400 opacity-80"></span>Net / day
-                </span>
-                <span class="flex items-center gap-1.5">
-                  <span class="inline-block w-6 h-0.5" style="background:var(--gold)"></span>Cumulative
-                </span>
-              </div>
-            </div>
-            <VChart :option="economyChartOption" :autoresize="true" style="height: 260px" />
-          </div>
-        </template>
-        <div v-else class="py-16 text-center text-faint text-sm">No economy data yet. Scan replays first.</div>
-      </div>
-
-      <!-- ── MAPS ── -->
-      <div v-if="activeTab === 'maps'">
-        <!-- Period selector -->
-        <div class="flex items-center gap-2 mb-5">
-          <span class="text-xs text-faint">Period:</span>
-          <button v-for="p in MAP_PERIODS" :key="p.ms"
-            @click="mapPeriod = p.ms"
-            :class="['px-3 py-1 text-xs rounded-lg transition-colors', mapPeriod === p.ms ? 'bg-gold-bg text-gold' : 'bg-sub text-muted hover:text-fg']"
-          >{{ p.label }}</button>
-        </div>
-
-        <div v-if="mapLoading" class="py-16 text-center text-faint animate-pulse">Loading...</div>
-        <div v-else-if="mapData.length" class="bg-card border border-line rounded-xl overflow-hidden">
-          <!-- Sort controls -->
-          <div class="px-5 py-3 border-b border-line flex items-center gap-2">
-            <span class="text-xs text-faint">Sort by:</span>
-            <button v-for="{ key, label } in [{ key: 'battles', label: 'Battles' }, { key: 'winRate', label: 'Win rate' }, { key: 'avgDamage', label: 'Avg damage' }]"
-              :key="key"
-              @click="mapSort = key as typeof mapSort"
-              :class="['px-2.5 py-1 text-xs rounded-lg transition-colors', mapSort === key ? 'bg-gold-bg text-gold' : 'bg-sub text-muted hover:text-fg']"
-            >{{ label }}</button>
-          </div>
-          <!-- Table header -->
-          <div class="grid grid-cols-7 gap-2 px-5 py-2 text-xs text-faint border-b border-line">
-            <span class="col-span-2">Map</span>
-            <span class="text-right">Battles</span>
-            <span class="text-right">Win rate</span>
-            <span class="text-right">Avg damage</span>
-            <span class="text-right">Avg frags</span>
-            <span class="text-right">Avg spotted</span>
-          </div>
-          <div class="divide-y divide-line">
-            <div v-for="m in sortedMaps" :key="m.mapName"
-              class="grid grid-cols-7 gap-2 px-5 py-3 items-center hover:bg-sub transition-colors"
-            >
-              <!-- Safe normalization for replays parsed before Polish map translation was added -->
-              <span class="col-span-2 text-sm font-medium text-fg">{{ normalizeMapName(m.mapName) }}</span>
-              <span class="text-sm text-muted text-right">{{ m.battles }}</span>
-              <span class="text-sm font-semibold text-right" :style="{ color: wrColor(m.winRate) }">
-                {{ m.winRate.toFixed(1) }}%
-              </span>
-              <span class="text-sm text-muted text-right">{{ m.avgDamage.toLocaleString('en-US') }}</span>
-              <span class="text-sm text-muted text-right">{{ m.avgKills.toFixed(2) }}</span>
-              <span class="text-sm text-muted text-right">{{ m.avgSpotted.toFixed(2) }}</span>
-            </div>
-          </div>
-        </div>
-        <div v-else class="py-16 text-center text-faint text-sm">
-          {{ mapPeriod === -1 ? 'No battles today yet.' : 'No map data yet.' }}
-        </div>
-      </div>
-
-      <!-- ── TANKS ── -->
-      <div v-if="activeTab === 'tanks'">
-        <div class="flex items-center gap-2 mb-5 flex-wrap">
-          <span class="text-xs text-faint">Period:</span>
-          <button v-for="p in PERIODS" :key="p.ms"
-            @click="tankPeriod = p.ms"
-            :class="['px-3 py-1 text-xs rounded-lg transition-colors', tankPeriod === p.ms ? 'bg-gold-bg text-gold' : 'bg-sub text-muted hover:text-fg']"
-          >{{ p.label }}</button>
-          <span class="ml-4 text-xs text-faint">Sort:</span>
-          <button v-for="{ key, label } in [{ key: 'battles', label: 'Battles' }, { key: 'winRate', label: 'WR' }, { key: 'avgDamage', label: 'Damage' }, { key: 'netCredits', label: 'Credits' }]"
-            :key="key"
-            @click="tankSort = key as typeof tankSort"
-            :class="['px-2.5 py-1 text-xs rounded-lg transition-colors', tankSort === key ? 'bg-gold-bg text-gold' : 'bg-sub text-muted hover:text-fg']"
-          >{{ label }}</button>
-        </div>
-
-        <div v-if="tankLoading" class="py-16 text-center text-faint animate-pulse">Loading...</div>
-        <div v-else-if="sortedTanks.length" class="bg-card border border-line rounded-xl overflow-hidden">
-          <div class="grid grid-cols-8 gap-2 px-5 py-2 text-xs text-faint border-b border-line">
-            <span class="col-span-2">Tank</span>
-            <span class="text-right">Battles</span>
-            <span class="text-right">Win rate</span>
-            <span class="text-right">Avg dmg</span>
-            <span class="text-right">Avg assist</span>
-            <span class="text-right">Net credits</span>
-            <span class="text-right">Best</span>
-          </div>
-          <div class="divide-y divide-line">
-            <div v-for="t in sortedTanks" :key="t.tankKey"
-              class="grid grid-cols-8 gap-2 px-5 py-3 items-center hover:bg-sub transition-colors"
-            >
-              <span class="col-span-2 text-sm font-medium text-fg truncate">{{ t.tankName }}</span>
-              <span class="text-sm text-muted text-right">{{ t.battles }}</span>
-              <span class="text-sm font-semibold text-right" :style="{ color: wrColor(t.winRate) }">
-                {{ t.winRate.toFixed(1) }}%
-              </span>
-              <span class="text-sm text-muted text-right">{{ t.avgDamage.toLocaleString('en-US') }}</span>
-              <span class="text-sm text-muted text-right">{{ t.avgAssist > 0 ? t.avgAssist.toLocaleString('en-US') : '—' }}</span>
-              <span class="text-sm font-medium text-right" :style="{ color: creditsColor(t.netCredits) }">
-                {{ formatCredits(t.netCredits) }}
-              </span>
-              <span class="text-xs font-bold text-right" :style="{ color: MASTERY_COLORS[t.bestMastery] }">
-                {{ MASTERY_LABELS[t.bestMastery] || '—' }}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div v-else class="py-16 text-center text-faint text-sm">No tank data for this period.</div>
-      </div>
-
-      <!-- ── SESSIONS ── -->
-      <div v-if="activeTab === 'sessions'">
-        <div v-if="sessionLoading" class="py-16 text-center text-faint animate-pulse">Loading...</div>
-        <div v-else-if="sessionData.length" class="space-y-3">
-          <div v-for="s in sessionData" :key="s.sessionNum"
-            class="bg-card border border-line rounded-xl p-5"
-          >
-            <div class="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <p class="text-sm font-semibold text-fg">{{ formatDate(s.startedAt) }}</p>
-                <p class="text-xs text-faint mt-0.5">{{ sessionDuration(s) }} · {{ s.battles }} battles</p>
-              </div>
-              <div class="text-right">
-                <p class="text-sm font-bold" :style="{ color: creditsColor(s.netCredits) }">
-                  {{ formatCredits(s.netCredits) }}
-                </p>
-                <p class="text-xs text-faint">net credits</p>
-              </div>
-            </div>
-            <div class="grid grid-cols-3 sm:grid-cols-6 gap-3">
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">Win rate</p>
-                <p class="text-base font-bold mt-0.5" :style="{ color: wrColor(s.winRate) }">
-                  {{ s.winRate.toFixed(1) }}%
-                </p>
-                <p class="text-xs text-faint">{{ s.wins }}W / {{ s.battles - s.wins }}L</p>
-              </div>
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">WN8</p>
-                <p class="text-base font-bold mt-0.5" :style="{ color: getWn8Color(sessionWn8(s)) }">{{ sessionWn8(s) || '—' }}</p>
-              </div>
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">WNX</p>
-                <p class="text-base font-bold mt-0.5" :style="{ color: getWn8Color(sessionWnx(s)) }">{{ sessionWnx(s) || '—' }}</p>
-              </div>
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">Avg damage</p>
-                <p class="text-base font-bold text-fg mt-0.5">{{ s.avgDamage.toLocaleString('en-US') }}</p>
-              </div>
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">Avg frags</p>
-                <p class="text-base font-bold text-fg mt-0.5">{{ s.avgKills.toFixed(2) }}</p>
-              </div>
-              <div class="bg-sub rounded-lg px-3 py-2 text-center">
-                <p class="text-xs text-faint">Ended</p>
-                <p class="text-xs font-medium text-muted mt-1">{{ formatDate(s.endedAt) }}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div v-else class="py-16 text-center text-faint text-sm">No session data yet.</div>
-      </div>
-
     </div>
+
+    <div v-if="active === 'sessions'" class="spread">
+      <p class="note">Random battles · A gap over 30 minutes between starts opens a new session.</p>
+      <select v-model="sessionLimit" class="field" aria-label="Number of sessions">
+        <option v-for="n in [10, 30, 60, 100]" :key="n" :value="n">Last {{ n }} sessions</option>
+      </select>
+    </div>
+    <div v-else-if="active !== 'career'" class="spread">
+      <p class="note">Random battles · Full reports only · Local dates</p>
+      <div class="tabs" aria-label="Time range">
+        <button v-for="range in ranges" :key="range.id" :aria-pressed="days === range.id" @click="days = range.id">
+          {{ range.label }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="error" role="alert" class="spread error-line mt-3">
+      {{ error }}<button class="btn" @click="load()">Retry</button>
+    </div>
+    <div v-else-if="loading && !currentData.length" class="blank mt-4" role="status">
+      Loading {{ tabs[active].toLowerCase() }}…
+    </div>
+    <section v-else-if="active === 'career'">
+      <div v-if="player.error" class="spread error-line">
+        {{ player.error }}<button class="btn" :disabled="player.loading" @click="player.fetchPlayerInfo(true)">Retry</button>
+      </div>
+      <div v-else-if="!career" class="spread note mb-3">
+        <span>{{ player.loading ? 'Reading WG career data…' : 'Sync Wargaming to see your current career ratings.' }}</span>
+        <button class="btn" :disabled="player.loading" @click="player.fetchPlayerInfo(true)">Sync WG data</button>
+      </div>
+      <div v-if="career" class="figures">
+        <div>
+          <span class="metric-label">WG battles</span><strong>{{ number(career.battles) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Win rate</span
+          ><strong>{{ playerWR != null ? playerWR.toFixed(1) + '%' : '—' }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">WN8</span
+          ><strong>{{ player.playerInfo?.wn8 != null ? number(player.playerInfo.wn8) : '—' }}</strong>
+          <span class="note">{{ ratedBattles(player.playerInfo?.wn8RatedBattles, career.battles) }}</span>
+        </div>
+        <div :title="assistedRating">
+          <span class="metric-label">WN8 + assist</span
+          ><strong>{{ player.playerInfo?.wnx != null ? number(player.playerInfo.wnx) : '—' }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Avg damage</span
+          ><strong>{{ career.battles ? number(Math.round(career.damage_dealt / career.battles)) : '—' }}</strong>
+        </div>
+      </div>
+      <div v-if="recent?.battles" class="tools note mb-3">
+        <b class="text-fg">Local replays</b>
+        <strong class="rating" :style="{ '--rating': getWn8Color(recent.wn8) }"
+          >{{ number(recent.wn8) }} WN8</strong
+        >
+        <strong class="rating" :style="{ '--rating': getWn8Color(recent.wnx) }" :title="assistedRating"
+          >{{ number(recent.wnx) }} WN8 + assist</strong
+        >
+        <span
+          >{{ number(recent.battles) }} rated from up to 1,000 recent Random Battle results, including
+          individual counter estimates.</span
+        >
+      </div>
+      <CareerTrend :snapshots="progress" />
+    </section>
+    <div v-else-if="!currentData.length" class="blank mt-4">
+      <h3>{{ active === 'sessions' ? 'No sessions yet' : 'No full battle reports in this range' }}</h3>
+      <button v-if="active !== 'sessions' && days" class="btn" @click="days = 0">Show all time</button>
+      <router-link v-else class="btn" to="/settings">Check replay folder</router-link>
+    </div>
+    <section v-else-if="active === 'sessions'">
+      <div class="spread mt-2">
+        <h3 class="section-title">{{ sessions.length }} {{ sessions.length === 1 ? 'session' : 'sessions' }}</h3>
+        <div class="tabs" aria-label="Session metric">
+          <button
+            v-for="(label, key) in sessionOptions"
+            :key="key"
+            :aria-pressed="sessionMetric === key"
+            @click="sessionMetric = key"
+          >
+            {{ label }}
+          </button>
+        </div>
+      </div>
+      <TrendBars v-model="focus" :bars="sessionBars" :ceiling="sessionMetric === 'winRate' ? 100 : undefined" />
+      <p class="note mb-2">
+        Select a bar or row to review the battles. Stripes mark missing reports. Credits use full reports only.
+      </p>
+      <div class="overflow-x-auto">
+        <table class="data-table linked">
+          <thead>
+            <tr>
+              <th>Session start</th>
+              <th>Time</th>
+              <th title="Known results / all random battles">Results</th>
+              <th title="Wins / losses / draws">W / L / D</th>
+              <th>Win rate</th>
+              <th>Avg damage</th>
+              <th>WN8</th>
+              <th :title="assistedRating">WN8 + assist</th>
+              <th>Net credits</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="s in sessions"
+              :key="s.startedAt"
+              :class="{ related: focus === String(s.startedAt) }"
+              @mouseenter="focus = String(s.startedAt)"
+              @mouseleave="focus = undefined"
+              @click="router.push(sessionLink(s))"
+            >
+              <td>
+                <router-link :to="sessionLink(s)" @click.stop>{{ sessionDate(s) }}</router-link>
+              </td>
+              <td>{{ sessionLength(s) }}</td>
+              <td
+                :title="
+                  s.reports +
+                  ' full reports, ' +
+                  (s.battles - s.reports) +
+                  ' reconstructed, ' +
+                  (s.total - s.battles) +
+                  ' pending'
+                "
+              >
+                {{ s.battles }} / {{ s.total }}
+              </td>
+              <td>{{ record(s) }}</td>
+              <td>{{ s.battles ? s.winRate.toFixed(1) + '%' : '—' }}</td>
+              <td>{{ s.battles ? number(s.avgDamage) : '—' }}</td>
+              <td :title="ratedBattles(s.rated, s.total)">
+                <span v-if="s.wn8 != null" class="rating" :style="{ '--rating': getWn8Color(s.wn8) }">{{
+                  number(s.wn8)
+                }}</span
+                ><span v-else>—</span>
+                <small v-if="s.rated !== s.total" class="block dim">{{ ratedBattles(s.rated, s.total) }}</small>
+              </td>
+              <td>{{ s.wnx != null ? number(s.wnx) : '—' }}</td>
+              <td :class="s.reports ? money(s.netCredits) : 'dim'" :title="s.reports + ' full reports'">
+                {{ s.reports ? signed(s.netCredits) : '—' }}
+              </td>
+              <td><Icon name="chev" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section v-else-if="active === 'economy'">
+      <div class="figures">
+        <div>
+          <span class="metric-label">Gross</span><strong>{{ number(finances.grossCredits) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Repairs</span><strong>{{ number(finances.totalRepairs) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Other costs</span><strong>{{ number(finances.otherCosts) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Net credits</span
+          ><strong :class="money(finances.netCredits)">{{ signed(finances.netCredits) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Per battle</span
+          ><strong>{{ signed(Math.round(finances.netCredits / finances.battles)) }}</strong>
+        </div>
+        <div>
+          <span class="metric-label">Reports</span><strong>{{ number(finances.battles) }}</strong>
+        </div>
+      </div>
+      <div class="spread">
+        <h3 class="section-title">Net credits by active day</h3>
+        <span class="note">Select a day to see its battles.</span>
+      </div>
+      <TrendBars v-if="economy.length > 1" v-model="focus" :bars="economyBars" signed />
+      <div class="overflow-x-auto">
+        <table class="data-table linked">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Battles</th>
+              <th>Win rate</th>
+              <th>Gross</th>
+              <th>Repairs</th>
+              <th>Other costs</th>
+              <th>Per battle</th>
+              <th>Net credits</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="d in economy.slice().reverse()"
+              :key="d.day"
+              :class="{ related: focus === d.day }"
+              @mouseenter="focus = d.day"
+              @mouseleave="focus = undefined"
+              @click="router.push(dayLink(d))"
+            >
+              <td>
+                <router-link :to="dayLink(d)" @click.stop>{{ localDate(d.day) }}</router-link>
+              </td>
+              <td>{{ number(d.battles) }}</td>
+              <td>{{ ((100 * d.wins) / d.battles).toFixed(1) }}%</td>
+              <td>{{ number(d.grossCredits) }}</td>
+              <td>{{ number(d.totalRepairs) }}</td>
+              <td>{{ number(d.grossCredits - d.totalRepairs - d.netCredits) }}</td>
+              <td>{{ signed(Math.round(d.netCredits / d.battles)) }}</td>
+              <td :class="money(d.netCredits)">{{ signed(d.netCredits) }}</td>
+              <td><Icon name="chev" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section v-else>
+      <div class="spread my-3">
+        <h3 class="section-title">{{ filteredMaps.length }} of {{ maps.length }} maps</h3>
+        <label class="tools note"
+          >Minimum battles
+          <select v-model="minBattles" class="field">
+            <option v-for="n in [1, 3, 5, 10, 20, 50]" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </label>
+      </div>
+      <div v-if="!filteredMaps.length" class="blank">
+        <h3>No map meets this minimum</h3>
+        <button class="btn" @click="minBattles = 1">Show every map</button>
+      </div>
+      <template v-else>
+        <p class="note mb-3">
+          {{ sort === 'winRate'
+            ? 'Win rate bars use a fixed scale from 0 to 100%.'
+            : 'Bars show ' + mapColumns[sort].toLowerCase() + ' relative to the highest visible value.' }}
+          Select a map to review its battles.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="data-table linked">
+            <thead>
+              <tr>
+                <th>Map</th>
+                <th title="Wins / losses / draws">W / L / D</th>
+                <th
+                  v-for="(label, key) in mapColumns"
+                  :key="key"
+                  :aria-sort="sort === key ? (ascending ? 'ascending' : 'descending') : 'none'"
+                >
+                  <button @click="sortBy(key)">
+                    {{ label }}{{ sort === key ? (ascending ? ' ↑' : ' ↓') : '' }}
+                  </button>
+                </th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="m in filteredMaps" :key="m.mapName" @click="router.push(mapLink(m))">
+                <td>
+                  <router-link :to="mapLink(m)" @click.stop>{{
+                    normalizeMapName(m.mapName) || 'Unknown map'
+                  }}</router-link>
+                  <span class="meter"><i :style="{ width: (m[sort] / mapMax) * 100 + '%' }" /></span>
+                </td>
+                <td>{{ record(m) }}</td>
+                <td
+                  v-for="(_, key) in mapColumns"
+                  :key="key"
+                  :class="{ rating: key === 'winRate', 'font-bold': key === sort }"
+                  :style="{ '--rating': getWrColor(m.winRate) }"
+                >
+                  {{ mapValue(m, key) }}
+                </td>
+                <td><Icon name="chev" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.figures {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 0;
+  margin: 6px 0 14px;
+  border-block: 1px solid var(--line);
+}
+.figures strong {
+  display: block;
+  font: 800 clamp(23px, 2.1vw, 36px)/1.15 var(--display);
+}
+.linked tbody tr {
+  cursor: pointer;
+}
+.linked td:first-child a {
+  font-weight: bold;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: 24px;
+}
+.linked tr:is(:hover, :focus-within) a,
+.linked svg {
+  color: var(--gold);
+}
+.linked svg {
+  margin-left: auto;
+}
+.meter {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 3px;
+  background: var(--line);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+@media (max-height: 650px) {
+  .figures {
+    padding: 9px 0;
+    margin: 3px 0 10px;
+  }
+}
+</style>

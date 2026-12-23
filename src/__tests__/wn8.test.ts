@@ -58,10 +58,8 @@ describe('calculateWn8 (with expected values)', () => {
     expect(Number.isInteger(result)).toBe(true);
   });
 
-  it('player doing exactly expected values yields ~1600 WN8 (per XVM calibration)', () => {
-    // Per the XVM formula, ratio=1.0 for all metrics produces ~1623:
-    //   rDmgN=1.0 → 980, rFragN=1.2 → 252, rSpotN=1.1 → 170, rDefN=1.0 → 75, rWinN=1.0 → 145
-    // "Average" real-world players achieve roughly 75% of expected values, giving ~900–1100 WN8.
+  it('matches the developer reference at all five expected values', () => {
+    // Each corrected ratio is 1, so 980 + 210 + 155 + 75 + 145 = 1565.
     const stats = {
       battles: 1000,
       wins: Math.round(1000 * AVG_EXP.expWinRate),
@@ -70,9 +68,7 @@ describe('calculateWn8 (with expected values)', () => {
       spotted: Math.round(1000 * AVG_EXP.expSpot),
       dropped_capture_points: Math.round(1000 * AVG_EXP.expDef),
     };
-    const result = calculateWn8(stats, AVG_EXP);
-    expect(result).toBeGreaterThan(1500);
-    expect(result).toBeLessThan(1750);
+    expect(calculateWn8(stats, AVG_EXP)).toBe(1565);
   });
 
   it('high performer (2× expected) yields significantly above average', () => {

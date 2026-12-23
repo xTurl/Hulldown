@@ -1,324 +1,321 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
+import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import { useConfigStore } from '../stores/config';
-import { usePlayerStore } from '../stores/player';
-import { useTanksStore } from '../stores/tanks';
-import { useThemeStore, type ThemeMode } from '../stores/theme';
+import { useThemeStore } from '../stores/theme';
 import { useScanStore } from '../stores/scan';
-import type { RendererConfig, CacheStats } from '../../shared/types';
+import { usePlayerStore } from '../stores/player';
+import { useToastStore } from '../stores/toast';
+import { useTanksStore } from '../stores/tanks';
+import ProjectInfo from '../components/ProjectInfo.vue';
+import ReplayPlayers from '../components/ReplayPlayers.vue';
+import PanelDialog from '../components/PanelDialog.vue';
+import Icon from '../components/Icon.vue';
+import type { CacheStats, DetectedPlayer, ReplayFolderInfo } from '../../shared/types';
+import { number } from '../utils/format';
 
-const configStore = useConfigStore();
-const playerStore = usePlayerStore();
-const tanksStore = useTanksStore();
-const themeStore = useThemeStore();
-const scanStore = useScanStore();
-
-const form = ref<Omit<RendererConfig, 'hasClaudeApiKey'>>({
-  accountId: 0, username: '', region: 'EU', replaysDir: '', autoRefresh: true,
+const route = useRoute(),
+  config = useConfigStore(),
+  theme = useThemeStore(),
+  scan = useScanStore(),
+  player = usePlayerStore(),
+  tanks = useTanksStore(),
+  toast = useToastStore();
+const cfg = computed(() => config.config!);
+function original() {
+  const { username, accountId, region, replaysDir, autoRefresh } = cfg.value;
+  return { username, accountId, region, replaysDir, autoRefresh };
+}
+const draft = ref(original()),
+  removeKey = ref(false);
+const folder = ref<ReplayFolderInfo | null>(null);
+const choice = ref<DetectedPlayer | null>(null);
+const current = computed(() => ({ playerName: cfg.value.username, accountId: cfg.value.accountId, region: cfg.value.region }));
+const changedFolder = computed(() => draft.value.replaysDir.trim() !== cfg.value.replaysDir);
+const switched = computed(() => !!choice.value && (choice.value.accountId !== cfg.value.accountId || choice.value.region !== cfg.value.region));
+const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(original()) || removeKey.value ||
+  switched.value || (!!choice.value && choice.value.playerName !== cfg.value.username));
+function resetFolder() {
+  folder.value = null;
+  choice.value = null;
+  error.value = '';
+  status.value = '';
+}
+watch(() => draft.value.replaysDir, resetFolder);
+const version = ref(''),
+  cache = ref<CacheStats | null>(null),
+  count = ref<number | null>(null);
+const sections = ['Preferences', 'Data & privacy', 'About'] as const;
+const selected = ref<number>(0);
+const busy = ref(false),
+  error = ref(''),
+  status = ref('');
+const leaving = ref(false);
+let resolveNavigation: (answer: boolean) => void = () => {};
+onBeforeRouteLeave(() => {
+  if (busy.value) return false;
+  if (!dirty.value) return true;
+  resolveNavigation(false);
+  leaving.value = true;
+  return new Promise<boolean>((resolve) => {
+    resolveNavigation = resolve;
+  });
 });
-// Write-only key handling: the raw key never comes back from the main process.
-// The input stays empty; a non-empty value on save replaces the stored key.
-const apiKeyInput = ref('');
-const hasApiKey = ref(false);
-const saved = ref(false);
-const saving = ref(false);
-const saveError = ref<string | null>(null);
-const cacheStats = ref<CacheStats>({ tanks: 0, lastSync: null });
-const clearing = ref(false);
-const clearingBattles = ref(false);
-const battlesCleared = ref(false);
-const redetecting = ref(false);
-const redetectError = ref<string | null>(null);
-const redetectSuccess = ref(false);
-const appVersion = ref<string>('');
-
-const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
-  { value: 'auto',  label: 'Auto',  icon: 'M12 3v1M12 20v1M4.22 4.22l.7.7M18.36 18.36l.7.7M3 12h1M20 12h1M4.92 19.08l.7-.7M18.36 5.64l.7-.7M12 7a5 5 0 100 10 5 5 0 000-10z' },
-  { value: 'dark',  label: 'Dark',  icon: 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z' },
-  { value: 'light', label: 'Light', icon: 'M12 3v1M12 20v1M4.22 4.22l.7.7M18.36 18.36l.7.7M3 12h1M20 12h1M4.92 19.08l.7-.7M18.36 5.64l.7-.7M12 7a5 5 0 100 10 5 5 0 000-10z' },
-];
-
-async function redetectPlayer() {
-  redetecting.value = true;
-  redetectError.value = null;
-  redetectSuccess.value = false;
+function leave(answer: boolean) {
+  leaving.value = false;
+  resolveNavigation(answer);
+}
+watch(
+  () => route.query.section,
+  (k) => {
+    selected.value = k === 'about' ? 2 : k === 'data' ? 1 : 0;
+  },
+  { immediate: true },
+);
+function discard() {
+  draft.value = original();
+  removeKey.value = false;
+  resetFolder();
+}
+async function run(fn: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  status.value = '';
   try {
-    const player = await window.api.detectPlayer();
-    if (!player) {
-      redetectError.value = 'No complete replay files found. Check your replays directory path.';
-      return;
-    }
-    form.value.username = player.playerName;
-    form.value.accountId = player.accountId;
-    form.value.region = player.region;
-    redetectSuccess.value = true;
-    setTimeout(() => redetectSuccess.value = false, 4000);
+    await fn();
   } catch (e) {
-    redetectError.value = e instanceof Error ? e.message : 'Detection failed';
+    error.value = e instanceof Error ? e.message : String(e);
   } finally {
-    redetecting.value = false;
+    busy.value = false;
   }
 }
-
+async function totals() {
+  const id = cfg.value.accountId;
+  const [stats, n] = await Promise.all([window.api.getCacheStats(), window.api.getBattlesCount()]);
+  if (cfg.value.accountId === id) {
+    cache.value = stats;
+    count.value = n;
+  }
+}
+onMounted(() =>
+  run(async () => {
+    version.value = await window.api.getAppVersion();
+    await totals();
+  }),
+);
+watch(
+  () => scan.battlesVersion,
+  () =>
+    totals().catch((e) => {
+      error.value = e instanceof Error ? e.message : String(e);
+    }),
+);
+async function browse() {
+  const folder = await window.api.selectFolder();
+  if (folder) draft.value.replaysDir = folder;
+}
+async function detect() {
+  resetFolder();
+  selected.value = 0;
+  folder.value = await window.api.inspectReplayFolder(draft.value.replaysDir.trim());
+}
 async function save() {
-  saving.value = true;
-  saveError.value = null;
-  try {
-    const timeout = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Save timed out')), 5000)
-    );
-    const newKey = apiKeyInput.value.trim();
-    await Promise.race([
-      window.api.saveConfig({ ...form.value, ...(newKey ? { claudeApiKey: newKey } : {}) }),
-      timeout,
-    ]);
-    await window.api.clearCache();
-    await configStore.loadConfig();
-    hasApiKey.value = configStore.config?.hasClaudeApiKey ?? false;
-    if (newKey) apiKeyInput.value = '';
-    playerStore.reset();
-    tanksStore.reset();
-    await playerStore.fetchPlayerInfo();
-    cacheStats.value = await window.api.getCacheStats();
-    saved.value = true;
-    setTimeout(() => saved.value = false, 3500);
-  } catch (e) {
-    saveError.value = e instanceof Error ? e.message : 'Failed to save settings';
-  } finally {
-    saving.value = false;
+  if (!folder.value && changedFolder.value) return detect();
+  if (folder.value && !choice.value?.accountId) return;
+  const changePlayer = switched.value;
+  await config.saveConfig({
+    ...draft.value,
+    replaysDir: draft.value.replaysDir.trim(),
+    username: choice.value?.playerName ?? cfg.value.username,
+    accountId: choice.value?.accountId ?? cfg.value.accountId,
+    region: choice.value?.region ?? cfg.value.region,
+    removeClaudeApiKey: removeKey.value,
+  });
+  discard();
+  if (changePlayer) {
+    player.reset();
+    tanks.reset();
+    scan.invalidateBattles();
+    void player.fetchPlayerInfo();
   }
+  toast.success('Settings saved');
 }
-
+async function rescan() {
+  const result = await scan.scan(false, true);
+  if (result && !result.errors) status.value = scan.summary(result);
+}
 async function clearCache() {
-  clearing.value = true;
   await window.api.clearCache();
-  cacheStats.value = await window.api.getCacheStats();
-  clearing.value = false;
+  player.reset();
+  tanks.reset();
+  await totals();
+  status.value = 'Downloaded WG statistics cleared. Fresh data will be fetched on the next sync.';
 }
-
-async function clearAndRescanBattles() {
-  clearingBattles.value = true;
-  battlesCleared.value = false;
-  scanStore.start();
-  try {
-    await window.api.clearBattles();
-    await window.api.scanReplays();
-    battlesCleared.value = true;
-    scanStore.invalidateBattles();
-    setTimeout(() => battlesCleared.value = false, 4000);
-  } finally {
-    clearingBattles.value = false;
-    scanStore.stop();
-  }
-}
-
-onMounted(async () => {
-  if (!configStore.config) await configStore.loadConfig();
-  const cfg = configStore.config;
-  if (cfg) {
-    const { hasClaudeApiKey, ...fields } = cfg;
-    form.value = { ...fields };
-    hasApiKey.value = hasClaudeApiKey;
-  }
-  cacheStats.value = await window.api.getCacheStats();
-  appVersion.value = await window.api.getAppVersion();
-});
 </script>
-
 <template>
-  <div class="p-6 max-w-2xl mx-auto w-full">
-    <h2 class="text-2xl font-bold text-fg mb-6">Settings</h2>
-
-    <!-- Appearance -->
-    <div class="bg-card border border-line rounded-xl p-5 mb-4" style="box-shadow: 0 4px 20px rgba(0,0,0,0.2)">
-      <h3 class="text-sm font-semibold text-fg mb-4">Appearance</h3>
+  <div class="page settings">
+    <header class="page-head">
+      <h2>Settings</h2>
+      <span class="note">{{ cfg.username }} · {{ cfg.region }} · v{{ version }}</span>
+    </header>
+    <div class="columns">
+      <nav>
+        <button v-for="(label, i) of sections" :key="label" :aria-pressed="i === selected" @click="selected = i">
+          {{ label }} <Icon name="chev" />
+        </button>
+      </nav>
       <div>
-        <label class="block text-xs text-muted mb-2">Theme</label>
-        <div class="flex gap-2">
-          <button
-            v-for="opt in themeOptions"
-            :key="opt.value"
-            @click="themeStore.setTheme(opt.value)"
-            :class="[
-              'flex items-center gap-2 px-4 py-2 rounded-lg text-sm border transition-colors',
-              themeStore.theme === opt.value
-                ? 'border-gold text-gold bg-gold-bg'
-                : 'border-line text-muted hover:text-fg hover:bg-sub',
-            ]"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="w-4 h-4 shrink-0"
+        <div v-if="dirty" class="spread save">
+          <b>Unsaved changes</b>
+          <div class="tools">
+            <button class="action" :disabled="busy" @click="discard">Discard</button>
+            <button class="btn primary" :disabled="busy || !draft.replaysDir.trim() || (!!folder && !choice?.accountId)" @click="run(save)">
+              {{ changedFolder && !folder ? 'Check folder' : switched ? 'Save and switch player' : 'Save changes' }}
+            </button>
+          </div>
+        </div>
+        <p v-if="error" class="error-line" role="alert">{{ error }}</p>
+        <p v-if="status" role="status" class="positive py-2">{{ status }}</p>
+        <fieldset v-show="selected === 0" :disabled="busy">
+          <section>
+            <h3 class="section-title">Replay folder</h3>
+            <p class="text-gold" v-if="scan.unverified">
+              {{ scan.unverified }} replay(s) skipped. Their owner could not be verified.
+            </p>
+            <p class="note">Select the replays folder inside World of Tanks. Your files stay on this device.</p>
+            <div class="tools my-4">
+              <input class="field grow" v-model="draft.replaysDir" aria-label="Replay folder" /><button
+                class="btn"
+                @click="run(browse)"
+              >
+                Browse
+              </button>
+            </div>
+            <ReplayPlayers v-if="folder" v-model="choice" :folder="folder" :current="current" />
+            <div v-if="!changedFolder || folder" class="spread">
+              <div v-if="!folder">
+                <b>{{ draft.username || 'No player detected' }} · {{ draft.region }}</b>
+                <p class="note">Account {{ draft.accountId || '—' }}</p>
+              </div>
+              <button class="btn" :disabled="!draft.replaysDir.trim()" @click="run(detect)">{{ folder ? 'Check again' : 'Detect player' }}</button>
+            </div>
+            <label class="tools mt-4 cursor-pointer"
+              ><input type="checkbox" class="w-5 h-5 accent-gold" v-model="draft.autoRefresh" />Scan every 30
+              seconds while Hulldown is open</label
             >
-              <path :d="opt.icon" />
-            </svg>
-            {{ opt.label }}
-          </button>
-        </div>
-        <p class="text-xs text-faint mt-2">
-          <template v-if="themeStore.theme === 'auto'">Follows your system preference automatically.</template>
-          <template v-else-if="themeStore.theme === 'dark'">Dark mode always on.</template>
-          <template v-else>Light mode always on.</template>
-        </p>
+            <p class="note">Hulldown always scans once at startup and when you change the player or folder.</p>
+          </section>
+          <section class="spread">
+            <div>
+              <h3 class="section-title">Appearance</h3>
+              <p class="note">Applies immediately on this device.</p>
+            </div>
+            <div class="tabs">
+              <button
+                class="capitalize"
+                v-for="mode of ['auto', 'dark', 'light'] as const"
+                :key="mode"
+                :aria-pressed="theme.theme === mode"
+                @click="theme.setTheme(mode)"
+              >
+                {{ mode === 'auto' ? 'System' : mode }}
+              </button>
+            </div>
+          </section>
+        </fieldset>
+        <fieldset v-if="selected === 1" :disabled="busy">
+          <section>
+            <div class="spread">
+              <h3 class="section-title">Battle history · {{ count === null ? '—' : number(count) }}</h3>
+              <button class="btn" :disabled="scan.scanning || dirty" @click="run(rescan)">
+                <Icon name="scan" />Rescan all files
+              </button>
+            </div>
+            <p class="text-gold" v-if="scan.unverified">
+              {{ scan.unverified }} replay(s) skipped. Their owner could not be verified.
+            </p>
+            <p class="note">
+              Recheck every replay in the saved folder for {{ cfg.username }}. Battles remain in your history even
+              if their replay files have been removed.
+            </p>
+          </section>
+          <section>
+            <div class="spread">
+              <h3 class="section-title">Wargaming cache</h3>
+              <button class="btn" :disabled="dirty" @click="run(clearCache)">Clear WG cache</button>
+            </div>
+            <p class="note">
+              {{ cache?.tanks ?? '—' }} vehicles cached for the active account{{
+                cache?.lastSync ? ' · ' + cache.lastSync : ''
+              }}. Clearing removes downloaded player and vehicle statistics for {{ cfg.username }} · {{ cfg.region }}.
+              Battle history, progress snapshots, reports and saved advice stay on this device.
+            </p>
+          </section>
+          <section>
+            <h3 class="section-title">Local coaching</h3>
+            <p class="note">
+              Drills, weekly reports and battle reviews use rules on this device. No AI provider is contacted. Your
+              previous reports stay available in Coach.
+            </p>
+            <label v-if="cfg.hasClaudeApiKey" class="tools mt-3"
+              ><input type="checkbox" class="w-5 h-5 accent-gold" v-model="removeKey" />Remove the unused Claude
+              key from the active settings file on save. Any recovery backups are unchanged.</label
+            >
+          </section>
+          <p v-if="dirty" class="note">Save or discard changes before using data tools.</p>
+        </fieldset>
+        <ProjectInfo v-if="selected === 2" :version="version" />
       </div>
     </div>
-
-    <!-- Player section -->
-    <div class="bg-card border border-line rounded-xl p-5 mb-4" style="box-shadow: 0 4px 20px rgba(0,0,0,0.2)">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-sm font-semibold text-fg">Player account</h3>
-        <button
-          @click="redetectPlayer"
-          :disabled="redetecting || !form.replaysDir"
-          class="px-3 py-1.5 text-xs bg-sub hover:bg-card-hover disabled:opacity-50 text-muted border border-line rounded-lg transition-colors"
-        >
-          {{ redetecting ? 'Detecting...' : 'Re-detect from replays' }}
-        </button>
+    <PanelDialog v-if="leaving" title="Discard unsaved changes?" @close="leave(false)">
+      <p>You have changes waiting to be saved in Settings.</p>
+      <div class="tools mt-5">
+        <button class="btn primary" @click="leave(false)">Keep editing</button
+        ><button class="btn danger" @click="leave(true)">Discard and leave</button>
       </div>
-      <div class="space-y-1.5 text-sm">
-        <div class="flex items-center gap-3">
-          <span class="text-faint w-24">Username</span>
-          <span class="text-fg font-medium">{{ form.username || '—' }}</span>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-faint w-24">Account ID</span>
-          <span class="text-muted font-mono text-xs">{{ form.accountId || '—' }}</span>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-faint w-24">Region</span>
-          <span class="text-muted">{{ form.region || '—' }}</span>
-        </div>
-      </div>
-      <p v-if="redetectError" class="text-xs text-red-400 mt-3">{{ redetectError }}</p>
-      <p v-if="redetectSuccess" class="text-xs text-green-400 mt-3">✓ Player re-detected. Save settings to apply.</p>
-    </div>
-
-    <!-- AI -->
-    <div class="bg-card border border-line rounded-xl p-5 mb-4" style="box-shadow: 0 4px 20px rgba(0,0,0,0.2)">
-      <h3 class="text-sm font-semibold text-fg mb-1">AI (Coach, Debrief, Tank tips)</h3>
-      <p class="text-xs text-faint mb-4">
-        AI features work out of the box using Hulldown's free built-in AI (rate-limited, shared across all users).
-        Add your own Claude API key below for unlimited use and higher-quality analysis.
-      </p>
-      <div>
-        <label class="block text-xs text-muted mb-1.5">Claude API Key (optional)</label>
-        <input
-          v-model="apiKeyInput"
-          type="password"
-          :placeholder="hasApiKey ? '••••••••  (key saved — enter a new one to replace it)' : 'sk-ant-... (leave empty to use free AI)'"
-          class="w-full border rounded-lg px-3 py-2 text-sm font-mono focus:outline-none transition-colors"
-          style="background: var(--sub); border-color: var(--line); color: var(--fg);"
-          onfocus="this.style.borderColor='var(--gold)'"
-          onblur="this.style.borderColor='var(--line)'"
-        />
-        <p class="text-xs text-faint mt-1">
-          Don't have a key?
-          <button
-            @click="() => window.api.openExternal('https://console.anthropic.com/settings/keys')"
-            class="text-gold hover:opacity-80 transition-opacity"
-          >Get one at console.anthropic.com →</button>
-        </p>
-      </div>
-    </div>
-
-    <!-- Replays -->
-    <div class="bg-card border border-line rounded-xl p-5 mb-4" style="box-shadow: 0 4px 20px rgba(0,0,0,0.2)">
-      <h3 class="text-sm font-semibold text-fg mb-4">Replays</h3>
-      <div>
-        <label class="block text-xs text-muted mb-1.5">Replays directory</label>
-        <input
-          v-model="form.replaysDir"
-          placeholder="/home/user/.steam/.../World of Tanks/eu/replays"
-          class="w-full border rounded-lg px-3 py-2 text-sm font-mono focus:outline-none transition-colors"
-          style="background: var(--sub); border-color: var(--line); color: var(--fg);"
-          onfocus="this.style.borderColor='var(--gold)'"
-          onblur="this.style.borderColor='var(--line)'"
-        />
-        <p class="text-xs text-faint mt-1">Path to the folder where WoT saves replay files (.wotreplay)</p>
-      </div>
-      <div class="mt-4 pt-4 border-t border-line flex items-center justify-between">
-        <div>
-          <p class="text-sm text-muted">Auto-refresh</p>
-          <p class="text-xs text-faint mt-0.5">Scan for new replays automatically every 30 seconds</p>
-        </div>
-        <button
-          @click="form.autoRefresh = !form.autoRefresh"
-          :class="[
-            'relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none',
-            form.autoRefresh ? 'bg-gold/80' : 'bg-line',
-          ]"
-          role="switch"
-          :aria-checked="form.autoRefresh"
-        >
-          <span
-            :class="[
-              'inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform',
-              form.autoRefresh ? 'translate-x-6' : 'translate-x-1',
-            ]"
-          />
-        </button>
-      </div>
-    </div>
-
-    <!-- Save button -->
-    <button
-      @click="save"
-      :disabled="saving"
-      class="w-full py-2.5 text-sm font-medium rounded-lg transition-colors mb-3 disabled:opacity-50"
-      style="background: var(--gold-bg); color: var(--gold); border: 1px solid var(--gold)55"
-    >
-      {{ saving ? 'Saving...' : 'Save settings' }}
-    </button>
-
-    <!-- Feedback banners -->
-    <div v-if="saved" class="flex items-center gap-2 px-4 py-3 mb-4 bg-green-900/30 border border-green-700/50 rounded-lg text-green-400 text-sm">
-      <span class="font-bold">✓</span> Settings saved.
-    </div>
-    <div v-else-if="saveError" class="flex items-center gap-2 px-4 py-3 mb-4 bg-red-900/30 border border-red-700/50 rounded-lg text-red-400 text-sm">
-      <span class="font-bold">✕</span> {{ saveError }}
-    </div>
-    <div v-else class="mb-4" />
-
-    <!-- Cache -->
-    <div class="bg-card border border-line rounded-xl p-5" style="box-shadow: 0 4px 20px rgba(0,0,0,0.2)">
-      <h3 class="text-sm font-semibold text-fg mb-3">Cache</h3>
-      <div class="flex items-center justify-between mb-3">
-        <div>
-          <p class="text-sm text-muted">Tanks cached: <span class="text-fg">{{ cacheStats.tanks }}</span></p>
-          <p class="text-xs text-faint mt-0.5">Last sync: {{ cacheStats.lastSync || 'never' }}</p>
-        </div>
-        <button
-          @click="clearCache"
-          :disabled="clearing"
-          class="px-3 py-1.5 text-xs bg-red-900/20 hover:bg-red-900/40 text-red-400 border border-red-800/50 rounded-lg transition-colors"
-        >
-          {{ clearing ? 'Clearing...' : 'Clear cache' }}
-        </button>
-      </div>
-      <div class="border-t border-line pt-3 flex items-center justify-between">
-        <div>
-          <p class="text-sm text-muted">Replay database</p>
-          <p class="text-xs text-faint mt-0.5">Delete all parsed battles and re-import from replay files</p>
-        </div>
-        <button
-          @click="clearAndRescanBattles"
-          :disabled="clearingBattles"
-          class="px-3 py-1.5 text-xs bg-amber-900/20 hover:bg-amber-900/40 text-amber-400 border border-amber-800/50 rounded-lg transition-colors whitespace-nowrap"
-        >
-          {{ clearingBattles ? 'Rescanning...' : 'Reset & rescan' }}
-        </button>
-      </div>
-      <p v-if="battlesCleared" class="text-xs text-green-400 mt-2">Done — battles re-imported successfully.</p>
-    </div>
-
-    <!-- About -->
-    <div class="mt-4 flex items-center justify-center">
-      <span class="text-xs text-faint">Hulldown v{{ appVersion }}</span>
-    </div>
+    </PanelDialog>
   </div>
 </template>
+<style scoped>
+.settings {
+  max-width: 1160px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 215px minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 70px);
+}
+nav button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: bold;
+  color: var(--muted);
+}
+nav button:hover,
+nav button[aria-pressed='true'] {
+  color: var(--gold);
+  background: var(--gold-bg);
+}
+section {
+  padding: 18px 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.note {
+  margin-top: 7px;
+  max-width: 72ch;
+  line-height: 1.75;
+}
+.save {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  border-block: 1px solid var(--control);
+  padding: 10px 16px;
+  z-index: 2;
+}
+</style>

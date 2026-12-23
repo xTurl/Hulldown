@@ -1,0 +1,16 @@
+import type { RatingGroup } from '../utils/wn8';
+
+export type Wn8Period = 'last' | 7 | 30;
+
+export interface Wn8TankSample extends RatingGroup {
+  key: string;
+  name: string;
+  /** All Random Battle starts. Only complete reports contribute to totals. */
+  total: number;
+}
+
+export interface Wn8LabData {
+  /** Time the XVM table was downloaded. Null on fresh offline installs. */
+  updatedAt: number | null;
+  tanks: Wn8TankSample[];
+}

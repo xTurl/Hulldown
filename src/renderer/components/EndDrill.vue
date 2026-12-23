@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { onDeactivated, ref, watch } from 'vue';
+import type { DrillRun } from '../../shared/types/drill';
+import { useGoal } from '../composables/useGoal';
+import PanelDialog from './PanelDialog.vue';
+
+const props = defineProps<{ run: DrillRun }>();
+const { save } = useGoal();
+const open = ref(false);
+const busy = ref(false);
+function cancel() {
+  open.value = false;
+}
+onDeactivated(cancel);
+watch([() => props.run.id, () => props.run.battles.length], cancel);
+
+async function end() {
+  busy.value = true;
+  await save({ type: 'clear', confirmed: { id: props.run.id, attempts: props.run.battles.length } });
+  busy.value = false;
+  cancel();
+}
+</script>
+<template>
+  <button class="action" :disabled="busy" @click="run.finished || !run.battles.length ? end() : (open = true)">
+    {{ run.finished ? 'Dismiss' : 'End drill' }}
+  </button>
+  <PanelDialog v-if="open" title="End this drill?" focus-action @close="cancel">
+    <strong>{{ run.goal.name }} · {{ run.goal.title }}</strong>
+    <p class="my-4">
+      You won’t be able to resume this set. Your {{ run.battles.length }}
+      {{ run.battles.length === 1 ? 'attempt' : 'attempts' }} won’t appear in drill history. You can still open
+      each battle report.
+    </p>
+    <div class="tools">
+      <button class="btn primary" autofocus @click="cancel">Keep training</button>
+      <button class="btn" :disabled="busy" @click="end">End drill</button>
+    </div>
+  </PanelDialog>
+</template>

@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import type { DetectedPlayer, ReplayFolderInfo } from '../../shared/types';
+
+const props = defineProps<{ folder: ReplayFolderInfo; current?: DetectedPlayer }>();
+const player = defineModel<DetectedPlayer | null>({ required: true });
+const name = ref('');
+const id = ref('');
+const region = ref('EU');
+const manual = ref(!props.current?.accountId);
+
+watch(
+  () => props.folder,
+  ({ players, files, lastOnly }) => {
+    const current = props.current;
+    const existing = players.find(p => p.accountId === current?.accountId && p.region === current.region);
+    if (!files && !lastOnly && current) player.value = current;
+    else if (players.length === 1) player.value = players[0];
+    else player.value = existing ?? null;
+  },
+  { immediate: true },
+);
+
+watch([name, id, region, manual], () => {
+  if (!manual.value) {
+    player.value = props.current ?? null;
+    return;
+  }
+  const accountId = Number(id.value);
+  player.value = name.value.trim() && /^\d+$/.test(id.value) && Number.isSafeInteger(accountId) && accountId > 0
+    ? { playerName: name.value.trim(), accountId, region: region.value }
+    : null;
+});
+const selected = computed(() => props.folder.players.find(p =>
+  p.accountId === player.value?.accountId && p.region === player.value.region));
+</script>
+
+<template>
+  <div class="grid gap-2 min-w-0">
+    <p v-if="folder.lastOnly" class="error-line" role="alert">
+      Only the last battle is saved. In WoT, set replay recording to All battles and finish a new battle.
+    </p>
+    <template v-else-if="!folder.files">
+      <p class="dim">This folder has no replays. Pick another folder or finish a battle with recording enabled.</p>
+      <label v-if="current" class="tools">
+        <input v-model="manual" type="checkbox" class="w-5 h-5 accent-gold" /> Enter a different player manually
+      </label>
+      <template v-if="manual">
+        <p class="note">Enter your details to start offline. Only verified replays will be imported.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <input v-model="name" class="field min-w-0" aria-label="Player name" placeholder="Player name" maxlength="64" />
+          <select v-model="region" class="field" aria-label="Region">
+            <option>EU</option><option>NA</option><option>ASIA</option>
+          </select>
+          <input v-model.trim="id" class="field col-span-2" aria-label="Account ID" placeholder="Numeric account ID" inputmode="numeric" />
+        </div>
+      </template>
+      <p v-else-if="current" class="note">Saving will keep {{ current.playerName }} · {{ current.region }} and the existing battle history.</p>
+    </template>
+    <p v-else-if="!folder.players.length" class="error-line" role="alert">
+      {{ folder.unverified ? 'No verified player and region found. Check that the replays belong to your account.' :
+        'No readable replays found. Check that the files are complete.' }}
+    </p>
+    <template v-else>
+      <label v-if="folder.players.length > 1" class="grid gap-1">
+        <span class="metric-label">Player and region</span>
+        <select v-model="player" class="field w-full min-w-0">
+          <option :value="null" disabled>Choose your player</option>
+          <option v-for="p in folder.players" :key="p.region + p.accountId" :value="p">
+            {{ p.playerName }} · {{ p.region }} · {{ p.accountId }} · {{ p.reports }} full, {{ p.pending }} pending
+          </option>
+        </select>
+      </label>
+      <b v-else class="text-xl break-all">{{ selected?.playerName }} · {{ selected?.region }}</b>
+      <p v-if="selected" class="note">
+        Account {{ selected.accountId }} · {{ selected.reports }} full {{ selected.reports === 1 ? 'report' : 'reports' }} · {{ selected.pending }} pending
+      </p>
+      <p v-if="folder.errors || folder.unverified" class="note">
+        Skipped {{ folder.errors }} unreadable and {{ folder.unverified }} unverified files.
+      </p>
+    </template>
+    <p v-if="player && current && (player.accountId !== current.accountId || player.region !== current.region)" class="text-gold">
+      Saving will switch from {{ current.playerName }} · {{ current.region }} to {{ player.playerName }} · {{ player.region }}.
+    </p>
+  </div>
+</template>

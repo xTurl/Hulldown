@@ -1,5 +1,5 @@
 import './setup-packaged-modules';
-import { app, BrowserWindow, Menu } from 'electron';
+import { app, BrowserWindow, Menu, screen } from 'electron';
 import path from 'path';
 import started from 'electron-squirrel-startup';
 import { registerHandlers } from './ipc/handlers';
@@ -8,12 +8,13 @@ import { closeDb } from './services/db';
 if (started) app.quit();
 
 const createWindow = () => {
+  const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
   const mainWindow = new BrowserWindow({
-    width: 1600,
-    height: 960,
-    minWidth: 1100,
-    minHeight: 700,
-    backgroundColor: '#030712',
+    width: Math.min(width, 1600),
+    height: Math.min(height, 960),
+    minWidth: Math.min(width, 960),
+    minHeight: Math.min(height, 540),
+    backgroundColor: '#0c1419',
     icon: app.isPackaged
       ? path.join(process.resourcesPath, process.platform === 'win32' ? 'icon.ico' : 'icon.png')
       : path.join(__dirname, process.platform === 'win32' ? '../../assets/icon.ico' : '../../assets/icon.png'),

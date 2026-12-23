@@ -1,0 +1,353 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { useConfigStore } from '../stores/config';
+import { usePlayerStore } from '../stores/player';
+import { useScanStore } from '../stores/scan';
+import { useTanksStore } from '../stores/tanks';
+import { useToastStore } from '../stores/toast';
+import type { DetectedPlayer } from '../../shared/types';
+import Icon from './Icon.vue';
+
+const config = useConfigStore(),
+  player = usePlayerStore(),
+  tanks = useTanksStore(),
+  scan = useScanStore(),
+  toast = useToastStore();
+const route = useRoute(),
+  router = useRouter();
+const links = [
+  ['/', 'Session', 'session'],
+  ['/tanks', 'Tanks', 'tanks'],
+  ['/analytics', 'Trends', 'trends'],
+  ['/coach', 'Coach', 'coach'],
+] as const;
+const menu = ref<HTMLDetailsElement>();
+const switching = ref(false);
+const accounts = ref<DetectedPlayer[]>([]);
+const menuOpen = ref(false);
+const syncing = ref(false);
+const returnPath = ref('/');
+const monitor = computed(() => route.path === '/monitor');
+const status = computed(() =>
+  scan.error
+    ? scan.partial ? 'Some files skipped' : 'Scan failed'
+    : scan.scanning
+      ? 'Scanning…'
+      : config.config?.autoRefresh === false
+        ? 'Paused'
+        : scan.lastScan
+          ? 'Scanned ' + new Date(scan.lastScan).toLocaleTimeString('en-GB')
+          : 'Waiting for scan',
+);
+const isCurrent = (p: DetectedPlayer) => p.accountId === config.config?.accountId && p.region === config.config?.region;
+watch(
+  [() => config.config?.replaysDir, () => scan.lastScan, menuOpen],
+  async ([dir, lastScan, open], [previous], cleanup) => {
+    if (dir !== previous) accounts.value = [];
+    if (!open || !lastScan) return;
+    let stale = false;
+    cleanup(() => { stale = true; });
+    const names = await window.api.detectAllPlayers().catch(() => []);
+    if (!stale) accounts.value = names.filter(p => p.accountId);
+  },
+);
+async function switchPlayer(p: DetectedPlayer) {
+  if (switching.value || !config.config || !p.accountId) return;
+  switching.value = true;
+  try {
+    if ((await router.push('/')) && route.path !== '/') return;
+    await config.saveConfig({ ...config.config, accountId: p.accountId, region: p.region, username: p.playerName });
+    tanks.reset();
+    player.reset();
+    scan.invalidateBattles();
+    void player.fetchPlayerInfo();
+    toast.success('Switched to ' + p.playerName);
+  } catch (e) {
+    toast.error(String(e));
+  } finally {
+    switching.value = false;
+    close();
+  }
+}
+async function manualScan() {
+  const result = await scan.scan();
+  if (result && !result.errors) toast.scan(result);
+}
+async function sync() {
+  close();
+  syncing.value = true;
+  const owner = config.config;
+  try {
+    await Promise.all([player.fetchPlayerInfo(true), tanks.fetchTankList(true)]);
+    if (owner?.accountId !== config.config?.accountId || owner?.region !== config.config?.region) return;
+    const err = player.error || tanks.error;
+    if (err) toast.error(err);
+    else if (player.playerInfo?.xvmStale) toast.show('WG synced. XVM unavailable, ratings may be missing or out of date.');
+    else toast.success('Wargaming stats updated');
+  } catch (e) {
+    toast.error(String(e));
+  } finally {
+    syncing.value = false;
+  }
+}
+function close() {
+  if (menu.value) menu.value.open = false;
+}
+function outside(e: Event) {
+  if (!menu.value?.contains(e.target as Node)) close();
+}
+function escape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open],[aria-modal="true"]')) return;
+  if (menu.value?.open) {
+    close();
+    menu.value.querySelector('summary')?.focus();
+  } else if (monitor.value) void router.push(returnPath.value);
+}
+watch(
+  () => route.fullPath,
+  (_, from) => {
+    if (monitor.value && !from.startsWith('/monitor')) returnPath.value = from;
+    close();
+  },
+);
+onMounted(() => {
+  document.addEventListener('click', outside);
+  document.addEventListener('keydown', escape);
+});
+onUnmounted(() => {
+  document.removeEventListener('click', outside);
+  document.removeEventListener('keydown', escape);
+});
+</script>
+<template>
+  <header class="top">
+    <div class="frame">
+      <router-link class="brand" to="/" aria-label="Hulldown"
+        ><img src="../assets/logo-icon.svg" width="43" height="30" alt="" /><span>HULLDOWN</span></router-link
+      >
+      <nav v-if="!monitor" aria-label="Main">
+        <router-link
+          v-for="[to, label, icon] in links"
+          :key="to"
+          :to="to"
+          :class="{
+            active:
+              route.path === to ||
+              (to === '/tanks' && (route.path.startsWith('/tanks/') || route.path === '/compare')) ||
+              (to === '/coach' && route.path === '/tutorials'),
+          }"
+        >
+          <Icon :name="icon" />{{ label }}
+        </router-link>
+      </nav>
+      <button
+        class="action scan"
+        :class="{ failed: scan.error, paused: config.config?.autoRefresh === false }"
+        :disabled="scan.scanning"
+        :title="scan.error || 'Scan replays now'"
+        aria-label="Scan replays"
+        @click="manualScan"
+      >
+        <i />{{ status }} <Icon name="scan" />
+      </button>
+      <router-link class="btn" :to="monitor ? returnPath : '/monitor'"
+        ><Icon name="monitor" />{{ monitor ? 'Exit monitor' : 'Monitor' }}</router-link
+      >
+      <details ref="menu" @toggle="menuOpen = !!menu?.open" @click="($event.target as HTMLElement).closest('a') && close()">
+        <summary class="action" aria-label="Player and settings">
+          <Icon name="person" /><span>{{ config.config?.username || 'Account' }}</span
+          ><Icon name="down" />
+        </summary>
+        <div class="sheet">
+          <b>{{ config.config?.username }} · {{ config.config?.region }}</b>
+          <p v-if="player.playerInfo" class="note">
+            WN8 {{ player.playerInfo.wn8 ?? '—' }} ·
+            {{ player.playerInfo.wn8RatedBattles?.toLocaleString('en-US') ?? '?' }}/{{ player.playerInfo.statistics.battles.toLocaleString('en-US') }} battles rated
+          </p>
+          <p v-if="player.error || tanks.error" class="negative">{{ player.error || tanks.error }}</p>
+          <button :disabled="syncing" @click="sync">{{ syncing ? 'Syncing…' : 'Sync WG data' }}</button>
+          <template v-if="accounts.some(a => !isCurrent(a))">
+            <hr />
+            <p class="metric-label">Switch player</p>
+            <button
+              v-for="a in accounts"
+              :key="a.region + a.accountId"
+              :disabled="switching || isCurrent(a)"
+              @click="switchPlayer(a)"
+            >
+              {{ a.playerName }} · {{ a.region }} · {{ a.accountId }}
+            </button>
+          </template>
+          <hr />
+          <router-link to="/settings">Settings</router-link>
+          <router-link to="/tutorials">Guides &amp; mechanics</router-link>
+          <router-link to="/news">News</router-link>
+          <router-link to="/settings?section=about">About Hulldown</router-link>
+        </div>
+      </details>
+    </div>
+  </header>
+</template>
+<style scoped>
+.top {
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  z-index: 10;
+  flex-shrink: 0;
+}
+.frame,
+nav,
+nav a,
+.brand {
+  display: flex;
+  align-items: center;
+}
+.frame {
+  height: 60px;
+  gap: clamp(10px, 1.35vw, 22px);
+}
+.brand {
+  font: 800 26px/1 var(--display);
+  letter-spacing: -0.7px;
+  gap: 6px;
+  margin-right: 1vw;
+}
+nav {
+  height: 100%;
+  gap: 3px;
+}
+nav a {
+  height: 100%;
+  gap: 7px;
+  position: relative;
+  padding-inline: clamp(6px, 1vw, 18px);
+  font-weight: bold;
+  color: var(--muted);
+}
+nav a:hover,
+nav a.active {
+  color: var(--gold);
+}
+nav a.active:after {
+  content: '';
+  position: absolute;
+  inset: auto 8px -1px;
+  height: 3px;
+  background: var(--gold);
+}
+.scan {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 12px;
+  padding: 0;
+}
+.scan i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--good);
+}
+.scan.paused i {
+  background: var(--muted);
+}
+.scan.failed i {
+  background: var(--bad);
+}
+.scan svg {
+  width: 14px;
+}
+details {
+  position: relative;
+}
+summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0;
+  color: var(--fg);
+}
+summary span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+.sheet {
+  overflow-wrap: anywhere;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 285px;
+  padding: 14px 18px;
+  background: var(--card);
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  box-shadow: 0 24px 46px #0006;
+  max-height: 80vh;
+  overflow: auto;
+}
+.sheet button,
+.sheet a {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding-block: 10px;
+}
+.sheet :is(a, button):hover {
+  color: var(--gold);
+}
+hr {
+  border-color: var(--line);
+  margin: 7px 0;
+}
+@media (max-width: 1210px) {
+  summary span {
+    max-width: 76px;
+  }
+  .brand {
+    margin: 0;
+  }
+  nav a {
+    padding: 0 7px;
+  }
+  .frame {
+    gap: 12px;
+  }
+}
+@media (max-width: 1080px) {
+  nav svg,
+  summary span {
+    display: none;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .brand img {
+    width: 34px;
+  }
+}
+@media (max-width: 900px) {
+  .brand span,
+  .scan svg {
+    display: none;
+  }
+}
+@media (max-height: 800px) {
+  .frame {
+    height: 52px;
+  }
+}
+@media (max-width: 660px) {
+  .frame { height: auto; flex-wrap: wrap; gap: 0 10px; padding-block: 3px }
+  nav { order: 5; width: 100%; justify-content: space-between; height: 44px; font-size: 13px }
+  nav a { padding-inline: 5px }
+  .frame .btn { padding-inline: 8px }
+  .frame .btn svg { display: none }
+  summary.action { padding-inline: 0 }
+}
+@media (max-width: 365px) {
+  .brand { display: none }
+  .scan { margin-left: 0; margin-right: auto }
+  .sheet { width: 268px }
+}
+</style>

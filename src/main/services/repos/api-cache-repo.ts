@@ -1,9 +1,11 @@
 /**
- * API/AI cache repository: cached Wargaming API responses (tank details,
- * player info, WG data blobs) and AI-generated artifacts (battle debriefs,
+ * Cached Wargaming API responses (tank details,
+ * player info, WG data blobs) and archived reports (battle debriefs,
  * weekly coach reports).
  */
-import type { BattleDebrief, WeeklyCoachReport } from '../../../shared/types';
+import type { AppConfig, BattleDebrief, WeeklyCoachReport } from '../../../shared/types';
+import type { WgVehicle, Wn8ExpEntry } from '../wargaming';
+import { REGION_MATCH } from '../review-window';
 import { getDb } from '../db';
 import { safeJsonParse } from './json';
 
@@ -11,16 +13,19 @@ import { safeJsonParse } from './json';
 // Tank details
 // ---------------------------------------------------------------------------
 
-export function getTankDetails(tankId: number): { data: unknown; updatedAt: number } | null {
-  const row = getDb().prepare('SELECT data, updated_at FROM tank_details WHERE tank_id = ?').get(tankId) as { data: string; updated_at: number } | undefined;
+type Owner = Pick<AppConfig, 'accountId' | 'region'>;
+// Check both the owner key and payload. Legacy entries without an owner stay inaccessible.
+export function getTankDetails(tankId: number, owner: Owner): { data: unknown; updatedAt: number } | null {
+  const row = getDb().prepare('SELECT data, updated_at FROM tank_details WHERE tank_id = ? AND account_id = ? AND region = ?').get(tankId, owner.accountId, owner.region) as { data: string; updated_at: number } | undefined;
   if (!row) return null;
-  const data = safeJsonParse(row.data, `tank_details #${tankId}`);
-  if (data === null) return null;
-  return { data, updatedAt: row.updated_at };
+  const entry = safeJsonParse<Owner & { details: unknown }>(row.data, `tank_details #${tankId}`);
+  if (!entry || entry.accountId !== owner.accountId || entry.region !== owner.region) return null;
+  return { data: entry.details, updatedAt: row.updated_at };
 }
 
-export function saveTankDetails(tankId: number, data: unknown): void {
-  getDb().prepare('INSERT OR REPLACE INTO tank_details (tank_id, data, updated_at) VALUES (?, ?, ?)').run(tankId, JSON.stringify(data), Date.now());
+export function saveTankDetails(tankId: number, details: unknown, { accountId, region }: Owner): void {
+  const data = JSON.stringify({ accountId, region, details });
+  getDb().prepare('INSERT OR REPLACE INTO tank_details (tank_id, data, updated_at, account_id, region) VALUES (?, ?, ?, ?, ?)').run(tankId, data, Date.now(), accountId, region);
 }
 
 // ---------------------------------------------------------------------------
@@ -47,10 +52,23 @@ export function clearPlayerInfoCache(): void {
 // WG data blobs (tank stats + encyclopedia)
 // ---------------------------------------------------------------------------
 
-export function getWgDataCache(accountId: number): { tankStats: unknown; encyclopedia: unknown; updatedAt: number } | null {
+/** Replay inspection needs only the dictionary, even if the account totals have expired. */
+export function getCachedEncyclopedia(accountId: number): Record<number, WgVehicle> | null {
+  const row = getDb().prepare('SELECT encyclopedia FROM wg_data_cache WHERE account_id = ?')
+    .get(accountId) as { encyclopedia: string } | undefined;
+  if (!row) return null;
+  const data = safeJsonParse<Record<number, WgVehicle>>(row.encyclopedia, 'wg_data_cache.encyclopedia');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const entries = Object.entries(data).filter(([id, v]) =>
+    v && Number.isSafeInteger(v.tank_id) && v.tank_id > 0 && String(v.tank_id) === id &&
+    typeof v.name === 'string' && typeof v.tag === 'string');
+  return Object.fromEntries(entries);
+}
+
+export function getWgDataCache(accountId: number, region?: string): { tankStats: unknown; encyclopedia: unknown; updatedAt: number } | null {
   const row = getDb()
-    .prepare('SELECT tank_stats, encyclopedia, updated_at FROM wg_data_cache WHERE account_id = ?')
-    .get(accountId) as { tank_stats: string; encyclopedia: string; updated_at: number } | undefined;
+    .prepare(`SELECT tank_stats, encyclopedia, updated_at FROM wg_data_cache WHERE account_id = ? AND ${REGION_MATCH}`)
+    .get(accountId, region ?? null) as { tank_stats: string; encyclopedia: string; updated_at: number } | undefined;
   if (!row) return null;
   const tankStats = safeJsonParse(row.tank_stats, 'wg_data_cache.tank_stats');
   const encyclopedia = safeJsonParse(row.encyclopedia, 'wg_data_cache.encyclopedia');
@@ -62,23 +80,44 @@ export function getWgDataCache(accountId: number): { tankStats: unknown; encyclo
   };
 }
 
-export function saveWgDataCache(accountId: number, tankStats: unknown, encyclopedia: unknown): void {
+export function saveWgDataCache(accountId: number, tankStats: unknown, encyclopedia: unknown, region?: string): void {
   getDb()
-    .prepare('INSERT OR REPLACE INTO wg_data_cache (account_id, tank_stats, encyclopedia, updated_at) VALUES (?, ?, ?, ?)')
-    .run(accountId, JSON.stringify(tankStats), JSON.stringify(encyclopedia), Date.now());
+    .prepare('INSERT OR REPLACE INTO wg_data_cache (account_id, region, tank_stats, encyclopedia, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(accountId, region ?? null, JSON.stringify(tankStats), JSON.stringify(encyclopedia), Date.now());
 }
 
 export function clearWgDataCache(accountId: number): void {
   getDb().prepare('DELETE FROM wg_data_cache WHERE account_id = ?').run(accountId);
 }
 
-export function getStats(): { tanks: number; lastSync: string | null } {
-  const tanksRow = getDb().prepare('SELECT COUNT(*) as count FROM tank_details').get() as { count: number };
-  const syncRow = getDb().prepare('SELECT MAX(updated_at) as last FROM tank_details').get() as { last: number | null };
-  return {
-    tanks: tanksRow.count,
-    lastSync: syncRow.last ? new Date(syncRow.last).toLocaleString('en-US') : null,
-  };
+/** Retain historical snapshots and advice, including legacy advice formats. */
+export function clearDownloadedStats(owner: Owner): void {
+  const db = getDb();
+  db.transaction(() => {
+    clearPlayerInfoCache();
+    clearWgDataCache(owner.accountId);
+    const rows = db.prepare('SELECT tank_id FROM tank_details WHERE account_id = ? AND region = ?')
+      .all(owner.accountId, owner.region) as { tank_id: number }[];
+    const remove = db.prepare('DELETE FROM tank_details WHERE tank_id = ? AND account_id = ? AND region = ?');
+    const keep = db.prepare('UPDATE tank_details SET data = ? WHERE tank_id = ? AND account_id = ? AND region = ?');
+    for (const { tank_id } of rows) {
+      const details = getTankDetails(tank_id, owner)?.data as { recommendations?: unknown } | undefined;
+      if (details?.recommendations == null) remove.run(tank_id, owner.accountId, owner.region);
+      else {
+        const data = JSON.stringify({ accountId: owner.accountId, region: owner.region,
+          details: { recommendations: details.recommendations } });
+        keep.run(data, tank_id, owner.accountId, owner.region);
+      }
+    }
+  })();
+}
+
+export function getStats(accountId: number, region?: string): { tanks: number; lastSync: string | null } {
+  const row = getDb().prepare(`
+    SELECT CASE WHEN json_valid(tank_stats) THEN json_array_length(tank_stats) ELSE 0 END AS tanks,
+           updated_at AS last FROM wg_data_cache WHERE account_id = ? AND ${REGION_MATCH}
+  `).get(accountId, region ?? null) as { tanks: number; last: number } | undefined;
+  return { tanks: row?.tanks ?? 0, lastSync: row ? new Date(row.last).toLocaleString('en-US') : null };
 }
 
 // ---------------------------------------------------------------------------
@@ -93,21 +132,6 @@ export function getBattleDebrief(accountId: number, arenaId: string): BattleDebr
   return safeJsonParse<BattleDebrief>(row.json, `battle_debriefs ${arenaId}`);
 }
 
-export function saveBattleDebrief(arenaId: string, accountId: number, debrief: BattleDebrief): void {
-  getDb()
-    .prepare('INSERT OR REPLACE INTO battle_debriefs (arena_id, account_id, json, created_at) VALUES (?, ?, ?, ?)')
-    .run(arenaId, accountId, JSON.stringify(debrief), Date.now());
-}
-
-/** Clear debriefs. Passing accountId clears only that player's debriefs; omit to clear all. */
-export function clearBattleDebriefs(accountId?: number): void {
-  if (accountId !== undefined) {
-    getDb().prepare('DELETE FROM battle_debriefs WHERE account_id = ?').run(accountId);
-  } else {
-    getDb().prepare('DELETE FROM battle_debriefs').run();
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Weekly Reports
 // ---------------------------------------------------------------------------
@@ -120,23 +144,22 @@ export function getWeeklyReport(accountId: number, isoWeek: string): WeeklyCoach
   return safeJsonParse<WeeklyCoachReport>(row.json, `weekly_reports ${isoWeek}`);
 }
 
-export function saveWeeklyReport(accountId: number, isoWeek: string, report: WeeklyCoachReport): void {
-  getDb()
-    .prepare('INSERT OR REPLACE INTO weekly_reports (account_id, iso_week, json, created_at) VALUES (?, ?, ?, ?)')
-    .run(accountId, isoWeek, JSON.stringify(report), Date.now());
-}
-
-/** Clear weekly reports. Passing accountId clears only that player's reports; omit to clear all. */
-export function clearWeeklyReports(accountId?: number): void {
-  if (accountId !== undefined) {
-    getDb().prepare('DELETE FROM weekly_reports WHERE account_id = ?').run(accountId);
-  } else {
-    getDb().prepare('DELETE FROM weekly_reports').run();
-  }
-}
-
-export function listWeeklyReports(accountId: number, limit = 10): { isoWeek: string; createdAt: number }[] {
+export function listWeeklyReports(accountId: number, limit = 10, offset = 0): { isoWeek: string; createdAt: number }[] {
   return getDb()
-    .prepare('SELECT iso_week as isoWeek, created_at as createdAt FROM weekly_reports WHERE account_id = ? ORDER BY iso_week DESC LIMIT ?')
-    .all(accountId, limit) as { isoWeek: string; createdAt: number }[];
+    .prepare('SELECT iso_week as isoWeek, created_at as createdAt FROM weekly_reports WHERE account_id = ? ORDER BY iso_week DESC LIMIT ? OFFSET ?')
+    .all(accountId, limit, offset) as { isoWeek: string; createdAt: number }[];
+}
+
+export function getExpectedValues() {
+  const row = getDb().prepare('SELECT updated_at, data FROM expected_values WHERE id = 1')
+    .get() as { updated_at: number; data: string } | undefined;
+  if (!row) return null;
+  const entries = safeJsonParse<Wn8ExpEntry[]>(row.data, 'XVM');
+  if (!Array.isArray(entries) || !entries.length || !entries.every(e => Number.isInteger(e?.tankId))) return null;
+  return { values: new Map(entries.map(e => [e.tankId, e])), updatedAt: row.updated_at };
+}
+
+export function saveExpectedValues(values: Map<number, Wn8ExpEntry>, updatedAt: number) {
+  getDb().prepare('INSERT OR REPLACE INTO expected_values (id, updated_at, data) VALUES (1, ?, ?)')
+    .run(updatedAt, JSON.stringify([...values.values()]));
 }

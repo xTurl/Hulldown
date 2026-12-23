@@ -1,3 +1,4 @@
+import { formatTankName } from '../shared/utils/vehicles';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -14,6 +15,7 @@ const mockCloseSync    = vi.fn<(...args: any[]) => void>();
 
 vi.mock('fs', () => ({
   default: {
+    statSync: () => ({ mtimeMs: 1, ctimeMs: 1 }),
     readdirSync: (...args: unknown[]) => mockReaddirSync(...(args as [])),
     openSync:    (...args: unknown[]) => mockOpenSync(...(args as [])),
     readSync:    (...args: unknown[]) => mockReadSync(...(args as [])),
@@ -29,6 +31,8 @@ import {
   parseReplay,
   scanReplays,
   detectAllPlayersFromReplays,
+  detectPlayerFromReplays,
+  inspectReplayFolder,
 } from '../main/services/replay-parser';
 
 // ---------------------------------------------------------------------------
@@ -189,6 +193,26 @@ describe('parseReplay — playerAccountId', () => {
     expect(result).toBeNull();
   });
 
+  it.each(['31.02.2026 11:15:00', '31.04.2026 12:20:00', '02.04.2026 24:00:00', '03.04.2026 12:30:60'])(
+    'rejects calendar rollover in %s', dateTime => {
+      setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, dateTime }, BLOCK1_WIN));
+      expect(parseReplay('/fake/date.wotreplay')).toBeNull();
+    },
+  );
+
+  it('rejects invalid winning team numbers', () => {
+    setupReplayFile(buildReplayBuffer(BLOCK0_NORMAL, { ...BLOCK1_WIN, common: { winnerTeam: 99 } }));
+    expect(parseReplay('/fake/winner.wotreplay')).toBeNull();
+  });
+
+  it.each(['xp', 'credits', 'damageReceived', 'damageBlockedByArmor', 'autoRepairCost', 'markOfMastery', 'marksOnGun'])(
+    'rejects malformed %s before the SQLite batch', field => {
+      const personal = { ...BLOCK1_WIN.personal['112233'], [field]: [5, 7] };
+      setupReplayFile(buildReplayBuffer(BLOCK0_NORMAL, { ...BLOCK1_WIN, personal: { tank: personal } }));
+      expect(parseReplay('/fake/stats.wotreplay')).toBeNull();
+    },
+  );
+
   it('should include correct result field for win in normal battle', () => {
     const buf = buildReplayBuffer(BLOCK0_NORMAL, BLOCK1_WIN);
     setupReplayFile(buf);
@@ -205,6 +229,37 @@ describe('parseReplay — playerAccountId', () => {
     const result = parseReplay('/fake/abandoned.wotreplay');
 
     expect(result?.result).toBe('incomplete');
+  });
+
+  it.each(['health', 'damageDealt', 'damageAssistedTrack', 'directEnemyHits', 'piercings', 'shots'])(
+    'retains the setup but withholds a report missing %s', field => {
+      const personal = { ...BLOCK1_WIN.personal['112233'], lifeTime: 80, [field]: undefined };
+      setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, battleType: 1 }, { ...BLOCK1_WIN, personal: { tank: personal } }));
+      expect(parseReplay('/fake/result.wotreplay')).toMatchObject({
+        arenaId: 'partial_result', result: 'incomplete', lifeTime: 0, bonusType: 1, playerAccountId: 112233,
+      });
+    },
+  );
+
+  it('reads totals, not a timeline, and stops exactly at the end of the second JSON block', () => {
+    const data = buildReplayBuffer(BLOCK0_NORMAL, {
+      ...BLOCK1_WIN, common: { winnerTeam: 2, duration: 341 },
+      personal: { tank: {
+        ...BLOCK1_WIN.personal['112233'], lifeTime: 108, health: 0, shots: 15, directEnemyHits: 13, piercings: 12,
+        damageDealt: 2135, damageReceived: 1400, damageBlockedByArmor: 790,
+        damageAssistedRadio: 400, damageAssistedTrack: 199, spotted: 2,
+      } },
+    });
+    setupReplayFile(data);
+    const bare = parseReplay('/fake/test.wotreplay');
+    expect(bare).toMatchObject({
+      result: 'loss', lifeTime: 108, survived: false, duration: 341, shots: 15, hits: 13, pens: 12,
+      damage: 2135, damageReceived: 1400, damageBlocked: 790, assist: 599, spotted: 2,
+    });
+    setupReplayFile(Buffer.concat([data, Buffer.from('{"firstShot":17,"position":[5,8]}')]));
+    expect(parseReplay('/fake/test.wotreplay')).toEqual(bare);
+    const [, , , length, position] = mockReadSync.mock.lastCall!;
+    expect(position + length).toBe(data.length);
   });
 
   it('should calculate netCredits by subtracting repair, ammo and consumable costs', () => {
@@ -280,7 +335,7 @@ describe('scanReplays — player filtering', () => {
   function makeReplay(playerID: number | undefined, arenaId = '1234'): Buffer {
     const block0 = {
       ...BLOCK0_NORMAL,
-      ...(playerID !== undefined ? { playerID } : {}),
+      playerID,
     };
     const block1 = {
       arenaUniqueID: arenaId,
@@ -344,6 +399,34 @@ describe('scanReplays — player filtering', () => {
     });
   }
 
+  it('isolates bad files, includes filenames and imports both valid neighbours', async () => {
+    setupDir([
+      { name: 'a.wotreplay', buf: makeReplay(1, '1') },
+      { name: 'b.wotreplay', buf: buildReplayBuffer({ ...BLOCK0_NORMAL, playerID: 1 }, {
+        ...BLOCK1_WIN, personal: { tank: { ...BLOCK1_WIN.personal['112233'], xp: [5, 7] } },
+      }) },
+      { name: 'c.wotreplay', buf: makeReplay(1, '3') },
+    ]);
+    const batch = vi.fn();
+    const result = await scanReplays('/batch', 1, new Set(), batch);
+    expect(result).toMatchObject({ added: 2, errors: 1, errorFiles: ['b.wotreplay'] });
+    expect(batch.mock.calls[0][0].map((row: any) => row.arenaId)).toEqual(['1', '3']);
+  });
+
+  it('keeps verified foreign regions out of a scan even for the same numeric owner', async () => {
+    setupDir([{ name: 'a.wotreplay', buf: makeReplay(1) }]);
+    expect(await scanReplays('/regions', 1, new Set(), () => {}, undefined, 'NA')).toMatchObject({ added: 0, skipped: 1 });
+  });
+
+  it('returns control during a scan with only rejected files', async () => {
+    const entries = Array.from({ length: 201 }, (_, i) => ({ name: i + '.wotreplay', buf: makeReplay(2) }));
+    setupDir(entries);
+    let at = 0;
+    setImmediate(() => { at = mockOpenSync.mock.calls.length; });
+    await scanReplays('/foreign', 1, new Set(), () => {});
+    expect(at).toBe(100);
+  });
+
   it('should add replay when playerAccountId matches accountId', async () => {
     const MY_ID = 112233;
     const buf = makeReplay(MY_ID, 'arena-1');
@@ -371,17 +454,36 @@ describe('scanReplays — player filtering', () => {
     expect(batches.length).toBe(0);
   });
 
-  it('should add replay when playerAccountId is undefined (old replays without playerID)', async () => {
-    const MY_ID = 112233;
-    const buf = makeReplay(undefined, 'arena-old');
-    setupDir([{ name: '2026-01-01_old.wotreplay', buf }]);
+  it('never assigns unverified files to the active player in a shared replay folder', async () => {
+    const header = { ...BLOCK0_NORMAL, playerID: undefined };
+    const partial = buildReplayBuffer(header);
+    const files = [
+      { name: 'old.wotreplay', buf: makeReplay(undefined, 'arena-old') },
+      { name: 'partial.wotreplay', buf: partial },
+    ];
+    for (const id of [112233, 445566]) {
+      setupDir(files);
+      const batch = vi.fn();
+      const result = await scanReplays('/replays', id, new Set(), batch);
+      expect(result).toMatchObject({ added: 0, skipped: 2, unverified: 2, errors: 0 });
+      expect(batch).not.toHaveBeenCalled();
+    }
+  });
 
-    const batches: unknown[] = [];
-    const result = await scanReplays('/replays', MY_ID, new Set(), b => batches.push(b));
-
-    // undefined playerAccountId means no filtering — replay should be included
-    expect(result.added).toBe(1);
-    expect(result.skipped).toBe(0);
+  it('accepts a verified personal accountDBID and rejects invalid or conflicting IDs', async () => {
+    const id = 112233;
+    const values: unknown[] = [id, 999999, 0, -1, 123.4, '112233', Number.MAX_SAFE_INTEGER + 1, 999999];
+    setupDir(values.map((accountDBID, i) => ({
+      name: i + '.wotreplay',
+      buf: buildReplayBuffer({ ...BLOCK0_NORMAL, playerID: i === 7 ? id : undefined }, {
+        arenaUniqueID: String(i + 1), common: { winnerTeam: 1 },
+        personal: { tank: { ...BLOCK1_WIN.personal['112233'], accountDBID } },
+      }),
+    })));
+    const batch = vi.fn();
+    const result = await scanReplays('/replays', id, new Set(), batch);
+    expect(result).toMatchObject({ added: 1, skipped: 7, unverified: 6 });
+    expect(batch).toHaveBeenCalledWith([expect.objectContaining({ accountId: id, arenaId: '1' })]);
   });
 
   it('should skip replay whose arenaId is already in knownArenaIds', async () => {
@@ -463,175 +565,137 @@ describe('scanReplays — player filtering', () => {
 // ---------------------------------------------------------------------------
 
 describe('detectAllPlayersFromReplays', () => {
+  let dir: string;
+  let index = 0;
   beforeEach(() => {
     vi.clearAllMocks();
+    dir = '/replays-' + ++index;
   });
 
-  /** Build a raw block0 buffer (just the JSON part) for detectAllPlayersFromReplays mocking. */
-  function buildBlock0Buf(block0: object): Buffer {
-    return Buffer.from(JSON.stringify(block0), 'utf-8');
-  }
-
-  /**
-   * Setup fs mocks to simulate a directory scan.
-   * Each entry: { name, block0 } — the function builds the wire-format automatically.
-   */
-  function setupDetectDir(
-    entries: Array<{ name: string; block0: object }>,
-  ): void {
-    mockReaddirSync.mockReturnValue(entries.map(e => e.name));
-
-    const bufMap = new Map<string, Buffer>(
-      entries.map(e => {
-        const block0Json = buildBlock0Buf(e.block0);
-        const header = Buffer.alloc(8);
-        header.writeUInt32LE(0, 0);
-        header.writeUInt32LE(1, 4); // at least 1 block is enough for detect
-        const size0Buf = Buffer.alloc(4);
-        size0Buf.writeUInt32LE(block0Json.length, 0);
-        return [e.name, Buffer.concat([header, size0Buf, block0Json])];
-      }),
-    );
-
-    let fileIdx = 0;
-    const allBufs = entries.map(e => bufMap.get(e.name)!);
-
-    mockOpenSync.mockImplementation((_fullPath: string) => {
-      const idx = fileIdx;
-      fileIdx++;
-      return idx;
-    });
-
+  function setupDetectDir(entries: { name: string; block0: object; block1?: object }[]) {
+    const files = entries.map(({ name }) => name);
+    mockReaddirAsync.mockResolvedValue(files);
+    mockReaddirSync.mockReturnValue(files);
+    mockOpenSync.mockImplementation((name: string) => entries.findIndex(entry => name.endsWith('/' + entry.name) || name.endsWith('\\' + entry.name)));
+    const buffers = entries.map(entry => buildReplayBuffer({
+      dateTime: BLOCK0_NORMAL.dateTime, playerVehicle: BLOCK0_NORMAL.playerVehicle, ...entry.block0,
+    }, entry.block1));
     mockReadSync.mockImplementation(
-      (fd: number, outBuf: Buffer, bufOffset: number, length: number, position: number) => {
-        const src = allBufs[fd];
-        if (!src) return 0;
-        const slice = src.slice(position, position + length);
-        slice.copy(outBuf, bufOffset);
-        return slice.length;
-      },
+      (fd: number, buf: Buffer, offset: number, length: number, position: number) =>
+        buffers[fd].copy(buf, offset, position, position + length),
     );
-
-    mockCloseSync.mockReturnValue(undefined);
   }
 
-  it('should return empty array when directory does not exist', () => {
-    mockReaddirSync.mockImplementation(() => { throw new Error('ENOENT'); });
-
-    const result = detectAllPlayersFromReplays('/nonexistent');
-
-    expect(result).toEqual([]);
+  it('distinguishes a missing folder from a selected replay file', async () => {
+    mockReaddirAsync.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    expect(await detectAllPlayersFromReplays(dir)).toEqual([]);
+    await expect(inspectReplayFolder(dir)).rejects.toThrow('Folder not found');
+    mockReaddirAsync.mockRejectedValue(Object.assign(new Error('file'), { code: 'ENOTDIR' }));
+    await expect(inspectReplayFolder(dir)).rejects.toThrow('individual file');
   });
 
-  it('should return empty array when no .wotreplay files exist', () => {
-    mockReaddirSync.mockReturnValue(['readme.txt', 'something.bat']);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    expect(result).toEqual([]);
+  it('distinguishes an empty folder from recording the last battle only', async () => {
+    mockReaddirAsync.mockResolvedValue(['readme.txt', 'temp.wotreplay']);
+    expect(await inspectReplayFolder(dir)).toMatchObject({ players: [], files: 0, lastOnly: false });
+    mockReaddirAsync.mockResolvedValue(['replay_last_battle.wotreplay']);
+    expect(await inspectReplayFolder(dir)).toMatchObject({ players: [], files: 0, lastOnly: true });
     expect(mockOpenSync).not.toHaveBeenCalled();
   });
 
-  it('should return one player when all replays belong to the same player', () => {
+  it('counts unique reports per player and separates pending replays', async () => {
     setupDetectDir([
-      { name: '2026-01-01_a.wotreplay', block0: { playerID: 111, playerName: 'Alpha', serverName: 'EU1' } },
-      { name: '2026-01-02_b.wotreplay', block0: { playerID: 111, playerName: 'Alpha', serverName: 'EU1' } },
+      { name: 'a.wotreplay', block0: BLOCK0_NORMAL, block1: BLOCK1_WIN },
+      { name: 'duplicate.wotreplay', block0: BLOCK0_NORMAL, block1: BLOCK1_WIN },
+      { name: 'pending.wotreplay', block0: { ...BLOCK0_NORMAL, dateTime: '03.04.2026 12:45:00' } },
     ]);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    expect(result).toHaveLength(1);
-    expect(result[0].accountId).toBe(111);
-    expect(result[0].playerName).toBe('Alpha');
+    const result = await inspectReplayFolder(dir);
+    expect(result.players).toEqual([{ playerName: 'SnipeKing', accountId: 112233, region: 'EU', reports: 1, pending: 1 }]);
+    expect(detectPlayerFromReplays(dir)?.accountId).toBe(112233);
   });
 
-  it('should return multiple players when replays have different playerIDs', () => {
+  it('returns multiple owners for explicit selection, never an arbitrary first player', async () => {
     setupDetectDir([
-      { name: '2026-01-01_a.wotreplay', block0: { playerID: 111, playerName: 'Alpha', serverName: 'EU1' } },
-      { name: '2026-01-02_b.wotreplay', block0: { playerID: 222, playerName: 'Beta',  serverName: 'EU2' } },
+      { name: 'a.wotreplay', block0: BLOCK0_NORMAL },
+      { name: 'b.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: 222, playerName: 'Beta', serverName: 'NA1' } },
     ]);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    expect(result).toHaveLength(2);
-    const ids = result.map(p => p.accountId);
-    expect(ids).toContain(111);
-    expect(ids).toContain(222);
+    expect((await detectAllPlayersFromReplays(dir)).map(p => p.accountId).sort()).toEqual([112233, 222]);
+    expect(detectPlayerFromReplays(dir)).toBeNull();
   });
 
-  it('should deduplicate players — same accountId appears only once', () => {
+  it('updates the player menu from scans without reopening all the files', async () => {
+    const a = { name: 'a.wotreplay', block0: BLOCK0_NORMAL };
+    const b = { name: '20200101_0101_Beta.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: 222, playerName: 'Beta' } };
+    setupDetectDir([a]);
+    expect(await detectAllPlayersFromReplays(dir)).toHaveLength(1);
+    setupDetectDir([a, b]);
+    await scanReplays(dir, 112233, new Set(), () => {}, Date.now());
+    expect(await detectAllPlayersFromReplays(dir)).toHaveLength(2);
+    expect(mockOpenSync).toHaveBeenCalledTimes(3);
+    setupDetectDir([b]);
+    await scanReplays(dir, 112233, new Set(), () => {}, Date.now());
+    expect(mockOpenSync).toHaveBeenCalledTimes(3);
+    expect(await detectAllPlayersFromReplays(dir)).toMatchObject([{ accountId: 222 }]);
+  });
+
+  it('imports old files after another player scans them or setup previews them', async () => {
+    const file = { name: '20200101_0101_Old.wotreplay', block0: BLOCK0_NORMAL, block1: BLOCK1_WIN };
+    setupDetectDir([file]);
+    await scanReplays(dir, 222, new Set(), () => {});
+    const scan = () => scanReplays(dir, 112233, new Set(), () => {}, Date.now());
+    expect((await scan()).added).toBe(1);
+    expect((await scan()).added).toBe(0);
+    setupDetectDir([file, { ...file, name: '20200102_0101_Copy.wotreplay',
+      block1: { ...BLOCK1_WIN, arenaUniqueID: 7654321 } }]);
+    expect((await inspectReplayFolder(dir)).players[0].reports).toBe(2);
+    expect((await scan()).added).toBe(2);
+  });
+
+  it('reopens pending copies after their filename falls outside the scan window', async () => {
+    const file = { name: '20200101_0101_Copy.wotreplay', block0: BLOCK0_NORMAL };
+    setupDetectDir([file]);
+    await scanReplays(dir, 112233, new Set(), () => {});
+    setupDetectDir([{ ...file, block1: BLOCK1_WIN }]);
+    const batch = vi.fn();
+    await scanReplays(dir, 112233, new Set(), batch, Date.now());
+    expect(batch.mock.calls[0][0][0].result).toBe('win');
+  });
+
+  it('does not offer conflicting owners, missing player names, or unverified nicknames', async () => {
     setupDetectDir([
-      { name: '2026-01-01_a.wotreplay', block0: { playerID: 555, playerName: 'Gamma', serverName: 'NA1' } },
-      { name: '2026-01-02_b.wotreplay', block0: { playerID: 555, playerName: 'Gamma', serverName: 'NA1' } },
-      { name: '2026-01-03_c.wotreplay', block0: { playerID: 555, playerName: 'Gamma', serverName: 'NA1' } },
+      { name: 'no-id.wotreplay', block0: { playerName: 'Ghost', serverName: 'EU1' } },
+      { name: 'no-name.wotreplay', block0: { playerID: 777, serverName: 'EU1' } },
+      { name: 'no-server.wotreplay', block0: { playerID: 555, playerName: 'Another' } },
+      { name: 'unknown.wotreplay', block0: { ...BLOCK0_NORMAL, serverName: 'unknown' } },
+      { name: 'conflict.wotreplay', block0: BLOCK0_NORMAL,
+        block1: { ...BLOCK1_WIN, personal: { tank: { ...BLOCK1_WIN.personal['112233'], accountDBID: 2 } } } },
     ]);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    expect(result).toHaveLength(1);
-    expect(result[0].accountId).toBe(555);
+    expect(await inspectReplayFolder(dir)).toMatchObject({ players: [], unverified: 5 });
+    expect(detectPlayerFromReplays(dir)).toBeNull();
   });
 
-  it('should skip replays that lack playerName or serverName', () => {
+  it('skips temp and last-only files and accepts accountDBID after 20 broken files', async () => {
     setupDetectDir([
-      { name: '2026-01-01_no-id.wotreplay',   block0: { playerName: 'Ghost', serverName: 'EU1' } },
-      { name: '2026-01-02_no-name.wotreplay',  block0: { playerID: 777, serverName: 'EU1' } },
-      { name: '2026-01-03_valid.wotreplay',    block0: { playerID: 888, playerName: 'Valid', serverName: 'EU1' } },
+      { name: 'temp.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: 777 } },
+      { name: 'replay_last_battle.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: 555 } },
+      ...Array.from({ length: 20 }, (_, i) => ({ name: 'z' + i + '.wotreplay', block0: { dateTime: 'bad' } })),
+      { name: 'a.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: undefined },
+        block1: { ...BLOCK1_WIN, personal: { tank: { ...BLOCK1_WIN.personal['112233'], accountDBID: 306 } } } },
     ]);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    // playerID is optional; only playerName and serverName are required
-    // File 1: Ghost (no playerID but has playerName + serverName) -> included
-    // File 2: no playerName -> skipped
-    // File 3: Valid with playerID -> included
-    expect(result).toHaveLength(2);
-    const ghostPlayer = result.find(p => p.playerName === 'Ghost');
-    const validPlayer = result.find(p => p.playerName === 'Valid');
-    expect(ghostPlayer).toBeDefined();
-    expect(ghostPlayer?.accountId).toBeNull(); // no playerID
-    expect(validPlayer).toBeDefined();
-    expect(validPlayer?.accountId).toBe(888);
+    expect(await inspectReplayFolder(dir)).toMatchObject({ players: [{ accountId: 306 }], files: 21, errors: 20 });
+    expect(mockOpenSync).toHaveBeenCalledTimes(21);
+    expect(detectPlayerFromReplays(dir)?.accountId).toBe(306);
   });
 
-  it('should skip temp.wotreplay', () => {
-    mockReaddirSync.mockReturnValue(['temp.wotreplay', '2026-01-01_real.wotreplay']);
-
-    setupDetectDir([
-      { name: '2026-01-01_real.wotreplay', block0: { playerID: 999, playerName: 'Real', serverName: 'EU1' } },
-    ]);
-    // readdirSync is already set above, but setupDetectDir will overwrite it; fix:
-    mockReaddirSync.mockReturnValue(['temp.wotreplay', '2026-01-01_real.wotreplay']);
-
-    const result = detectAllPlayersFromReplays('/replays');
-
-    // Only the real file should be processed (temp is filtered)
-    expect(result.every(p => p.accountId === 999 || true)).toBe(true);
-    expect(result.find(p => p.accountId === 999)).toBeDefined();
+  it.each([
+    ['EU1', 'EU'], ['eu-west', 'EU'], ['NA1', 'NA'], ['na-east', 'NA'], ['ASIA1', 'ASIA'], ['SG1', 'ASIA'],
+  ])('detects %s as %s', async (serverName, region) => {
+    setupDetectDir([{ name: 'a.wotreplay', block0: { ...BLOCK0_NORMAL, serverName } }]);
+    expect((await detectAllPlayersFromReplays(dir))[0]?.region).toBe(region);
   });
+});
 
-  describe('region extraction from serverName', () => {
-    const cases: Array<{ serverName: string; expected: string }> = [
-      { serverName: 'EU1',        expected: 'EU'   },
-      { serverName: 'eu-west',    expected: 'EU'   },
-      { serverName: 'NA1',        expected: 'NA'   },
-      { serverName: 'na-east',    expected: 'NA'   },
-      { serverName: 'ASIA1',      expected: 'ASIA' },
-      { serverName: 'SG1',        expected: 'ASIA' },
-      { serverName: 'unknown',    expected: 'EU'   }, // default
-    ];
-
-    for (const { serverName, expected } of cases) {
-      it(`should detect region '${expected}' from serverName '${serverName}'`, () => {
-        setupDetectDir([
-          { name: '2026-01-01.wotreplay', block0: { playerID: 1, playerName: 'P', serverName } },
-        ]);
-        // reset fileIdx inside setupDetectDir by re-calling; it's already set
-
-        const result = detectAllPlayersFromReplays('/replays');
-
-        expect(result[0]?.region).toBe(expected);
-      });
-    }
-  });
+it('retains the first letter of an unprefixed vehicle name', () => {
+  expect(formatTankName('germany:E_100')).toBe('E 100');
+  expect(formatTankName('germany:G56_E_100')).toBe('E 100');
+  expect(formatTankName('uk-GB123_GSOR_1006_v7')).toBe('GSOR 1006');
 });

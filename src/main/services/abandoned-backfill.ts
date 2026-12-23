@@ -22,6 +22,11 @@ import * as tankSnapshotsRepo from './repos/tank-snapshots-repo';
 import type { TankStatSnapshot } from './repos/tank-snapshots-repo';
 import type { AppConfig, BattleRecord } from '../../shared/types';
 
+function validRemainder(counters: number[], survived: number, wins: number, losses: number, draws: number) {
+  return [survived, wins, losses, draws, ...counters].every(n => Number.isSafeInteger(n) && n >= 0)
+    && survived <= 1 && wins + losses + draws === 1;
+}
+
 /**
  * Pure delta-resolution logic (no I/O) — kept separate so it can be unit
  * tested without a database or network mocks.
@@ -57,9 +62,7 @@ export function resolveAbandonedDelta(
   const drawsD    = (curr.draws - prev.draws) - known.filter(b => b.result === 'draw').length;
   const survivedD = (curr.survivedBattles - prev.survivedBattles) - known.filter(b => b.survived).length;
 
-  if ([damage, frags, spotted, dropped, xp, assist].some(v => v < 0)) return null;
-  // Exactly one outcome must be attributable to the single unresolved battle.
-  if (winsD + lossesD + drawsD !== 1 || winsD < 0 || lossesD < 0 || drawsD < 0) return null;
+  if (!validRemainder([damage, frags, spotted, dropped, xp, assist], survivedD, winsD, lossesD, drawsD)) return null;
 
   const result: 'win' | 'loss' | 'draw' = winsD === 1 ? 'win' : lossesD === 1 ? 'loss' : 'draw';
 
@@ -96,8 +99,7 @@ export function resolveFromLifetimeRemainder(
   const drawsD    = wg.draws - known.filter(b => b.result === 'draw').length;
   const survivedD = wg.survivedBattles - known.filter(b => b.survived).length;
 
-  if ([damage, frags, spotted, dropped, xp, assist].some(v => v < 0)) return null;
-  if (winsD + lossesD + drawsD !== 1 || winsD < 0 || lossesD < 0 || drawsD < 0) return null;
+  if (!validRemainder([damage, frags, spotted, dropped, xp, assist], survivedD, winsD, lossesD, drawsD)) return null;
 
   const result: 'win' | 'loss' | 'draw' = winsD === 1 ? 'win' : lossesD === 1 ? 'loss' : 'draw';
 
@@ -112,8 +114,9 @@ export function prevFromWgDataCache(
   accountId: number,
   tankId: number,
   beforeMs: number,
+  region?: string,
 ): TankStatSnapshot | null {
-  const cache = cacheService.getWgDataCache(accountId);
+  const cache = cacheService.getWgDataCache(accountId, region);
   if (!cache || cache.updatedAt >= beforeMs) return null;
 
   const stat = (cache.tankStats as wgService.WgTankStat[]).find(t => t.tank_id === tankId);
@@ -128,15 +131,16 @@ function battlesInWindowForTank(
   tankKey: string | undefined,
   prevCapturedAt: number,
   currCapturedAt: number,
+  region: string,
 ): BattleRecord[] {
   const battlesInWindow = battlesRepo
-    .getBattlesInWindow(accountId, prevCapturedAt, currCapturedAt)
+    .getBattlesInWindow(accountId, prevCapturedAt, currCapturedAt, region)
     .filter(b => wgData.resolveTankId(b.tankKey, b.tankName) === tankId);
 
   // Incomplete battles often have played_at before the first snapshot was taken
   // (snapshots use fetch time, not battle start). Always include them.
   if (tankKey) {
-    for (const b of battlesRepo.getBattlesForTankKey(accountId, tankKey)) {
+    for (const b of battlesRepo.getBattlesForTankKey(accountId, tankKey, region)) {
       if (b.result === 'incomplete' && !battlesInWindow.some(w => w.arenaId === b.arenaId)) {
         battlesInWindow.push(b);
       }
@@ -154,9 +158,11 @@ function battlesInWindowForTank(
 export async function backfillAbandonedBattles(config: AppConfig, tankIds: number[]): Promise<number> {
   if (tankIds.length === 0) return 0;
 
+  const verify = wgData.beginWgRead(config.accountId);
   let stats: wgService.WgTankStat[];
   try {
     stats = await wgService.getPlayerTankStats(config.accountId, wgData.WG_API_KEY, config.region, tankIds);
+    verify();
   } catch (e) {
     console.warn('[abandoned-backfill] Failed to fetch tank stats:', e instanceof Error ? e.message : e);
     return 0;
@@ -164,7 +170,7 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
 
   const now = Date.now();
   let resolved = 0;
-  const unresolved = battlesRepo.getUnresolvedAbandonedBattles(config.accountId);
+  const unresolved = battlesRepo.getUnresolvedAbandonedBattles(config.accountId, config.region);
 
   for (const stat of stats) {
     const curr = tankSnapshotsRepo.snapshotFromWgAll(now, stat.all);
@@ -175,9 +181,9 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
       ? unresolved.find(b => b.tankKey === tankKey)
       : undefined;
 
-    let prev = tankSnapshotsRepo.findBaselineSnapshot(config.accountId, stat.tank_id, curr, now);
+    let prev = tankSnapshotsRepo.findBaselineSnapshot(config.accountId, stat.tank_id, curr, now, config.region);
     if (!prev && abandonedBattle) {
-      prev = prevFromWgDataCache(config.accountId, stat.tank_id, abandonedBattle.playedAt);
+      prev = prevFromWgDataCache(config.accountId, stat.tank_id, abandonedBattle.playedAt, config.region);
     }
 
     let patch: AbandonedBackfillPatch | null = null;
@@ -189,6 +195,7 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
         tankKey,
         prev.capturedAt,
         curr.capturedAt,
+        config.region,
       );
       patch = resolveAbandonedDelta(prev, curr, window);
     }
@@ -196,17 +203,17 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
     // First snapshot, or delta window ambiguous — try lifetime remainder when our
     // DB has one incomplete row and otherwise matches WG's battle count.
     if (!patch && tankKey) {
-      const dbBattles = battlesRepo.getBattlesForTankKey(config.accountId, tankKey);
+      const dbBattles = battlesRepo.getBattlesForTankKey(config.accountId, tankKey, config.region);
       patch = resolveFromLifetimeRemainder(curr, dbBattles);
     }
 
     if (patch && abandonedBattle) {
-      battlesRepo.applyAbandonedBackfill(config.accountId, abandonedBattle.arenaId, patch);
+      battlesRepo.applyAbandonedBackfill(config.accountId, abandonedBattle.arenaId, patch, 'wg', stat.tank_id);
       resolved++;
     }
 
     // Always persist the fresh fetch so the next scan has a baseline to diff against.
-    tankSnapshotsRepo.saveSnapshotIfDistinct(config.accountId, stat.tank_id, curr);
+    tankSnapshotsRepo.saveSnapshotIfDistinct(config.accountId, stat.tank_id, curr, config.region);
   }
 
   return resolved;

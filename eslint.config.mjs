@@ -77,9 +77,6 @@ export default tseslint.config(
     },
   },
   {
-    // worker/ is a separate deployable (Cloudflare Worker) with its own
-    // package.json, tsconfig, and Cloudflare-specific ambient types — lint
-    // it via `npm run lint` inside worker/ instead.
-    ignores: ['node_modules/**', 'dist/**', 'out/**', '.vite/**', 'worker/**'],
+    ignores: ['node_modules/**', 'dist/**', 'out/**', 'out-test/**', 'out-test-raw/**', '.vite/**'],
   },
 )

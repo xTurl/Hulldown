@@ -1,12 +1,4 @@
-export interface NewsItem {
-  title: string;
-  link: string;
-  pubDate: string;
-  pubTimestamp: number;
-  description: string;
-  isEvent: boolean;
-  valueLevel: 'high' | 'standard' | null; // null = not an event
-}
+import type { NewsItem, PatchItem } from '../../shared/types';
 
 const NEWS_URLS: Record<string, string> = {
   EU:   'https://worldoftanks.eu/en/rss/news/',
@@ -14,20 +6,15 @@ const NEWS_URLS: Record<string, string> = {
   ASIA: 'https://worldoftanks.asia/en/rss/news/',
 };
 
-// Events where you earn/receive something for free
-const HIGH_VALUE_KEYWORDS = [
-  'earn', 'free', 'gift', 'reward', 'receive', 'win a', 'get a',
-  'marathon', 'compensation', 'bonds', 'blueprint', 'crew book',
-  'personal reserve', 'premium tank', 'premium vehicle',
-  'battle pass', 'bia', 'zero perk', 'rental',
-];
+// Label explicit announcements. A guide that mentions rewards in passing
+// is not a promotion, and "Updated" is not a release announcement.
+const EVENT = /\b(events?|bonus|weekend|operation|discounts?|sale|challenges?|missions?|holiday|anniversary|season|promotion|ranked|x[235]|battle pass|marathon)\b/i;
 
-// General event/special indicators
-const EVENT_KEYWORDS = [
-  'event', 'bonus', 'weekend', 'operation', 'discount', 'sale',
-  'special', 'challenge', 'mission', 'holiday', 'anniversary',
-  'season', 'promotion', 'ranked', 'x2', 'x3', 'x5',
-];
+function patchType(title: string): PatchItem['patchType'] | null {
+  if (/\bhotfix\b/i.test(title)) return 'hotfix';
+  if (/\bmicro[ -]?patch\b/i.test(title)) return 'micropatch';
+  return /\b(?:update|patch notes)\b/i.test(title) ? 'update' : null;
+}
 
 export async function fetchNews(region: string): Promise<NewsItem[]> {
   const url = NEWS_URLS[region] || NEWS_URLS.EU;
@@ -65,15 +52,11 @@ function parseRss(xml: string): NewsItem[] {
     const pubDate = extractTag(content, 'pubDate');
     const pubTimestamp = pubDate ? new Date(pubDate).getTime() : 0;
     const description = stripHtml(extractTag(content, 'description')).slice(0, 220);
-    const combined = (title + ' ' + description).toLowerCase();
-
-    const isHighValue = HIGH_VALUE_KEYWORDS.some(k => combined.includes(k));
-    const isEvent = isHighValue || EVENT_KEYWORDS.some(k => combined.includes(k));
-    const valueLevel: NewsItem['valueLevel'] = !isEvent ? null : isHighValue ? 'high' : 'standard';
-
-    if (title && link) {
-      items.push({ title, link, pubDate, pubTimestamp, description, isEvent, valueLevel });
-    }
+    if (!title || !/^https?:\/\//i.test(link)) continue;
+    const type = patchType(title);
+    const version = type ? title.match(/\b\d+\.\d+(?:\.\d+)*\b/)?.[0] ?? null : null;
+    items.push({ title, link, pubDate, pubTimestamp, description,
+      isEvent: !type && EVENT.test(title), patchType: type, version });
   }
   return items;
 }

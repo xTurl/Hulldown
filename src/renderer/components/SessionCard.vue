@@ -1,230 +1,163 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
-import type { ProgressSnapshot, TodaySession } from '../../shared/types';
-import { calculateWn8, calculateWnx, getWn8Color, getWrColor } from '../../shared/utils/wn8';
-import { useConfigStore } from '../stores/config';
+import { computed } from 'vue';
+import type { SessionQuery, SessionReview } from '../../shared/types';
+import { getWn8Color } from '../../shared/utils/wn8';
+import { number } from '../utils/format';
+import LastBattleChange from './LastBattleChange.vue';
 
-const props = defineProps<{
-  snapshots: ProgressSnapshot[];
-  currentWnx: number;
-  syncing: boolean;
-  refreshKey?: number;
-}>();
-
-const configStore = useConfigStore();
-const replaySession = ref<TodaySession | null>(null);
-const loading = ref(false);
-
-async function fetchSession() {
-  loading.value = true;
-  try {
-    replaySession.value = await window.api.getTodaySession();
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(() => props.syncing, (syncing) => { if (!syncing) fetchSession(); });
-watch(() => props.refreshKey, () => fetchSession());
-watch(() => configStore.config?.username, (newVal, oldVal) => {
-  if (newVal && newVal !== oldVal) { replaySession.value = null; fetchSession(); }
+const props = defineProps<{ review: SessionReview; filters?: SessionQuery; monitor?: boolean }>();
+const stats = computed(() => (props.filters?.reportsOnly ? props.review.reports : props.review.combined));
+const change = computed(() => props.review.lastChange);
+const labQuery = computed(() => {
+  const f = props.filters;
+  if (!f || f.mapName || f.day || f.sessionStart || f.fromMs || !['last', 7, 30].includes(f.period)) return;
+  return { tab: 'lab', period: f.period, tank: f.tankKey, scope: f.tankKey ? 'tank' : 'all' };
 });
-
-fetchSession();
-
-// --- Replay session display data ---
-const replayDisplay = computed(() => {
-  const s = replaySession.value;
-  if (!s) return null;
-  const wn8 = calculateWn8({
-    battles: s.battles, wins: s.totalWins,
-    damage_dealt: s.totalDamage, frags: s.totalFrags,
-    spotted: s.totalSpotted, dropped_capture_points: s.totalDropped,
-  });
-  const wnx = calculateWnx({
-    battles: s.battles, wins: s.totalWins,
-    damage_dealt: s.totalDamage, frags: s.totalFrags,
-    spotted: s.totalSpotted, dropped_capture_points: s.totalDropped,
-    avg_damage_assisted_radio: s.avgAssist,
-  });
-  return { ...s, wn8, wnx };
-});
-
-// --- Snapshot fallback (when no replays configured) ---
-interface SnapshotSession {
-  battles: number; wins: number; winRate: number;
-  wn8: number; dpg: number; frags: number;
-  survival: number; xp: number; wnxDelta: number;
-}
-
-const snapshotSession = computed((): SnapshotSession | null => {
-  const snaps = props.snapshots;
-  if (snaps.length < 2) return null;
-  const latest = snaps[snaps.length - 1];
-  if (!latest.rawDamage && !latest.rawWins) return null;
-
-  const cutoff = latest.takenAt - 24 * 60 * 60 * 1000;
-  let baseline = snaps[0];
-  for (let i = snaps.length - 2; i >= 0; i--) {
-    if (snaps[i].takenAt <= cutoff) { baseline = snaps[i]; break; }
-    baseline = snaps[i];
-  }
-  if (baseline.id === latest.id) return null;
-
-  const battles = latest.battles - baseline.battles;
-  if (battles <= 0) return null;
-  const wins     = latest.rawWins    - baseline.rawWins;
-  const damage   = latest.rawDamage  - baseline.rawDamage;
-  const frags    = latest.rawFrags   - baseline.rawFrags;
-  const survived = latest.rawSurvived- baseline.rawSurvived;
-  const xp       = latest.rawXp      - baseline.rawXp;
-  const spotted  = latest.rawSpotted - baseline.rawSpotted;
-  const dropped  = latest.rawDroppedCp - baseline.rawDroppedCp;
-
-  return {
-    battles, wins,
-    winRate:  Math.round((wins / battles) * 1000) / 10,
-    wn8:      calculateWn8({ battles, wins, damage_dealt: damage, frags, spotted, dropped_capture_points: dropped }),
-    dpg:      Math.round(damage / battles),
-    frags:    Math.round((frags / battles) * 100) / 100,
-    survival: Math.round((survived / battles) * 1000) / 10,
-    xp,
-    wnxDelta: latest.wnx > 0 && baseline.wnx > 0 ? latest.wnx - baseline.wnx : 0,
-  };
-});
-
-// Show snapshot fallback only when replays directory is not configured
-const activeSession = computed(() =>
-  !configStore.config?.replaysDir ? snapshotSession.value : null
-);
-
-function deltaColor(val: number) {
-  if (val > 0) return '#34d399';
-  if (val < 0) return '#f87171';
-  return '#6b7280';
-}
-function deltaSign(val: number) { return val > 0 ? '+' : ''; }
 </script>
-
 <template>
-  <div
-    class="bg-card border border-line rounded-xl mb-6"
-    style="box-shadow: 0 4px 20px rgba(0,0,0,0.25)"
+  <dl
+    class="figures"
+    :class="{ monitor }"
+    aria-live="polite"
+    aria-label="Results and change after the latest battle"
   >
-    <div class="px-5 py-4 border-b border-line flex items-center gap-2">
-      <h3 class="text-sm font-semibold text-fg">Today's session</h3>
-      <span v-if="replayDisplay" class="text-xs text-faint bg-sub px-2 py-0.5 rounded-full">from replays</span>
-      <span v-else-if="activeSession" class="text-xs text-faint bg-sub px-2 py-0.5 rounded-full">local</span>
+    <div title="Calculated on totals for vehicles with known expected values.">
+      <dt>
+        WN8
+        <span>{{ stats.rated }} rated{{ review.expectedAt === null ? ' · No XVM' : '' }}</span>
+        <router-link
+          v-if="labQuery && review.reports.rated"
+          class="lab"
+          :to="{ path: '/coach', query: labQuery }"
+          aria-label="Simulate WN8 for full reports in this period"
+          title="Simulate WN8 for full reports in this period"
+          >Lab →</router-link
+        >
+      </dt>
+      <dd>
+        <strong :class="{ rating: stats.wn8 != null }" :style="{ '--rating': getWn8Color(stats.wn8 ?? 0) }">
+          {{ stats.wn8 == null ? '—' : number(stats.wn8) }}
+        </strong>
+        <LastBattleChange :value="change?.wn8" />
+      </dd>
     </div>
-
-    <div v-if="loading && !replayDisplay && !activeSession" class="px-5 py-8 text-center">
-      <p class="text-sm text-muted animate-pulse">Loading session...</p>
+    <div>
+      <dt>{{ review.count === 1 ? 'Damage' : 'Avg. damage' }}</dt>
+      <dd>{{ stats.battles ? number(stats.avgDamage) : '—' }}<LastBattleChange :value="change?.damage" /></dd>
     </div>
-
-    <!-- Replay-based session -->
-    <div v-else-if="replayDisplay" class="p-5">
-      <div class="flex flex-wrap gap-3 mb-3">
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Battles</p>
-          <p class="text-2xl font-bold text-fg leading-none">{{ replayDisplay.battles }}</p>
-          <p class="text-xs text-faint mt-1.5">{{ replayDisplay.wins }}W / {{ replayDisplay.losses }}L</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">WN8</p>
-          <p class="text-2xl font-bold leading-none" :style="{ color: getWn8Color(replayDisplay.wn8) }">{{ replayDisplay.wn8 || '—' }}</p>
-          <p class="text-xs text-faint mt-1.5">today</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">WNX</p>
-          <p class="text-2xl font-bold leading-none" :style="{ color: getWn8Color(replayDisplay.wnx) }">{{ replayDisplay.wnx || '—' }}</p>
-          <p class="text-xs text-faint mt-1.5">with assist</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Win rate</p>
-          <p class="text-2xl font-bold leading-none" :style="{ color: getWrColor(replayDisplay.winRate) }">{{ replayDisplay.winRate.toFixed(1) }}%</p>
-          <p class="text-xs text-faint mt-1.5">{{ replayDisplay.wins }} wins</p>
-        </div>
-      </div>
-      <div class="flex flex-wrap gap-3">
-        <div class="border border-line rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Avg damage</p>
-          <p class="text-2xl font-bold text-fg leading-none">{{ replayDisplay.avgDamage > 0 ? replayDisplay.avgDamage.toLocaleString('en-US') : '—' }}</p>
-          <p class="text-xs text-faint mt-1.5">per battle</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">Survival</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ replayDisplay.survivalRate.toFixed(0) }}%</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">Frags / battle</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ replayDisplay.avgFrags.toFixed(2) }}</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">Tanks played</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ replayDisplay.tankCount }}</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[130px] flex-1">
-          <p class="text-xs text-muted">Net credits</p>
-          <p class="text-lg font-bold mt-0.5" :style="{ color: replayDisplay.totalNetCredits >= 0 ? '#34d399' : '#f87171' }">
-            {{ replayDisplay.totalNetCredits >= 0 ? '+' : '' }}{{ replayDisplay.totalNetCredits.toLocaleString('en-US') }}
-          </p>
-        </div>
-      </div>
+    <div>
+      <dt>{{ review.count === 1 ? 'Assist' : 'Avg. assist' }}</dt>
+      <dd>{{ stats.battles ? number(stats.avgAssist) : '—' }}<LastBattleChange :value="change?.assist" /></dd>
     </div>
-
-    <!-- Snapshot fallback (only when replays not configured) -->
-    <div v-else-if="activeSession" class="p-5">
-      <div class="flex flex-wrap gap-3 mb-3">
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Battles</p>
-          <p class="text-2xl font-bold text-fg leading-none">{{ activeSession.battles }}</p>
-          <p class="text-xs text-faint mt-1.5">{{ activeSession.wins }}W / {{ activeSession.battles - activeSession.wins }}L</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">WN8</p>
-          <p class="text-2xl font-bold leading-none" :style="{ color: getWn8Color(activeSession.wn8) }">{{ activeSession.wn8 || '—' }}</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Win rate</p>
-          <p class="text-2xl font-bold leading-none" :style="{ color: getWrColor(activeSession.winRate) }">{{ activeSession.winRate.toFixed(1) }}%</p>
-        </div>
-        <div class="bg-sub rounded-lg p-3 min-w-[120px] flex-1">
-          <p class="text-xs text-muted mb-1">Avg damage</p>
-          <p class="text-2xl font-bold text-fg leading-none">{{ activeSession.dpg > 0 ? activeSession.dpg.toLocaleString('en-US') : '—' }}</p>
-        </div>
-      </div>
-      <div class="flex flex-wrap gap-3">
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[130px] flex-1 flex items-center justify-between">
-          <div>
-            <p class="text-xs text-muted">WNX change</p>
-            <p class="text-lg font-bold mt-0.5" :style="{ color: deltaColor(activeSession.wnxDelta) }">
-              <span v-if="activeSession.wnxDelta !== 0">{{ deltaSign(activeSession.wnxDelta) }}{{ activeSession.wnxDelta }}</span>
-              <span v-else class="text-faint">—</span>
-            </p>
-          </div>
-          <span v-if="activeSession.wnxDelta !== 0" class="text-lg" :style="{ color: deltaColor(activeSession.wnxDelta) }">
-            {{ activeSession.wnxDelta > 0 ? '↑' : '↓' }}
-          </span>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">Survival</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ activeSession.survival.toFixed(0) }}%</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">Frags / battle</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ activeSession.frags.toFixed(2) }}</p>
-        </div>
-        <div class="border border-line rounded-lg px-3 py-2.5 min-w-[110px] flex-1">
-          <p class="text-xs text-muted">XP earned</p>
-          <p class="text-lg font-bold text-fg mt-0.5">{{ activeSession.xp.toLocaleString('en-US') }}</p>
-        </div>
-      </div>
+    <div>
+      <dt>Win rate</dt>
+      <dd>
+        {{ stats.battles ? stats.winRate.toFixed(stats.winRate === 100 ? 0 : 1) + '%' : '—' }}
+        <span class="balance"
+          >{{ stats.wins }} W · {{ stats.losses }} L{{ stats.draws ? ' · ' + stats.draws + ' D' : '' }}</span
+        >
+      </dd>
     </div>
-
-    <!-- No data -->
-    <div v-else class="px-5 py-6 text-center">
-      <p class="text-sm text-muted">No battles today</p>
-      <p v-if="!configStore.config?.replaysDir" class="text-xs text-faint mt-1">Set up your replays directory in Settings to enable session tracking.</p>
-    </div>
-  </div>
+  </dl>
 </template>
+<style scoped>
+.figures {
+  --delta-size: clamp(14px, 1.18vw, 21px);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--control);
+  padding-block: clamp(10px, 1.65vh, 23px);
+}
+.figures div {
+  position: relative;
+  padding-inline: clamp(12px, 1.9vw, 32px);
+}
+.figures div:first-child {
+  padding-left: 0;
+}
+.figures div:last-child {
+  padding-right: 0;
+}
+.figures div + div {
+  border-left: 1px solid var(--line);
+}
+dt {
+  display: flex;
+  gap: 0.75em;
+  font-size: clamp(12px, 0.92vw, 16px);
+  color: var(--muted);
+  font-weight: bold;
+  letter-spacing: 0.095em;
+  text-transform: uppercase;
+  align-items: baseline;
+}
+dt span,
+.lab {
+  text-transform: none;
+  letter-spacing: 0;
+}
+dt span {
+  font-weight: 400;
+}
+.lab {
+  color: var(--gold);
+}
+.lab::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.lab:hover {
+  text-decoration: underline;
+}
+dd {
+  font: 800 clamp(36px, 3.65vw, 65px)/1.1 var(--display);
+  display: flex;
+  gap: 0.2em;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-top: 0.08em;
+}
+strong {
+  font: inherit;
+}
+.balance {
+  font:
+    700 var(--delta-size)/1.3 Open,
+    sans-serif;
+  color: var(--muted);
+}
+.monitor {
+  --delta-size: clamp(18px, min(2vw, 3.5vh), 32px);
+  padding-block: clamp(10px, 2.65vh, 50px);
+}
+.monitor dt {
+  font-size: clamp(14px, 1.18vw, 22px);
+}
+.monitor dd {
+  font-size: min(7.5vw, 12vh, 116px);
+  flex-direction: column;
+  gap: 0.07em;
+}
+@media (max-height: 650px) {
+  .figures {
+    padding-block: 6px;
+  }
+  .monitor dd {
+    font-size: min(6.6vw, 10.4vh);
+  }
+}
+@media (max-width: 860px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+  .figures div:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  dt {
+    flex-wrap: wrap;
+  }
+}
+</style>

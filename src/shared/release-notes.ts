@@ -10,14 +10,27 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    version: '1.12.0',
-    title: 'Free AI & smarter battle tracking',
+    version: '1.12.2',
+    title: 'Stability & polish',
     highlights: [
-      'Coach, battle debrief, and tank tips work out of the box — no Claude API key required',
+      'General stability improvements — the app should run more reliably day to day',
+      'Minor bug fixes and small quality-of-life tweaks throughout',
+    ],
+  },
+  {
+    version: '1.12.1',
+    title: 'Abandoned battle stats',
+    highlights: [
+      'Battles you leave early now show damage, result, and XP — estimated from the Wargaming API',
+      'Recent Battles refreshes automatically when those stats arrive',
+    ],
+  },
+  {
+    version: '1.12.0',
+    title: 'Battle tracking improvements',
+    highlights: [
       'Abandoned battles now show damage, credits, and other stats (filled from the Wargaming API)',
-      'Daily free AI counter so you always know how many debriefs and reports are left',
-      'Add your own Claude key in Settings anytime for unlimited, higher-quality AI',
-      'Toast notifications instead of popup alerts; battle lists refresh automatically after scans',
+      'Battle lists refresh automatically after scans, with updates in a small notification',
     ],
   },
 ];

@@ -204,48 +204,6 @@ function createFakeDb(): FakeDb {
             return rows.filter(r => r.account_id === acctId).map(r => ({ arena_id: r.arena_id }));
           }
 
-          // SELECT ... FROM battles WHERE ... (for getSessions test)
-          if (/FROM battles/i.test(trimmed) && /WITH recent/i.test(trimmed)) {
-            const rows = tables.get('battles') ?? [];
-            const acctId = args[0] as number;
-
-            let filtered = rows.filter(r => r.account_id === acctId && r.result !== 'incomplete');
-            filtered = [...filtered].sort((a, b) => (a.played_at as number) - (b.played_at as number));
-
-            // Simulate session aggregation (simplified for test)
-            const sessions: Row[] = [];
-            let sessionNum = 0;
-            let lastPlayedAt: number | null = null;
-
-            for (const row of filtered) {
-              const pt = row.played_at as number;
-              // Session boundary: > 30 min gap
-              if (lastPlayedAt === null || pt - lastPlayedAt > 1800000) {
-                sessionNum++;
-              }
-              lastPlayedAt = pt;
-              sessions.push({
-                sessionNum,
-                startedAt: pt,
-                endedAt: pt,
-                battles: 1,
-                wins: row.result === 'win' ? 1 : 0,
-                winRate: row.result === 'win' ? 100.0 : 0,
-                avgDamage: row.damage as number,
-                avgKills: row.kills as number,
-                netCredits: row.net_credits as number,
-                totalDamage: row.damage as number,
-                totalFrags: row.kills as number,
-                totalSpotted: row.spotted as number,
-                totalDropped: row.dropped_capture as number,
-                totalAssist: row.assist as number,
-              });
-            }
-
-            const limit = args[1] as number;
-            return sessions.reverse().slice(0, limit);
-          }
-
           return [];
         },
       };
@@ -293,7 +251,6 @@ import {
   closeDb,
   invalidateKnownArenaIds,
   clearBattles,
-  getSessions,
 } from '../main/services/cache';
 import type { BattleRecord } from '../shared/types';
 
@@ -536,78 +493,5 @@ describe('invalidateKnownArenaIds — forced refresh', () => {
 
     // Cache for 9002 should be unchanged
     expect(cached2).toBe(getKnownArenaIds(9002));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// getSessions — CTE optimization with recent limit
-// ---------------------------------------------------------------------------
-
-describe('getSessions — CTE with recent limit', () => {
-  it('should return sessions for a normal dataset', () => {
-    const baseTime = 1000000;
-    const battles = [
-      makeBattle({ accountId: 10000, playedAt: baseTime, result: 'win', damage: 1000 }),
-      makeBattle({ accountId: 10000, playedAt: baseTime + 60000, result: 'win', damage: 1100 }),
-      makeBattle({ accountId: 10000, playedAt: baseTime + 120000, result: 'loss', damage: 900 }),
-    ];
-    insertBattles(battles);
-
-    const sessions = getSessions(10000, 10);
-
-    expect(sessions).toBeDefined();
-    expect(Array.isArray(sessions)).toBe(true);
-  });
-
-  it('should handle datasets with fewer battles than CTE limit (2000)', () => {
-    const baseTime = 1000000;
-    // Insert 50 battles (well below 2000 limit)
-    const battles = Array.from({ length: 50 }, (_, i) =>
-      makeBattle({
-        accountId: 10001,
-        playedAt: baseTime + i * 60000,
-        result: i % 2 === 0 ? 'win' : 'loss',
-      })
-    );
-    insertBattles(battles);
-
-    const sessions = getSessions(10001, 10);
-
-    // Should return sessions without error
-    expect(sessions).toBeDefined();
-    expect(Array.isArray(sessions)).toBe(true);
-  });
-
-  it('should respect the limit parameter', () => {
-    const baseTime = 1000000;
-    // Create multiple sessions by using > 30min gaps
-    const battles = [
-      makeBattle({ accountId: 10002, playedAt: baseTime, result: 'win' }),
-      makeBattle({ accountId: 10002, playedAt: baseTime + 2000000, result: 'win' }), // > 30min gap
-      makeBattle({ accountId: 10002, playedAt: baseTime + 4000000, result: 'win' }), // > 30min gap
-      makeBattle({ accountId: 10002, playedAt: baseTime + 6000000, result: 'win' }), // > 30min gap
-    ];
-    insertBattles(battles);
-
-    const sessionsLimit2 = getSessions(10002, 2);
-
-    // Should return at most limit sessions
-    expect(sessionsLimit2.length).toBeLessThanOrEqual(2);
-  });
-
-  it('should exclude incomplete battles from session calculation', () => {
-    const baseTime = 1000000;
-    const battles = [
-      makeBattle({ accountId: 10003, playedAt: baseTime, result: 'win' }),
-      makeBattle({ accountId: 10003, playedAt: baseTime + 60000, result: 'incomplete' }),
-      makeBattle({ accountId: 10003, playedAt: baseTime + 120000, result: 'loss' }),
-    ];
-    insertBattles(battles);
-
-    const sessions = getSessions(10003, 10);
-
-    // Should return sessions (incomplete battles are filtered out in the query)
-    expect(sessions).toBeDefined();
-    expect(Array.isArray(sessions)).toBe(true);
   });
 });

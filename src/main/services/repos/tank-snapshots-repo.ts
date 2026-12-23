@@ -3,6 +3,7 @@
  * stats, used solely to reconstruct real stats for abandoned battles by
  * diffing two consecutive snapshots (see abandoned-backfill.ts).
  */
+import { REGION_MATCH } from '../review-window';
 import { getDb } from '../db';
 import type { WgTankStat } from '../wargaming';
 
@@ -29,13 +30,13 @@ const SNAPSHOT_SELECT = `
 `;
 
 /** Returns the most recently stored snapshot strictly before `beforeMs`, or null if none exists yet. */
-export function getPreviousSnapshot(accountId: number, tankId: number, beforeMs: number): TankStatSnapshot | null {
+export function getPreviousSnapshot(accountId: number, tankId: number, beforeMs: number, region?: string): TankStatSnapshot | null {
   const row = getDb().prepare(`
     SELECT ${SNAPSHOT_SELECT}
     FROM tank_stat_snapshots
-    WHERE account_id = ? AND tank_id = ? AND captured_at < ?
+    WHERE account_id = ? AND ${REGION_MATCH} AND tank_id = ? AND captured_at < ?
     ORDER BY captured_at DESC LIMIT 1
-  `).get(accountId, tankId, beforeMs) as TankStatSnapshot | undefined;
+  `).get(accountId, region ?? null, tankId, beforeMs) as TankStatSnapshot | undefined;
   return row ?? null;
 }
 
@@ -49,13 +50,14 @@ export function getSnapshotWithBattleCount(
   tankId: number,
   battleCount: number,
   beforeMs: number,
+  region?: string,
 ): TankStatSnapshot | null {
   const row = getDb().prepare(`
     SELECT ${SNAPSHOT_SELECT}
     FROM tank_stat_snapshots
-    WHERE account_id = ? AND tank_id = ? AND captured_at < ? AND battles = ?
+    WHERE account_id = ? AND ${REGION_MATCH} AND tank_id = ? AND captured_at < ? AND battles = ?
     ORDER BY captured_at DESC LIMIT 1
-  `).get(accountId, tankId, beforeMs, battleCount) as TankStatSnapshot | undefined;
+  `).get(accountId, region ?? null, tankId, beforeMs, battleCount) as TankStatSnapshot | undefined;
   return row ?? null;
 }
 
@@ -69,22 +71,23 @@ export function findBaselineSnapshot(
   tankId: number,
   curr: TankStatSnapshot,
   beforeMs: number,
+  region?: string,
 ): TankStatSnapshot | null {
   if (curr.battles > 0) {
-    const oneBehind = getSnapshotWithBattleCount(accountId, tankId, curr.battles - 1, beforeMs);
+    const oneBehind = getSnapshotWithBattleCount(accountId, tankId, curr.battles - 1, beforeMs, region);
     if (oneBehind) return oneBehind;
   }
-  return getPreviousSnapshot(accountId, tankId, beforeMs);
+  return getPreviousSnapshot(accountId, tankId, beforeMs, region);
 }
 
-export function saveSnapshot(accountId: number, tankId: number, snapshot: TankStatSnapshot): void {
+export function saveSnapshot(accountId: number, tankId: number, snapshot: TankStatSnapshot, region?: string): void {
   getDb().prepare(`
     INSERT INTO tank_stat_snapshots
-      (account_id, tank_id, captured_at, battles, wins, losses, draws,
+      (account_id, region, tank_id, captured_at, battles, wins, losses, draws,
        survived_battles, damage_dealt, frags, spotted, dropped_capture_points, xp, assisted_damage)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    accountId, tankId, snapshot.capturedAt, snapshot.battles, snapshot.wins, snapshot.losses, snapshot.draws,
+    accountId, region ?? null, tankId, snapshot.capturedAt, snapshot.battles, snapshot.wins, snapshot.losses, snapshot.draws,
     snapshot.survivedBattles, snapshot.damageDealt, snapshot.frags, snapshot.spotted,
     snapshot.droppedCapturePoints, snapshot.xp, snapshot.assistedDamage,
   );
@@ -108,8 +111,8 @@ export function snapshotFromWgAll(capturedAt: number, all: WgTankStat['all']): T
 }
 
 /** Skips insert when the latest snapshot already has identical cumulative stats. */
-export function saveSnapshotIfDistinct(accountId: number, tankId: number, snapshot: TankStatSnapshot): void {
-  const prev = getPreviousSnapshot(accountId, tankId, snapshot.capturedAt);
+export function saveSnapshotIfDistinct(accountId: number, tankId: number, snapshot: TankStatSnapshot, region?: string): void {
+  const prev = getPreviousSnapshot(accountId, tankId, snapshot.capturedAt, region);
   if (
     prev
     && prev.battles === snapshot.battles
@@ -124,7 +127,7 @@ export function saveSnapshotIfDistinct(accountId: number, tankId: number, snapsh
   ) {
     return;
   }
-  saveSnapshot(accountId, tankId, snapshot);
+  saveSnapshot(accountId, tankId, snapshot, region);
 }
 
 /** Records one snapshot per tank from a WG `tanks/stats/` response. */
@@ -132,10 +135,11 @@ export function recordTankStatSnapshots(
   accountId: number,
   tankStats: WgTankStat[],
   capturedAt: number,
+  region?: string,
 ): void {
   for (const stat of tankStats) {
     if (stat.all.battles > 0) {
-      saveSnapshotIfDistinct(accountId, stat.tank_id, snapshotFromWgAll(capturedAt, stat.all));
+      saveSnapshotIfDistinct(accountId, stat.tank_id, snapshotFromWgAll(capturedAt, stat.all), region);
     }
   }
 }

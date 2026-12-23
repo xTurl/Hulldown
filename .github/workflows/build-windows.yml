@@ -1,28 +1,78 @@
-name: Build Windows
+name: Build and test Windows
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['qa/desktop-*']
+  workflow_call:
+    secrets:
+      WG_API_KEY:
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
-
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Windows installer
-        run: npm run make -- --platform=win32 --arch=x64
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Give an unversioned test build a higher installer version
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        shell: pwsh
+        run: |
+          if ((Get-Content package.json -Raw | ConvertFrom-Json).version -eq '1.12.2') {
+            npm version patch --no-git-tag-version --ignore-scripts
+          }
+      - name: Build and verify Windows installer
+        run: npm run make:windows
+        env:
+          WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
+      - name: Select a single installer
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem 'out/make/squirrel.windows/x64' -Filter '*Setup*.exe' -File)
+          if ($files.Count -ne 1) { throw 'Expected exactly one Windows setup program' }
+          Copy-Item $files[0].FullName 'Hulldown-Setup.exe'
+          Copy-Item package.json installer-version.json
+      - uses: actions/upload-artifact@v4
         with:
-          name: wot-stats-windows
-          path: out/make/squirrel.windows/x64/
-          retention-days: 30
+          name: hulldown-windows
+          path: |
+            Hulldown-Setup.exe
+            installer-version.json
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: hulldown-windows
+          path: installer
+      - name: Install, open, check history and restart
+        shell: pwsh
+        run: |
+          Copy-Item installer/installer-version.json package.json
+          ./scripts/test-windows-install.ps1 -Installer (Resolve-Path installer/Hulldown-Setup.exe).Path -Scenario '${{ matrix.scenario }}'

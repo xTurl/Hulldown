@@ -5,7 +5,6 @@ export type ThemeMode = 'auto' | 'dark' | 'light';
 
 export const useThemeStore = defineStore('theme', () => {
   const theme = ref<ThemeMode>((localStorage.getItem('hd-theme') as ThemeMode) ?? 'auto');
-  const sidebarCollapsed = ref(localStorage.getItem('hd-sidebar') === 'true');
 
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -24,11 +23,6 @@ export const useThemeStore = defineStore('theme', () => {
     applyTheme();
   }
 
-  function toggleSidebar() {
-    sidebarCollapsed.value = !sidebarCollapsed.value;
-    localStorage.setItem('hd-sidebar', String(sidebarCollapsed.value));
-  }
-
   mediaQuery.addEventListener('change', () => {
     if (theme.value === 'auto') applyTheme();
   });
@@ -36,5 +30,5 @@ export const useThemeStore = defineStore('theme', () => {
   // Apply immediately on store init
   applyTheme();
 
-  return { theme, sidebarCollapsed, setTheme, toggleSidebar };
+  return { theme, setTheme };
 });

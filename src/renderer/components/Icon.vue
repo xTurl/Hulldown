@@ -1,0 +1,35 @@
+<script setup lang="ts">
+const paths = {
+  session: 'M3 20h18M5 16v-6m7 6V3m7 13V7',
+  tanks: 'M2 14h18l2 3-3 3H5l-3-3zM5 14l3-6h7l3 6m-2-4 6-4M7 17h.1m5 0h.1m5 0h.1',
+  coach: 'M12 1v5m0 12v5M1 12h5m12 0h5M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  monitor: 'M2 4h20v13H2zM12 17v4M8 21h8',
+  next: 'M4 12h16m-6-6 6 6-6 6',
+  chev: 'M9 5l7 7-7 7',
+  close: 'M5 5l14 14m0-14L5 19',
+  ok: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  alert: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8v5m0 3h.1',
+  pin: 'M14 3l7 7-4 1-4 5-1 4-8-8 4-1 5-4zM8 16l-6 6',
+  trends: 'M2 18l7-7 4 4 9-10M15 5h7v7',
+  scan: 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3M4 13a8 8 0 0 0 15 3',
+  down: 'M6 9l6 6 6-6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  person: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 6 0 0 1 16 0',
+};
+defineProps<{ name: keyof typeof paths }>();
+</script>
+<template>
+  <svg
+    aria-hidden="true"
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path :d="paths[name]" />
+  </svg>
+</template>

@@ -17,7 +17,6 @@ export interface WhatsNewInfo {
 }
 
 export interface AppConfig {
-  claudeApiKey: string;
   accountId: number;
   username: string;
   region: string;
@@ -25,30 +24,15 @@ export interface AppConfig {
   autoRefresh: boolean;
 }
 
-/**
- * Config shape exposed to the renderer. The raw Claude API key never leaves
- * the main process — the renderer only learns whether a key is stored.
- */
-export interface RendererConfig {
-  accountId: number;
-  username: string;
-  region: string;
-  replaysDir: string;
-  autoRefresh: boolean;
+// The renderer can offer to remove a legacy credential without receiving it.
+export interface RendererConfig extends AppConfig {
   hasClaudeApiKey: boolean;
+  recoveryRequired?: boolean;
 }
 
-/**
- * Payload accepted by config:save. `claudeApiKey` is write-only:
- * a non-empty string replaces the stored key, anything else keeps it.
- */
-export interface RendererConfigUpdate {
-  accountId: number;
-  username: string;
-  region: string;
-  replaysDir: string;
-  autoRefresh: boolean;
-  claudeApiKey?: string;
+export interface RendererConfigUpdate extends AppConfig {
+  removeClaudeApiKey?: boolean;
+  recoverConfig?: boolean;
 }
 
 export interface BattleRecord {
@@ -56,6 +40,12 @@ export interface BattleRecord {
   accountId: number;
   arenaId: string;
   playedAt: number;
+  updatedAt?: number | null;
+  /** WoT compact vehicle descriptor, available in result blocks. */
+  tankId?: number;
+  /** Only bonus type 1 is covered by the random battle dossier. */
+  bonusType?: number;
+  source?: 'replay' | 'report' | 'dossier' | 'wg';
   tankKey: string;
   tankName: string;
   tankType?: string;
@@ -89,7 +79,7 @@ export interface BattleRecord {
   /** True when the player left before the battle ended locally (no block1 in the replay). */
   abandoned: boolean;
   /**
-   * True when damage/frags/spotted/xp/etc. were reconstructed by diffing WG API
+   * True when core stats were reconstructed by diffing local or WG API
    * cumulative tank stats across two snapshots, rather than read directly from
    * a replay file. Only ever set on `abandoned` battles.
    */
@@ -113,7 +103,10 @@ export interface PlayerInfo {
   createdAt: number;
   lastBattle: number;
   statistics: PlayerStats;
+  wn8RatedBattles?: number;
+  xvmStale?: boolean;
   wn8?: number;
+  wnx?: number;
 }
 
 export interface Tank {
@@ -149,7 +142,7 @@ export interface MapStat {
   avgDamage: number;
 }
 
-export interface AIRecommendations {
+export interface TankAdvice {
   tips: string[];
   summary: string;
   strengths: string[];
@@ -158,8 +151,10 @@ export interface AIRecommendations {
 }
 
 export interface TankDetails extends Tank {
+  updatedAt?: number;
+  stale?: boolean;
   mapStats: MapStat[];
-  recommendations: AIRecommendations | null;
+  recommendations: TankAdvice | null;
   rawStats: Record<string, number>;
 }
 
@@ -175,7 +170,8 @@ export interface NewsItem {
   pubTimestamp: number;
   description: string;
   isEvent: boolean;
-  valueLevel: 'high' | 'standard' | null;
+  patchType: PatchItem['patchType'] | null;
+  version: string | null;
 }
 
 export interface PatchItem {
@@ -188,34 +184,19 @@ export interface PatchItem {
   patchType: 'update' | 'hotfix' | 'micropatch';
 }
 
-export type FreeAIFeature = 'debrief' | 'weekly-coach' | 'tank-tips';
-
-export interface FreeAIFeatureUsage {
-  used: number;
-  limit: number;
-  remaining: number;
-  /** False when the shared free-tier budget for this feature is exhausted for everyone today, regardless of this device's own remaining count. */
-  globalAvailable: boolean;
-}
-
-/** Free-tier usage snapshot for the built-in AI proxy. `null` when the user has their own Claude API key (unlimited, no counter to show). */
-export interface FreeAIUsageInfo {
-  day: string;
-  features: Record<FreeAIFeature, FreeAIFeatureUsage>;
-}
-
 export interface BattleDebrief {
   summary: string;
   wentWell: string[];
   wentWrong: string[];
   tips: string[];
   generatedAt: number;  // ms timestamp
-  model: string;        // which Claude model produced it
+  model: string;        // local analysis version or historical model ID
 }
 
 export interface ProgressSnapshot {
   id: number;
   takenAt: number;
+  wn8RatedBattles?: number | null;
   battles: number;
   wn8: number;
   wnx: number;
@@ -237,11 +218,14 @@ export interface ProgressSnapshot {
 
 export interface ReplayMapStat {
   mapName: string; battles: number; wins: number; winRate: number;
+  losses: number; draws: number; reports: number;
   avgDamage: number; avgKills: number; avgAssist: number; avgSpotted: number;
 }
 
 export interface ReplayTankStat {
+  tankId?: number; wn8: number | null; wnx: number | null; hasExpectedValues: boolean; survivalRate: number;
   tankName: string; tankKey: string; battles: number; wins: number; winRate: number;
+  losses: number; draws: number; reports: number;
   avgDamage: number; avgKills: number; avgAssist: number; avgBlocked: number;
   netCredits: number; bestMastery: number;
 }
@@ -252,19 +236,108 @@ export interface EconomyDay {
 }
 
 export interface SessionSummary {
+  wn8?: number | null; wnx?: number | null; rated?: number;
   sessionNum: number; startedAt: number; endedAt: number;
+  total: number; reports: number; losses: number; draws: number;
   battles: number; wins: number; winRate: number;
   avgDamage: number; avgKills: number; netCredits: number;
   totalDamage: number; totalFrags: number; totalSpotted: number;
   totalDropped: number; totalAssist: number;
 }
 
-export interface TodaySession {
-  battles: number; wins: number; losses: number; winRate: number;
+export interface SessionFigures {
+  wn8: number | null;
+  wnx: number | null;
+  rated: number;
+  battles: number; wins: number; losses: number; draws: number; winRate: number;
   avgDamage: number; avgAssist: number; avgFrags: number; avgSpots: number;
   survivalRate: number; tankCount: number;
   totalDamage: number; totalWins: number; totalFrags: number;
   totalSpotted: number; totalDropped: number; totalNetCredits: number;
+}
+
+export interface TodaySession {
+  total: number;
+  reports: SessionFigures;
+  combined: SessionFigures;
+  tanks: { key: string; name: string }[];
+}
+
+export type SessionPeriod = 'last' | 1 | 3 | 7 | 30 | 'all' | 'library';
+export type SessionSort = 'playedAt' | 'tankName' | 'mapName' | 'result' | 'lifeTime' | 'damage' | 'assist' | 'kills' | 'wn8' | 'wnx';
+
+export interface SessionQuery {
+  period: SessionPeriod;
+  tankKey?: string;
+  mapName?: string;
+  /** Local calendar day, YYYY-MM-DD. */
+  day?: string;
+  fromMs?: number;
+  sessionStart?: number;
+  reportsOnly?: boolean;
+  /** Restrict only the battle log to verified early losses of the vehicle. */
+  earlyOnly?: boolean;
+  sort?: SessionSort;
+  ascending?: boolean;
+  offset?: number;
+  limit?: number;
+  /** Keep this battle at the top of a refreshed page when possible. */
+  anchorId?: number;
+}
+
+export interface TrainingStats {
+  battles: number;
+  avgDamage: number;
+  avgAssist: number;
+  avgKills: number;
+  survivalRate: number;
+  earlyDeaths: number;
+  validLifetime: number;
+}
+
+export interface TankComparison {
+  key: string;
+  name: string;
+  recent: TrainingStats;
+  baseline: TrainingStats;
+}
+
+export interface SessionReview extends TodaySession {
+  insights?: import('./insights').CoachInsight[];
+  expectedAt?: number | null;
+  /** Change in session averages and aggregate WN8 from the latest complete battle. */
+  lastChange?: { damage: number; assist: number; wn8: number | null };
+  /** Bounds before applying the vehicle filter, inclusive of the last battle's duration. */
+  startedAt: number | null;
+  endedAt: number | null;
+  /** Count before the optional log-only filter. */
+  earlyDeaths?: number;
+  /** Number of rows in the selected scope, before log-only filters and pagination. */
+  count: number;
+  offset: number;
+  rows: BattleRecord[];
+  /** Up to 30 most recent battles in chronological order. */
+  chart: BattleRecord[];
+  comparisons: TankComparison[];
+}
+
+export interface ReplayFolderInfo {
+  players: (DetectedPlayer & { accountId: number; reports: number; pending: number })[];
+  errors: number;
+  unverified: number;
+  lastOnly: boolean;
+  files: number;
+}
+
+export interface ReplayScanResult {
+  added: number;
+  skipped: number;
+  errors: number;
+  errorFiles?: string[];
+  pending?: number;
+  unverified?: number;
+  backfilled: number;
+  countersChanged?: boolean;
 }
 
 export interface DetectedPlayer {

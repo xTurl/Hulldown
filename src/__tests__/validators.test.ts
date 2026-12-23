@@ -120,7 +120,6 @@ describe('assertBoolean', () => {
 // ---------------------------------------------------------------------------
 describe('assertConfig', () => {
   const valid = {
-    claudeApiKey: 'sk-test',
     accountId: 12345,
     username: 'tanker99',
     region: 'EU',
@@ -130,6 +129,13 @@ describe('assertConfig', () => {
 
   it('returns the config unchanged when all fields are correct', () => {
     expect(assertConfig(valid)).toEqual(valid);
+  });
+
+  it('never accepts online analysis or a new credential', () => {
+    for (const aiEnabled of [undefined, null, false, 1, 'true', {}]) {
+      expect(assertConfig({ ...valid, aiEnabled })).toEqual(valid);
+    }
+    expect(assertConfig({ ...valid, aiEnabled: true, claudeApiKey: 'new-key' })).toEqual(valid);
   });
 
   it('throws for null', () => {
@@ -143,7 +149,6 @@ describe('assertConfig', () => {
   it('fills defaults for missing fields', () => {
     const result = assertConfig({});
     expect(result).toEqual({
-      claudeApiKey: '',
       accountId: 0,
       username: '',
       region: 'EU',
@@ -154,7 +159,7 @@ describe('assertConfig', () => {
 
   it('fills defaults for wrong-typed fields', () => {
     const result = assertConfig({ claudeApiKey: 99, accountId: 'bad', region: null });
-    expect(result.claudeApiKey).toBe('');
+    expect(result).not.toHaveProperty('claudeApiKey');
     expect(result.accountId).toBe(0);
     expect(result.region).toBe('EU');
   });
@@ -168,6 +173,6 @@ describe('assertConfig', () => {
     const result = assertConfig({ accountId: 777, region: 'NA' });
     expect(result.accountId).toBe(777);
     expect(result.region).toBe('NA');
-    expect(result.claudeApiKey).toBe('');
+    expect(result).not.toHaveProperty('claudeApiKey');
   });
 });

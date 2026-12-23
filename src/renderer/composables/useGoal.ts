@@ -1,0 +1,98 @@
+import { computed, ref, shallowRef, watch } from 'vue';
+import { defineStore, storeToRefs } from 'pinia';
+import { useConfigStore } from '../stores/config';
+import { useScanStore } from '../stores/scan';
+import { useToastStore } from '../stores/toast';
+import { date } from '../utils/format';
+import type { DrillAction, DrillRun, Goal } from '../../shared/types/drill';
+
+function readLegacy(key: string): (Goal & { since: number }) | undefined {
+  try {
+    const g = JSON.parse(localStorage.getItem(key) || 'null');
+    if (
+      g &&
+      ['opening', 'damage', 'assist'].includes(g.kind) &&
+      Number.isFinite(g.target) &&
+      Number.isSafeInteger(g.since) &&
+      [g.name, g.title, g.key, g.instruction].every((s) => typeof s === 'string')
+    ) {
+      const { name, title, key, instruction, target, kind, since } = g;
+      return { name, title, key, instruction, target, kind, since };
+    }
+  } catch {
+    // Invalid legacy preferences never replace the SQLite record.
+  }
+}
+
+// One observer for all routes, including scans while browsing tanks or settings.
+const useTraining = defineStore('training', () => {
+  const cfg = useConfigStore();
+  const scan = useScanStore();
+  const toast = useToastStore();
+  const owner = computed(() => (cfg.config?.accountId ? `${cfg.config.region}:${cfg.config.accountId}` : ''));
+  const run = shallowRef<DrillRun | null>(null);
+  const pin = computed(() => run.value?.goal ?? null);
+  const error = ref('');
+  let generation = 0;
+  async function save(action: DrillAction) {
+    const request = ++generation;
+    const player = owner.value;
+    try {
+      const result = await window.api.training(player, action);
+      if (request !== generation || player !== owner.value) return false;
+      run.value = result?.archived ? null : result;
+      if (result?.archived) {
+        toast.show(
+          `Late report · ${result.goal.name} drill from ${date.format(result.battles.at(-1)!.playedAt)} saved in Coach → Drill history.`,
+          'info',
+          9000,
+        );
+      }
+      error.value = '';
+      if (action.type === 'status' && action.legacy) {
+        try {
+          localStorage.removeItem('hd-drill:' + player);
+        } catch {
+          /* SQLite has the original. */
+        }
+      }
+      return true;
+    } catch (e) {
+      if (request === generation) {
+        error.value = e instanceof Error ? e.message : 'Drill unavailable. Try again.';
+        if (action.type === 'start') {
+          await refresh();
+        } else if (action.type !== 'status') {
+          toast.error(error.value);
+          void refresh();
+        }
+      }
+      return false;
+    }
+  }
+  function refresh(): Promise<boolean> | undefined {
+    if (owner.value) return save({ type: 'status', legacy: readLegacy('hd-drill:' + owner.value) });
+  }
+  watch(
+    owner,
+    () => {
+      generation++;
+      run.value = null;
+      error.value = '';
+      refresh();
+    },
+    { immediate: true, flush: 'sync' },
+  );
+  watch(
+    () => scan.battlesVersion,
+    () => {
+      if (error.value || run.value) refresh();
+    },
+  );
+  return { run, pin, save, error, refresh };
+});
+
+export function useGoal() {
+  const store = useTraining();
+  return { ...storeToRefs(store), save: store.save, refresh: store.refresh };
+}

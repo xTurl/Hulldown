@@ -15,7 +15,6 @@ export interface Tutorial {
     lowWinRate?: boolean;     // win rate < 50%
     lowDamage?: boolean;      // avg damage below tier average proxy (wn8 < 900)
     lowSpots?: boolean;       // avg spots < 0.5
-    lowWnxVsWn8?: boolean;    // wnx significantly lower than wn8
   };
   sections: {
     heading: string;
@@ -95,7 +94,7 @@ export const tutorials: Tutorial[] = [
     subtitle: 'How vision, concealment and render distance work',
     difficulty: 'intermediate',
     tags: ['mechanics', 'scouting', 'vision'],
-    triggers: { lowSpots: true, lowWnxVsWn8: true },
+    triggers: { lowSpots: true },
     sections: [
       {
         heading: 'View range vs render distance',

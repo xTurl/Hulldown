@@ -1,10 +1,13 @@
 import https from 'https';
 import { app } from 'electron';
 
-export interface UpdateInfo {
-  version: string;
-  releaseUrl: string;
-  downloadUrl: string | null;
+import type { UpdateInfo } from '../../shared/types';
+
+export function matchesBuild(name: string, platform = process.platform, arch = process.arch) {
+  if (platform === 'win32') return arch === 'x64' && /setup\.exe$/i.test(name);
+  if (platform === 'linux' || platform === 'darwin')
+    return name.toLowerCase().includes(`-${platform}-${arch}-`) && name.endsWith('.zip');
+  return false;
 }
 
 const GITHUB_REPO = 'xTurl/Hulldown-releases';
@@ -46,7 +49,7 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
             const latest = (release.tag_name ?? '').replace(/^v/, '');
             const current = app.getVersion();
             if (latest && isNewer(latest, current)) {
-              const asset = release.assets?.find(a => /setup\.exe$/i.test(a.name));
+              const asset = release.assets?.find(a => matchesBuild(a.name));
               resolve({
                 version: latest,
                 releaseUrl: release.html_url,

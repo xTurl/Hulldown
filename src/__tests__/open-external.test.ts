@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
 
 vi.mock('../main/services/config', () => ({
   getConfig: vi.fn(() => ({
-    claudeApiKey: '', accountId: 1000, username: 'TestPlayer',
+    accountId: 1000, username: 'TestPlayer',
     region: 'EU', replaysDir: '', autoRefresh: true,
   })),
   saveConfig: vi.fn(),
@@ -47,13 +47,10 @@ vi.mock('../main/services/replay-parser', () => ({
   parseReplay: vi.fn(() => null),
 }));
 vi.mock('../main/services/updater', () => ({ checkForUpdates: vi.fn(async () => null) }));
-vi.mock('../main/services/analytics', () => ({ getWeeklyCoachData: vi.fn() }));
 
 vi.mock('../main/services/cache', () => ({
   getBattleDebrief: vi.fn(() => null),
-  saveBattleDebrief: vi.fn(),
   getBattleByArenaId: vi.fn(() => null),
-  getTankBaseline: vi.fn(() => null),
   getPlayerInfo: vi.fn(() => null),
   savePlayerInfo: vi.fn(),
   getLastProgressSnapshot: vi.fn(() => null),
@@ -68,9 +65,6 @@ vi.mock('../main/services/cache', () => ({
   getBattlesCount: vi.fn(() => 0),
   getKnownArenaIds: vi.fn(() => new Set()),
   insertBattles: vi.fn(),
-  clearAll: vi.fn(),
-  clearApiCaches: vi.fn(),
-  clearBattles: vi.fn(),
   clearPlayerInfoCache: vi.fn(),
   clearWgDataCache: vi.fn(),
   getStats: vi.fn(() => ({ tanks: 0, lastSync: null })),
@@ -83,23 +77,11 @@ vi.mock('../main/services/cache', () => ({
   getReplayTankContext: vi.fn(() => null),
   getRecentBattlesByTank: vi.fn(() => []),
   backfillMissingWnx: vi.fn(),
-  clearBattleDebriefs: vi.fn(),
   invalidateKnownArenaIds: vi.fn(),
   resolvePartialBattle: vi.fn(),
   getWeeklyReport: vi.fn(() => null),
-  saveWeeklyReport: vi.fn(),
   listWeeklyReports: vi.fn(() => []),
 }));
-
-vi.mock('../main/services/claude', () => ({
-  callClaude: vi.fn(),
-  sanitizeForPrompt: vi.fn((s: string) => s),
-  withAICache: vi.fn(),
-}));
-
-vi.mock('../main/ai/tank-recommendations', () => ({ generateTankRecommendations: vi.fn() }));
-vi.mock('../main/ai/battle-debrief', () => ({ runBattleDebrief: vi.fn() }));
-vi.mock('../main/ai/weekly-coach', () => ({ runWeeklyCoach: vi.fn() }));
 
 // Import AFTER mocks
 import { registerHandlers } from '../main/ipc/handlers';

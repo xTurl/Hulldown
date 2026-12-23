@@ -17,7 +17,7 @@ export function extractVehicleTag(tankKey: string): string {
  */
 export function formatTankName(vehicleKey: string): string {
   const tag = extractVehicleTag(vehicleKey);
-  const underscoreIdx = tag.indexOf('_');
-  if (underscoreIdx === -1) return tag;
-  return tag.slice(underscoreIdx + 1).replace(/_/g, ' ');
+  // A descriptor such as G56 is metadata. In a short tag like E_100
+  // the first letter is part of the tank name.
+  return tag.replace(/^[a-z]+\d+[a-z]*_/i, '').replace(/_/g, ' ');
 }

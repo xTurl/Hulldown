@@ -2,6 +2,7 @@ import type { ForgeConfig } from '@electron-forge/shared-types';
 import fs from 'fs';
 import path from 'path';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
+import { LinuxZip } from './scripts/linux-zip';
 import { MakerZIP } from '@electron-forge/maker-zip';
 // import { MakerDeb } from '@electron-forge/maker-deb';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
@@ -16,6 +17,8 @@ const config: ForgeConfig = {
     },
     icon: path.resolve(__dirname, 'assets/icon'),
     extraResource: [
+      'LICENSE',
+      'src/renderer/assets/fonts/OFL.txt',
       'node_modules/better-sqlite3',
       'node_modules/bindings',
       'node_modules/file-uri-to-path',
@@ -76,7 +79,8 @@ const config: ForgeConfig = {
     new MakerSquirrel({
       setupIcon: path.resolve(__dirname, 'assets/icon.ico'),
     }),
-    new MakerZIP({}, ['darwin', 'linux']),
+    new MakerZIP({}, ['darwin']),
+    new LinuxZip({}, ['linux']),
     // .deb needs `dpkg` + `fakeroot` (Debian/Ubuntu builders). Use `npm run make:deb`.
     // new MakerDeb({ options: { icon: path.resolve(__dirname, 'assets/icon.png') } }),
   ],
