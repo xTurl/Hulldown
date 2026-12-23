@@ -51,6 +51,21 @@ describe('public sync through IPC', () => {
   });
   afterEach(() => cache.closeDb());
 
+  it('uses WG totals and rounds combined assistance once for lists, details and comparisons', async () => {
+    const { buildTank } = await import('../main/services/wg-data');
+    const { tankMetrics } = await import('../renderer/utils/tankMetrics');
+    const tank = buildTank({ tank_id: 71, all: {
+      ...stats, radio_assisted_damage: 11049, track_assisted_damage: 6049,
+      avg_damage_assisted_radio: 110.49, avg_damage_assisted_track: 60.49,
+    } }, undefined);
+    expect(tankMetrics(tank)).toMatchObject({ radio: 110, tracking: 60, avgAssist: 171 });
+    const zero = buildTank({ tank_id: 71, all: {
+      ...stats, radio_assisted_damage: 0, track_assisted_damage: 0, avg_damage_assisted: 100,
+    } }, undefined);
+    expect(zero.avgAssist).toBe(0);
+    expect(zero.wnx).toBe(zero.wn8);
+  });
+
   it('retries XVM once on explicit sync and records partial coverage on the profile and chart', async () => {
     let calls = 0;
     vi.stubGlobal('fetch', (url: string) => {

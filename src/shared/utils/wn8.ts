@@ -108,35 +108,39 @@ export function calculateWn8(
   ));
 }
 
-/**
- * WNX — WN8 variant that credits assisted damage (spotting + tracking).
- * Uses effectiveDmg = directDmg + (radio + track assist) * 0.5 in place of directDmg,
- * keeping expected values the same so light tanks / scouts get a fairer rating.
- *
- * The assistedRadio / assistedTrack fields must be per-battle averages (as returned by the WG API).
- */
+interface Assistance {
+  battles: number;
+  radio_assisted_damage?: number;
+  track_assisted_damage?: number;
+  avg_damage_assisted_radio?: number;
+  avg_damage_assisted?: number;
+  avg_damage_assisted_track?: number;
+}
+
+// WG also returns rounded per-battle averages. Prefer the actual totals
+// and round only after combining the two forms of assistance.
+export function assistanceTotals(stats: Assistance) {
+  const radio = stats.radio_assisted_damage ??
+    stats.battles * (stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0);
+  const track = stats.track_assisted_damage ?? stats.battles * (stats.avg_damage_assisted_track ?? 0);
+  return { radio, track, total: radio + track };
+}
+
+/** WN8 + assist credits half of spotting and tracking damage. */
 export function calculateWnx(
-  stats: {
-    battles: number;
+  stats: Assistance & {
     wins: number;
     damage_dealt: number;
     frags: number;
     spotted: number;
     dropped_capture_points: number;
-    avg_damage_assisted_radio?: number;
-    avg_damage_assisted?: number;
-    avg_damage_assisted_track?: number;
   },
   exp?: Wn8Expected,
 ): number {
   if (stats.battles === 0) return 0;
 
-  const assistedRadio = stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0;
-  const assistedTrack = stats.avg_damage_assisted_track ?? 0;
-  const effectiveDmg = stats.damage_dealt / stats.battles + (assistedRadio + assistedTrack) * 0.5;
-
   return calculateWn8(
-    { ...stats, damage_dealt: Math.round(effectiveDmg * stats.battles) },
+    { ...stats, damage_dealt: Math.round(stats.damage_dealt + assistanceTotals(stats).total * 0.5) },
     exp,
   );
 }
@@ -176,7 +180,7 @@ export function aggregateRatings(groups: RatingGroup[], fixed?: RatingInputs) {
   for (const k of Object.keys(exp) as (keyof Wn8Expected)[]) exp[k] /= sums.battles;
   const stats = {
     battles: sums.battles, wins: sums.wins, damage_dealt: sums.damage, frags: sums.kills,
-    spotted: sums.spotted, dropped_capture_points: sums.dropped, avg_damage_assisted_radio: sums.assist / sums.battles,
+    spotted: sums.spotted, dropped_capture_points: sums.dropped, radio_assisted_damage: sums.assist,
   };
   return { rated: sums.battles, wn8: calculateWn8(stats, exp), wnx: calculateWnx(stats, exp) };
 }

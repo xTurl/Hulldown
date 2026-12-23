@@ -1,4 +1,5 @@
 import { extractFile, listPackage } from '@electron/asar';
+import { normalize } from 'node:path';
 import { loadEnv } from 'vite';
 
 const env = loadEnv('production', process.cwd(), 'WG_API_KEY');
@@ -14,13 +15,16 @@ if (target !== '--config') {
     throw new Error('The packaged application contains an online analysis SDK.');
   }
   const chunks = files.filter(file => file.startsWith('.vite/') && /\.[cm]?js$/.test(file));
+  // Match archive names with POSIX slashes, but ASAR walks paths with the
+  // host's path.sep. On Windows a slash-only name is treated as one filename.
+  const readEntry = file => extractFile(target, normalize(file)).toString('utf8');
   for (const file of chunks) {
-    const code = extractFile(target, file).toString('utf8');
+    const code = readEntry(file);
     if (/\/v1\/(?:ai|usage|messages)|AI_PROXY_URL|hulldown-ai-proxy|@anthropic-ai\/sdk|api\.(?:anthropic|groq|openai)\.com|ai:usage|battle:debrief|coach:weekly-report|tanks:recommendations/.test(code)) {
       throw new Error('The packaged application contains an online analysis endpoint or client.');
     }
   }
-  const main = extractFile(target, '.vite/build/main.js').toString('utf8');
+  const main = readEntry('.vite/build/main.js');
   const analysis = [
     'coach:local-report', 'battle:local-debrief', 'tanks:local-tips', 'session:review',
     'coach:evidence', 'coach:wn8-lab', 'training:preview', 'training:current', 'training:history',
@@ -32,4 +36,4 @@ if (target !== '--config') {
     throw new Error('The packaged application is missing the configured Wargaming application ID.');
   }
 }
-console.log(target === '--config' ? 'Windows build configuration OK' : 'Windows package configuration OK');
+console.log(target === '--config' ? 'Desktop build configuration OK' : 'Desktop package configuration OK');

@@ -16,6 +16,8 @@
     "package:clean": "rm -rf out/hulldown-linux-x64 out-test out/make .tmp \"$HOME/.cache/hulldown/packager-tmp\" /tmp/electron-packager",
     "make": "node scripts/patch-packager-unzip.mjs && node scripts/ensure-native-deps.mjs && electron-forge make",
     "make:windows": "node scripts/check-windows-build.mjs --config && npm run make -- --platform=win32 --arch=x64 && node scripts/check-windows-build.mjs out/hulldown-win32-x64/resources/app.asar",
+    "make:linux": "node scripts/check-windows-build.mjs --config && npm run make -- --platform=linux --arch=x64 && node scripts/check-windows-build.mjs out/hulldown-linux-x64/resources/app.asar",
+    "test:linux-install": "bash scripts/test-linux-install.sh",
     "make:deb": "electron-forge make --targets @electron-forge/maker-deb",
     "publish": "electron-forge publish",
     "lint": "eslint .",

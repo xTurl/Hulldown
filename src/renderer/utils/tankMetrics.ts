@@ -43,7 +43,7 @@ export function tankMetrics(t: Tank | ReplayTankStat) {
     wn8: t.hasExpectedValues ? t.wn8 : null,
     wnx: t.hasExpectedValues ? t.wnx : null,
     avgDamage: t.avgDamage,
-    avgAssist: career ? t.avgDamageAssisted + t.avgDamageAssistedTrack : t.avgAssist,
+    avgAssist: career ? t.avgAssist ?? (t.avgDamageAssisted + t.avgDamageAssistedTrack) : t.avgAssist,
     radio: career ? t.avgDamageAssisted : null,
     tracking: career ? t.avgDamageAssistedTrack : null,
     avgBlocked: career ? t.avgDamageBlocked : t.avgBlocked,

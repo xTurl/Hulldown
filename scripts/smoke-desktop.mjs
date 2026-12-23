@@ -45,7 +45,10 @@ const timeout = setTimeout(() => { child.kill(); throw new Error('Packaged deskt
 try {
   let target;
   for (let i = 0; i < 250 && !target; i++) {
-    assert.equal(child.exitCode, null, 'Application exited before startup');
+    // Squirrel's root launcher can exit as soon as the versioned app starts.
+    if (process.platform !== 'win32' || child.exitCode !== 0) {
+      assert.equal(child.exitCode, null, 'Application exited before startup');
+    }
     await delay(120);
     try {
       const port = Number.parseInt(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8'));
@@ -83,7 +86,9 @@ try {
     assert.equal(review.rows[0].arenaId, '1234567890123456789');
   }
   console.log(mode, version, 'renderer, preload, profile, scan and history OK');
+  const disconnected = once(connection, 'close');
   connection.send(JSON.stringify({ id: ++id, method: 'Browser.close' }));
+  await disconnected;
   const [code] = await exited;
   assert.equal(code, 0);
 } finally {

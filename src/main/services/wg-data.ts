@@ -10,7 +10,7 @@
 import * as wgService from './wargaming';
 import * as cacheService from './cache';
 import * as tankSnapshotsRepo from './repos/tank-snapshots-repo';
-import { aggregateRatings, calculateWn8, calculateWnx, validExpected } from '../../shared/utils/wn8';
+import { aggregateRatings, assistanceTotals, calculateWn8, calculateWnx, validExpected } from '../../shared/utils/wn8';
 import { extractVehicleTag } from '../../shared/utils/vehicles';
 import { HOUR, DAY } from '../../shared/utils/time';
 import type { Tank, AppConfig } from '../../shared/types';
@@ -200,6 +200,7 @@ export function getMemWgData(): WgData | null {
 export function buildTank(t: wgService.WgTankStat, vehicle: wgService.WgVehicle | undefined): Tank {
   const stats = t.all;
   const battles = stats.battles;
+  const assist = assistanceTotals(stats);
   const exp = expForTank(t.tank_id);
   return {
     tankId: t.tank_id,
@@ -215,8 +216,9 @@ export function buildTank(t: wgService.WgTankStat, vehicle: wgService.WgVehicle 
     wnx: calculateWnx(stats, exp),
     hasExpectedValues: !!exp,
     avgDamage: battles > 0 ? Math.round(stats.damage_dealt / battles) : 0,
-    avgDamageAssisted: Math.round(stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0),
-    avgDamageAssistedTrack: Math.round(stats.avg_damage_assisted_track ?? 0),
+    avgDamageAssisted: battles ? Math.round(assist.radio / battles) : 0,
+    avgDamageAssistedTrack: battles ? Math.round(assist.track / battles) : 0,
+    avgAssist: battles ? Math.round(assist.total / battles) : 0,
     avgDamageBlocked: Math.round(stats.avg_damage_blocked ?? 0),
     avgFrags: battles > 0 ? Math.round((stats.frags / battles) * 100) / 100 : 0,
     avgSpots: battles > 0 ? Math.round((stats.spotted / battles) * 100) / 100 : 0,
@@ -229,8 +231,7 @@ export function computeOverallWn8AndWnx(tankStats: wgService.WgTankStat[]) {
   return aggregateRatings(tankStats.map(({ tank_id, all }) => ({
     totals: {
       battles: all.battles, wins: all.wins, damage: all.damage_dealt, kills: all.frags, spotted: all.spotted,
-      dropped: all.dropped_capture_points, assist: all.battles * ((all.avg_damage_assisted_radio ?? all.avg_damage_assisted ?? 0)
-        + (all.avg_damage_assisted_track ?? 0)),
+      dropped: all.dropped_capture_points, assist: assistanceTotals(all).total,
     },
     expected: expForTank(tank_id),
   })));

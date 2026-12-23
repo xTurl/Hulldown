@@ -17,14 +17,16 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check archive paths and packaged channels on Windows
+        run: npm test -- src/__tests__/windows-build.test.ts
       - name: Give an unversioned test build a higher installer version
         if: "!startsWith(github.ref, 'refs/tags/')"
         shell: pwsh
@@ -50,7 +52,7 @@ jobs:
           if ($files.Count -ne 1) { throw 'Expected exactly one Windows setup program' }
           Copy-Item $files[0].FullName 'Hulldown-Setup.exe'
           Copy-Item package.json installer-version.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: hulldown-windows
           path: |
@@ -68,13 +70,13 @@ jobs:
       matrix:
         scenario: [fresh, upgrade]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: hulldown-windows
           path: installer

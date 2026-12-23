@@ -17,6 +17,7 @@ export class LinuxZip extends MakerZIP {
     archive.on('error', (err) => output.destroy(err));
     const done = pipeline(archive.outputStream, output);
     try {
+      archive.addFile(path.resolve('scripts/install-linux.sh'), path.basename(dir) + '/install.sh', { mode: 0o100755 });
       for (const relative of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
         const file = path.join(dir, relative);
         const entry = path.relative(path.dirname(dir), file).split(path.sep).join('/');

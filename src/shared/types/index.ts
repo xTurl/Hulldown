@@ -126,6 +126,8 @@ export interface Tank {
   avgDamage: number;
   avgDamageAssisted: number;
   avgDamageAssistedTrack: number;
+  /** Rounded once across both components. Absent from older cached details. */
+  avgAssist?: number;
   avgDamageBlocked: number;
   avgFrags: number;
   avgSpots: number;
