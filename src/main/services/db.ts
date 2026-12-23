@@ -269,6 +269,12 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
       UPDATE scan_state SET last_scan_at = 0;
     `);
   })(),
+  // v8 — keep the opening vehicle key for matching files and mark combined
+  // results so they cannot be attributed to one of the vehicles in the log.
+  (db) => db.transaction(() => {
+    addMissingColumns(db, 'battles', ['vehicle_count INTEGER NOT NULL DEFAULT 1']);
+    db.exec('UPDATE scan_state SET last_scan_at = 0');
+  })(),
 ];
 
 function runMigrations(database: Database.Database): void {

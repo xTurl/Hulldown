@@ -17,7 +17,7 @@ const BATTLE_SELECT = `
   repair_cost as repairCost, net_credits as netCredits,
   mark_of_mastery as markOfMastery, marks_on_gun as marksOnGun,
   life_time as lifeTime, achievements, abandoned, stats_estimated as statsEstimated,
-  tank_id as tankId, bonus_type as bonusType, source
+  tank_id as tankId, bonus_type as bonusType, source, vehicle_count as vehicleCount
 `;
 
 function mapBattle(r: Record<string, unknown>): BattleRecord {
@@ -89,7 +89,7 @@ export function insertBattles(battles: ImportedBattle[]): number {
     'result', 'damage', 'assist', 'kills', 'shots', 'hits', 'pens', 'spotted', 'xp', 'credits',
     'survived', 'duration', 'dropped_capture', 'damage_received', 'damage_blocked', 'repair_cost',
     'net_credits', 'mark_of_mastery', 'marks_on_gun', 'life_time', 'achievements', 'abandoned',
-    'stats_estimated', 'source',
+    'stats_estimated', 'source', 'vehicle_count', 'battle_type', 'tank_name',
   ];
   const stmt = getDb().prepare(`
     INSERT OR IGNORE INTO battles
@@ -97,11 +97,11 @@ export function insertBattles(battles: ImportedBattle[]): number {
        result, damage, assist, kills, shots, hits, pens, spotted, xp, credits,
        survived, duration, dropped_capture, damage_received, damage_blocked,
        repair_cost, net_credits, mark_of_mastery, marks_on_gun, life_time, achievements,
-       abandoned, stats_estimated, tank_id, bonus_type, source, region)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       abandoned, stats_estimated, tank_id, bonus_type, source, region, vehicle_count)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(account_id, arena_id) DO UPDATE SET
       ${fields.map(f => `${f} = excluded.${f}`).join(', ')},
-      tank_id = COALESCE(excluded.tank_id, battles.tank_id),
+      tank_id = CASE WHEN excluded.vehicle_count > 1 THEN NULL ELSE COALESCE(excluded.tank_id, battles.tank_id) END,
       region = COALESCE(battles.region, excluded.region),
       bonus_type = COALESCE(excluded.bonus_type, battles.bonus_type)
     WHERE excluded.source = 'replay' AND excluded.result != 'incomplete'
@@ -129,7 +129,7 @@ export function insertBattles(battles: ImportedBattle[]): number {
         b.markOfMastery ?? 0, b.marksOnGun ?? 0, b.lifeTime ?? 0,
         JSON.stringify(b.achievements ?? []),
         b.abandoned ? 1 : 0, b.statsEstimated ? 1 : 0,
-        b.tankId ?? null, bonus, b.source ?? null, region,
+        b.tankId ?? null, bonus, b.source ?? null, region, b.vehicleCount ?? 1,
       );
       if (change?.changes) changed++;
       else if (enrich.run(b.tankId ?? null, bonus, region, b.accountId, arena, b.playedAt, b.tankKey,
@@ -351,7 +351,7 @@ export function getBattlesForTankKey(accountId: number, tankKey: string, region?
 /** Returns all battles still stuck at `result = 'incomplete'` for an account (candidates for backfill). */
 export function getUnresolvedAbandonedBattles(accountId: number, region?: string): BattleRecord[] {
   return (getDb()
-    .prepare(`SELECT ${BATTLE_SELECT} FROM battles WHERE account_id = ? AND result = 'incomplete' AND ${REGION_MATCH}`)
+    .prepare(`SELECT ${BATTLE_SELECT} FROM battles WHERE account_id = ? AND result = 'incomplete' AND (bonus_type IS NULL OR bonus_type = 1) AND ${REGION_MATCH}`)
     .all(accountId, region ?? null) as Record<string, unknown>[])
     .map(mapBattle);
 }

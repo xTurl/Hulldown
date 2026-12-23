@@ -33,6 +33,28 @@ function sumCost(value: unknown): number {
   return values.every(count) ? values.reduce((total, cost) => total + cost, 0) : NaN;
 }
 
+// Frontline writes one entry per vehicle and a separate avatar summary.
+// The first numeric key in a JS object has no relation to the starting tank.
+function frontlineTotals(vehicles: Record<string, unknown>[]) {
+  const sum = (field: string, optional = false) => vehicles.reduce((total, row) => {
+    const value = row[field] ?? (optional ? 0 : undefined);
+    return count(value) ? total + value : NaN;
+  }, 0);
+  const costs = (field: string) => vehicles.reduce((total, row) => total + sumCost(row[field]), 0);
+  const health = vehicles.map(row => row.health);
+  return {
+    team: vehicles[0].team,
+    health: health.every(Number.isSafeInteger) ? Number(health.some(value => Number(value) > 0)) : NaN,
+    damageDealt: sum('damageDealt'), damageAssistedRadio: sum('damageAssistedRadio'),
+    damageAssistedTrack: sum('damageAssistedTrack'), kills: sum('kills'), shots: sum('shots'),
+    directEnemyHits: sum('directEnemyHits'), piercings: sum('piercings'), spotted: sum('spotted'),
+    droppedCapturePoints: sum('droppedCapturePoints'), lifeTime: sum('lifeTime'),
+    damageReceived: sum('damageReceived', true), damageBlockedByArmor: sum('damageBlockedByArmor', true),
+    xp: sum('xp', true), credits: sum('credits', true), autoRepairCost: sum('autoRepairCost', true),
+    autoLoadCost: costs('autoLoadCost'), autoEquipCost: costs('autoEquipCost'),
+  };
+}
+
 function replayDate(text: string): number | undefined {
   const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(text);
   if (!parts) return;
@@ -117,6 +139,7 @@ export function parseReplay(filePath: string): ParsedBattle | null {
       };
     }
     const mode = count(block0.battleType) ? block0.battleType : undefined;
+    if (mode === 27) setup.battleType = 'Frontline';
     if (numBlocks < 2) return incomplete(replayOwner(block0.playerID), mode);
 
     // Read block 1 (battle results)
@@ -133,13 +156,19 @@ export function parseReplay(filePath: string): ParsedBattle | null {
     const result = Array.isArray(block1) ? block1[0] : block1;
     if (!result?.personal || !result?.common) return null;
 
-    const personalKey = Object.keys(result.personal).find(key => key !== 'avatar');
-    if (!personalKey) return null;
-    const personal = result.personal[personalKey];
+    const vehicles = Object.keys(result.personal).filter(key => key !== 'avatar').map(key => result.personal[key]);
+    if (!vehicles.length || vehicles.some(v => !v || typeof v !== 'object' || Array.isArray(v))) return null;
     const common = result.common;
-
-    const playerAccountId = replayOwner(block0.playerID, personal.accountDBID);
+    const playerAccountId = replayOwner(block0.playerID, vehicles[0].accountDBID);
     const bonusType = count(common.bonusType) ? common.bonusType : mode;
+    if (bonusType === 27) setup.battleType = 'Frontline';
+    const multi = vehicles.length > 1;
+    if (multi) {
+      if (!playerAccountId || vehicles.some(v => replayOwner(playerAccountId, v.accountDBID) !== playerAccountId))
+        return incomplete();
+      if (bonusType !== 27 || vehicles.some(v => v.team !== vehicles[0].team)) return null;
+    }
+    const personal = multi ? frontlineTotals(vehicles) : vehicles[0];
     const counters = [
       personal.damageDealt, personal.damageAssistedRadio, personal.damageAssistedTrack,
       personal.kills, personal.shots, personal.directEnemyHits, personal.piercings,
@@ -167,6 +196,7 @@ export function parseReplay(filePath: string): ParsedBattle | null {
     const positiveSeconds = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;
     return {
       ...setup, playerAccountId, bonusType,
+      ...(multi ? { vehicleCount: vehicles.length, tankName: 'Multiple vehicles' } : {}),
       tankId: count(personal.typeCompDescr) && personal.typeCompDescr > 0 ? personal.typeCompDescr : undefined,
       source: 'replay',
       arenaId: String(result.arenaUniqueID),

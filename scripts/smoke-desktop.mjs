@@ -99,7 +99,7 @@ try {
 const db = new DatabaseSync(join(profile, 'cache.db'), { readOnly: true });
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
 const schema = db.prepare('PRAGMA user_version').get().user_version;
-assert(mode === 'baseline' ? schema === 3 : schema >= 7, 'Unexpected schema ' + schema);
+assert(mode === 'baseline' ? schema === 3 : schema >= 8, 'Unexpected schema ' + schema);
 assert.equal(db.prepare('SELECT damage FROM battles').get().damage, 2345);
 db.close();
 if (!previous) renameSync(source, source + '.saved');

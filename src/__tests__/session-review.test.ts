@@ -93,6 +93,25 @@ afterEach(() => {
 });
 
 describe('session bounds and coverage', () => {
+  it('corrects old Frontline rows in place and keeps them out of single-vehicle and Random samples', () => {
+    const legacy = battle(midnight, { bonusType: 27, battleType: 'Grand Battle', source: 'replay' });
+    const combined = { ...legacy, tankId: undefined, tankName: 'Multiple vehicles', battleType: 'Frontline',
+      vehicleCount: 3, damage: 8200 };
+    insertBattles([legacy, battle(midnight + MINUTE)]);
+    const id = getBattleByArenaId(1, legacy.arenaId)?.id;
+    expect(insertBattles([combined])).toBe(1);
+    expect(insertBattles([combined])).toBe(0);
+    const library = getSessionReview(1, { period: 'library' }, now);
+    expect(library.total).toBe(2);
+    const row = library.rows.find(item => item.id === id)!;
+    expect(row).toMatchObject({ damage: 8200, battleType: 'Frontline', vehicleCount: 3, tankName: 'Multiple vehicles' });
+    expect(row.tankId).toBeUndefined();
+    expect(row.wn8).toBeUndefined();
+    expect(getSessionReview(1, { period: 'library', tankKey: row.tankKey }, now).total).toBe(1);
+    expect(getSessionReview(1, { period: 'library', tankKey: 'key' }, now).total).toBe(1);
+    expect(getSessionReview(1, { period: 'all' }, now).reports.totalDamage).toBe(2000);
+  });
+
   it('counts only new pending identities through a full scan, correction and rescan', async () => {
     const replaysDir = mkdtempSync(join(tmpdir(), 'hulldown-scan-'));
     const cfg = { replaysDir, accountId: 1, username: 'Player', region: 'EU', autoRefresh: false };

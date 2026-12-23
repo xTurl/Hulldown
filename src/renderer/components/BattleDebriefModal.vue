@@ -114,6 +114,9 @@ const lines = computed(() => {
       {{ source }}
       <span v-if="battle.updatedAt"> · Updated {{ date.format(battle.updatedAt) }} · {{ clock.format(battle.updatedAt) }}</span>
     </p>
+    <p v-if="(battle.vehicleCount ?? 1) > 1" class="note mt-1">
+      Totals across {{ battle.vehicleCount }} vehicles. Excluded from Random Battle ratings and training.
+    </p>
     <section v-if="corrections.length" class="my-4">
       <h4 class="eyebrow mb-2">Report updated since this drill</h4>
       <table class="data-table">

@@ -43,6 +43,8 @@ export interface BattleRecord {
   updatedAt?: number | null;
   /** WoT compact vehicle descriptor, available in result blocks. */
   tankId?: number;
+  /** One arena can contain several vehicle results in Frontline. */
+  vehicleCount?: number;
   /** Only bonus type 1 is covered by the random battle dossier. */
   bonusType?: number;
   source?: 'replay' | 'report' | 'dossier' | 'wg';

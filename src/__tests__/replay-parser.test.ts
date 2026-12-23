@@ -120,6 +120,33 @@ const BLOCK1_WIN = {
 // parseReplay — playerAccountId
 // ---------------------------------------------------------------------------
 
+describe('Frontline vehicle totals', () => {
+  const first = { ...BLOCK1_WIN.personal['112233'], accountDBID: 112233, typeCompDescr: 9, health: 0, lifeTime: 175 };
+  const second = { ...first, typeCompDescr: 5, damageDealt: 1250, health: 1, lifeTime: 225 };
+  function parse(other: object) {
+    setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, gameplayID: 'epic', battleType: 27 }, [{
+      ...BLOCK1_WIN, common: { ...BLOCK1_WIN.common, bonusType: 27 },
+      personal: { 9: first, avatar: { credits: 80000, xp: 1800 }, 5: other },
+    }]));
+    return parseReplay('/fake/frontline.wotreplay');
+  }
+  it('sums all vehicles once regardless of numeric key order, without counting avatar rewards', () => {
+    const b = parse(second);
+    expect(b).toMatchObject({
+      tankName: 'Multiple vehicles', vehicleCount: 2, battleType: 'Frontline', bonusType: 27, result: 'win',
+      damage: 4750, kills: 4, assist: 1000, shots: 20, hits: 16, pens: 14, lifeTime: 400,
+      survived: true, xp: 1800, credits: 80000, netCredits: 69000, repairCost: 4000, markOfMastery: 0,
+    });
+    expect(b?.tankId).toBeUndefined();
+  });
+  it('rejects mixed teams, conflicting owners and broken counters in a secondary vehicle', () => {
+    expect(parse({ ...second, accountDBID: 88 })?.playerAccountId).toBeUndefined();
+    expect(parse({ ...second, team: 2 })).toBeNull();
+    expect(parse({ ...second, credits: [5, 7] })).toBeNull();
+    expect(parse({ ...second, damageDealt: undefined })?.result).toBe('incomplete');
+  });
+});
+
 describe('parseReplay — playerAccountId', () => {
   beforeEach(() => {
     vi.clearAllMocks();

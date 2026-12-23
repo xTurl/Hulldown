@@ -7,7 +7,7 @@ import { addTotals, gapsForTank, sumBattles, type Totals } from './dossier';
 import { analyzeReports, type HistoryRow, type Sample } from '../coach/insights';
 import { getEvidence, getReviewPage } from './repos/battles-repo';
 import {
-  EARLY_DEATH, EXACT, REGION_MATCH, matchWindow, reviewWindow, sessionWindows, VALID_LIFETIME, type ReviewWindow,
+  EARLY_DEATH, EXACT, LIBRARY_TANK, MULTI_VEHICLE_KEY, REGION_MATCH, matchWindow, reviewWindow, sessionWindows, VALID_LIFETIME, type ReviewWindow,
 } from './review-window';
 import { sessionFigures, type TankFigures } from './session-report';
 import { expForTank, getExpectedStatus, getVehicle, resolveTankId } from './wg-data';
@@ -38,6 +38,7 @@ function registerRatingSort(metric: Rating) {
 }
 
 export function enrichBattle(b: BattleRecord): BattleRecord {
+  if ((b.vehicleCount ?? 1) > 1) return { ...b, tankId: undefined, tankKey: MULTI_VEHICLE_KEY };
   const tankId = b.tankId ?? resolveTankId(b.tankKey, b.tankName);
   const vehicle = getVehicle(tankId);
   return {
@@ -58,7 +59,7 @@ function groupsInWindow(window: ReviewWindow): Map<string, Group[]> {
   const { where, params } = matchWindow(window);
   const groups = new Map<string, Group[]>();
   const rows = getDb().prepare(`
-    SELECT tank_key AS key, MAX(tank_name) AS name, MAX(tank_id) AS tankId,
+    SELECT ${window.library ? LIBRARY_TANK : 'tank_key'} AS key, MAX(tank_name) AS name, MAX(tank_id) AS tankId,
            MIN(tank_id) IS NOT MAX(tank_id) AS ambiguous,
            (${EXACT}) AS exact, MIN(played_at) AS first, MAX(played_at + MAX(duration, 0) * 1000) AS end,
            COUNT(*) AS total, SUM(result != 'incomplete') AS battles,
@@ -72,7 +73,7 @@ function groupsInWindow(window: ReviewWindow): Map<string, Group[]> {
            SUM(net_credits) AS credits, SUM(${EARLY_DEATH}) AS earlyDeaths,
            SUM(${VALID_LIFETIME}) AS validLifetime
     FROM battles WHERE ${where}
-    GROUP BY tank_key, exact
+    GROUP BY key, exact
   `).all(...params) as Group[];
   for (const row of rows) {
     const group = groups.get(row.key) ?? [];

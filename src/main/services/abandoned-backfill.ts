@@ -125,6 +125,10 @@ export function prevFromWgDataCache(
   return tankSnapshotsRepo.snapshotFromWgAll(cache.updatedAt, stat.all);
 }
 
+function usesWgCounters(battle: BattleRecord) {
+  return battle.bonusType == null || battle.bonusType === 1;
+}
+
 function battlesInWindowForTank(
   accountId: number,
   tankId: number,
@@ -135,13 +139,13 @@ function battlesInWindowForTank(
 ): BattleRecord[] {
   const battlesInWindow = battlesRepo
     .getBattlesInWindow(accountId, prevCapturedAt, currCapturedAt, region)
-    .filter(b => wgData.resolveTankId(b.tankKey, b.tankName) === tankId);
+    .filter(b => usesWgCounters(b) && wgData.resolveTankId(b.tankKey, b.tankName) === tankId);
 
   // Incomplete battles often have played_at before the first snapshot was taken
   // (snapshots use fetch time, not battle start). Always include them.
   if (tankKey) {
     for (const b of battlesRepo.getBattlesForTankKey(accountId, tankKey, region)) {
-      if (b.result === 'incomplete' && !battlesInWindow.some(w => w.arenaId === b.arenaId)) {
+      if (usesWgCounters(b) && b.result === 'incomplete' && !battlesInWindow.some(w => w.arenaId === b.arenaId)) {
         battlesInWindow.push(b);
       }
     }
@@ -204,7 +208,7 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
     // DB has one incomplete row and otherwise matches WG's battle count.
     if (!patch && tankKey) {
       const dbBattles = battlesRepo.getBattlesForTankKey(config.accountId, tankKey, config.region);
-      patch = resolveFromLifetimeRemainder(curr, dbBattles);
+      patch = resolveFromLifetimeRemainder(curr, dbBattles.filter(usesWgCounters));
     }
 
     if (patch && abandonedBattle) {

@@ -1,0 +1,46 @@
+name: Build and test Linux
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      WG_API_KEY:
+        required: true
+  push:
+    branches: ['qa/desktop-*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Linux test tools
+        run: |
+          if ! command -v desktop-file-validate >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y desktop-file-utils
+          fi
+      - run: npm ci
+      - name: Build and verify Linux ZIP
+        run: npm run make:linux
+        env:
+          WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
+      - name: Check desktop menu, installation, replacement and replay history
+        run: npm run test:linux-install
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hulldown-linux
+          path: out/make/zip/linux/x64/hulldown-linux-x64-*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

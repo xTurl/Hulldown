@@ -72,6 +72,9 @@ export const EXACT = "result != 'incomplete' AND stats_estimated = 0 AND (source
 export const VALID_LIFETIME = 'life_time > 0 AND life_time <= duration';
 export const EARLY_DEATH = `${VALID_LIFETIME} AND survived = 0 AND life_time < 120`;
 
+export const MULTI_VEHICLE_KEY = 'frontline:multiple';
+export const LIBRARY_TANK = `CASE WHEN vehicle_count > 1 THEN '${MULTI_VEHICLE_KEY}' ELSE tank_key END`;
+
 export function matchWindow(window: ReviewWindow, key?: string, exact = false) {
   const { accountId, first, last, library, mapName } = window;
   const params: (number | string)[] = [accountId, first, last];
@@ -79,7 +82,7 @@ export function matchWindow(window: ReviewWindow, key?: string, exact = false) {
   if (window.region) { where += ' AND (region IS NULL OR region = ?)'; params.push(window.region); }
   if (!library) where += ' AND bonus_type = 1';
   if (mapName != null) { where += ' AND map_name = ?'; params.push(mapName); }
-  if (key != null) { where += ' AND tank_key = ?'; params.push(key); }
+  if (key != null) { where += ` AND ${library ? LIBRARY_TANK : 'tank_key'} = ?`; params.push(key); }
   if (exact) where += ` AND ${EXACT}`;
   return { where, params };
 }

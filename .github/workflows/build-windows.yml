@@ -35,14 +35,7 @@ jobs:
             npm version patch --no-git-tag-version --ignore-scripts
           }
       - name: Build and verify Windows installer
-        shell: pwsh
-        run: |
-          npm run make:windows 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build-output.txt"
-          if ($LASTEXITCODE -ne 0) {
-            $tail = (Get-Content "$env:RUNNER_TEMP/build-output.txt" -Tail 36) -join " | "
-            Write-Output "::error::$tail"
-            exit 1
-          }
+        run: npm run make:windows
         env:
           WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
       - name: Select a single installer
@@ -84,10 +77,4 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item installer/installer-version.json package.json
-          try {
-            ./scripts/test-windows-install.ps1 -Installer (Resolve-Path installer/Hulldown-Setup.exe).Path -Scenario '${{ matrix.scenario }}' 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/test-output.txt"
-          } catch {
-            $tail = (Get-Content "$env:RUNNER_TEMP/test-output.txt" -ErrorAction SilentlyContinue -Tail 22) -join " | "
-            Write-Output "::error::$($_.Exception.Message) | $tail"
-            exit 1
-          }
+          ./scripts/test-windows-install.ps1 -Installer (Resolve-Path installer/Hulldown-Setup.exe).Path -Scenario '${{ matrix.scenario }}'
