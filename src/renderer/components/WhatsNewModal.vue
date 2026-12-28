@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '../i18n';
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import type { WhatsNewInfo } from '../../shared/types';
 
@@ -16,7 +17,7 @@ let previouslyFocused: HTMLElement | null = null;
 const title = computed(() => {
   if (!props.info?.notes.length) return "What's new";
   if (props.info.notes.length === 1) return props.info.notes[0].title;
-  return `What's new in v${props.info.currentVersion}`;
+  return tr("What's new in v{0}", props.info.currentVersion);
 });
 
 function handleKeydown(e: KeyboardEvent) {
@@ -92,13 +93,13 @@ async function openChangelog() {
       >
         <div class="px-5 py-4 border-b border-line flex items-start justify-between gap-3 shrink-0">
           <div class="min-w-0">
-            <h2 id="whats-new-title" class="text-base font-semibold text-fg">What's new</h2>
-            <p class="text-sm text-muted mt-0.5">{{ title }}</p>
+            <h2 id="whats-new-title" class="text-base font-semibold text-fg">{{ $t('What\'s new') }}</h2>
+            <p class="text-sm text-muted mt-0.5">{{ $t(title) }}</p>
           </div>
           <button
             @click="dismiss"
             class="text-faint hover:text-fg transition-colors p-1 rounded hover:bg-sub shrink-0"
-            aria-label="Close dialog"
+            :aria-label="$t('Close dialog')"
           >
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
@@ -112,7 +113,7 @@ async function openChangelog() {
               <span class="text-xs font-mono text-gold bg-gold-bg border border-gold/30 px-2 py-0.5 rounded">
                 v{{ note.version }}
               </span>
-              <h3 class="text-sm font-semibold text-fg">{{ note.title }}</h3>
+              <h3 class="text-sm font-semibold text-fg">{{ $t(note.title) }}</h3>
             </div>
 
             <ul class="space-y-2.5">
@@ -124,7 +125,7 @@ async function openChangelog() {
                 <span class="flex h-[1.625em] shrink-0 items-center" aria-hidden="true">
                   <span class="size-1.5 rounded-full bg-gold" />
                 </span>
-                <span>{{ item }}</span>
+                <span>{{ $t(item) }}</span>
               </li>
             </ul>
           </section>
@@ -135,13 +136,13 @@ async function openChangelog() {
             @click="openChangelog"
             class="text-xs text-faint hover:text-gold transition-colors"
           >
-            Full changelog on GitHub ↗
+            {{ $t('Full changelog on GitHub ↗') }}
           </button>
           <button
             @click="dismiss"
             class="px-4 py-2 bg-gold-bg text-gold border border-gold/30 hover:opacity-80 text-sm font-medium rounded-lg transition-opacity"
           >
-            Got it
+            {{ $t('Got it') }}
           </button>
         </div>
       </div>

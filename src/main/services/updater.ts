@@ -1,10 +1,15 @@
+import { diag } from './diagnostics';
 import https from 'https';
 import { app } from 'electron';
 
-export interface UpdateInfo {
-  version: string;
-  releaseUrl: string;
-  downloadUrl: string | null;
+import type { UpdateInfo } from '../../shared/types';
+
+export function matchesBuild(name: string, platform = process.platform, arch = process.arch, version?: string) {
+  if (platform === 'win32') return arch === 'x64' && name.toLowerCase() === 'hulldown-setup.exe';
+  if (platform === 'linux' && version) return name === `hulldown-linux-${arch}-${version}.zip`;
+  if (platform === 'linux' || platform === 'darwin')
+    return name.toLowerCase().includes(`-${platform}-${arch}-`) && name.endsWith('.zip');
+  return false;
 }
 
 const GITHUB_REPO = 'xTurl/Hulldown-releases';
@@ -15,7 +20,10 @@ const GITHUB_REPO = 'xTurl/Hulldown-releases';
  */
 export function checkForUpdates(): Promise<UpdateInfo | null> {
   // Skip update checks in dev (unless HULLDOWN_FAKE_UPDATE is set for local testing)
-  if (!app.isPackaged && !process.env.HULLDOWN_FAKE_UPDATE) return Promise.resolve(null);
+  if (!app.isPackaged && !process.env.HULLDOWN_FAKE_UPDATE) {
+    diag('network','update-dev','skip');
+    return Promise.resolve(null);
+  }
 
   if (process.env.HULLDOWN_FAKE_UPDATE) {
     return Promise.resolve({
@@ -26,6 +34,15 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
   }
 
   return new Promise((resolve) => {
+    let done = false;
+    const start = Date.now();
+    function finish(code:string, status?:number, value: UpdateInfo|null = null) {
+      if (done) return;
+      done = true;
+      diag('network','update-'+code, code==='timeout'?'timeout':value?'ok':code==='current'?'empty':'error',
+        {status,durationMs:Date.now()-start});
+      resolve(value);
+    }
     const req = https.get(
       {
         hostname: 'api.github.com',
@@ -33,7 +50,8 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
         headers: { 'User-Agent': `hulldown/${app.getVersion()}` },
       },
       (res) => {
-        if (res.statusCode !== 200) { resolve(null); return; }
+        if (res.statusCode !== 200) { res.resume?.(); finish('http',res.statusCode); return; }
+        res.on('error', () => finish('interrupted'));
         let body = '';
         res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
         res.on('end', () => {
@@ -45,24 +63,25 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
             };
             const latest = (release.tag_name ?? '').replace(/^v/, '');
             const current = app.getVersion();
-            if (latest && isNewer(latest, current)) {
-              const asset = release.assets?.find(a => /setup\.exe$/i.test(a.name));
-              resolve({
+            if (!/^\d+\.\d+\.\d+/.test(latest) || !release.html_url) { finish('invalid'); return; }
+            if (isNewer(latest, current)) {
+              const asset = release.assets?.find(a => matchesBuild(a.name, process.platform, process.arch, latest));
+              finish('available',res.statusCode,{
                 version: latest,
                 releaseUrl: release.html_url,
                 downloadUrl: asset?.browser_download_url ?? null,
               });
             } else {
-              resolve(null);
+              finish('current',res.statusCode);
             }
           } catch {
-            resolve(null);
+            finish('invalid',res.statusCode);
           }
         });
       },
     );
-    req.on('error', () => resolve(null));
-    req.setTimeout(8000, () => { req.destroy(); resolve(null); });
+    req.on('error', () => finish('offline'));
+    req.setTimeout(8000, () => { finish('timeout'); req.destroy(); });
   });
 }
 

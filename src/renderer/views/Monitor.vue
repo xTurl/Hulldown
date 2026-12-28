@@ -1,0 +1,201 @@
+<script setup lang="ts">
+import { language } from '../i18n';
+import { battleStatus } from '../utils/battleStatus';
+import { computed, ref, shallowRef } from 'vue';
+import { uiEvent } from '../diagnostics';
+import { useBattleSelection } from '../composables/useBattleSelection';
+import type { SessionReview } from '../../shared/types';
+import { normalizeMapName } from '../../shared/utils/mapNames';
+import { clock, date, number } from '../utils/format';
+import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
+import { useScanStore } from '../stores/scan';
+import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import BattleSpotlight from '../components/BattleSpotlight.vue';
+import WnxValue from '../components/WnxValue.vue';
+import NextBattle from '../components/NextBattle.vue';
+import PanelDialog from '../components/PanelDialog.vue';
+import SessionCard from '../components/SessionCard.vue';
+import SessionDetails from '../components/SessionDetails.vue';
+
+const review = shallowRef<SessionReview | null>(null);
+const scan = useScanStore();
+const latest = computed(() => review.value?.rows[0]);
+const message = ref('');
+const selected = useBattleSelection(review);
+const details = ref(false);
+const previous = ref(false);
+const changed = ref(false);
+let generation = 0;
+async function load() {
+  const n = ++generation;
+  const version = scan.battlesVersion;
+  try {
+    const result = await window.api.getSessionReview({ period: 'last', limit: 3 }, language.value);
+    if (n !== generation) { uiEvent('monitor-view', 'cancel', { version }); return; }
+    message.value = '';
+    const b = latest.value,
+      next = result.rows[0];
+    changed.value = !!(
+      b &&
+      next &&
+      (b.id !== next.id ||
+        b.result !== next.result ||
+        b.source !== next.source ||
+        b.damage !== next.damage ||
+        b.assist !== next.assist)
+    );
+    review.value = result;
+    uiEvent('monitor-view', result.count ? 'ok' : 'empty', {
+      version, count: result.combined.battles, total: result.total,
+    });
+  } catch (e) {
+    uiEvent('monitor-view', n === generation ? 'error' : 'cancel', { version });
+    if (n === generation) message.value = e instanceof Error ? e.message : String(e);
+  }
+}
+void load();
+useBattlesInvalidation(load);
+</script>
+<template>
+  <div class="page screen">
+    <header class="spread">
+      <div class="tools">
+        <h2 class="view-title">{{ $t('Monitor · Last session') }}</h2>
+        <span class="dim" v-if="review?.startedAt"
+          >{{ date.format(review.startedAt) }} · {{ clock.format(review.startedAt) }} {{ $t('start ·') }}
+          {{ review.combined.battles }}/{{ review.total }} {{ $t('included') }}</span
+        >
+      </div>
+      <div v-if="latest" class="tools">
+        <span v-if="review?.lastChange" class="dim"
+          >{{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
+        >
+        <button class="btn" @click="details = true">{{ $t('Details') }}</button>
+      </div>
+    </header>
+    <div v-if="message" class="error-line">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
+    <template v-if="review && latest">
+      <SessionCard :review="review" monitor />
+      <div class="layout">
+        <BattleSpotlight
+          :single="review.count === 1"
+          :battle="latest"
+          latest
+          monitor
+          :class="{ changed }"
+          @animationend="changed = false"
+          @open="selected = $event"
+        >
+          <button v-if="review.rows.length > 1" class="action" @click="previous = true">
+            {{ $t('Previous battles (') }}{{ review.rows.length - 1 }})
+          </button>
+        </BattleSpotlight>
+        <NextBattle :review="review" monitor @open="selected = $event" />
+      </div>
+      <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
+        <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="selected = b">
+          <span>{{ clock.format(b.playedAt) }} · {{ normalizeMapName(b.mapName) }} · {{ b.tankName }}</span>
+          <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
+          <span v-if="b.result !== 'incomplete'"
+            >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ b.wn8 ?? '—' }} WN8 ·
+            <WnxValue :value="b.wnx" :estimated="b.statsEstimated" :fallback="b.wnxFallback" /> WNX</span
+          >
+        </button>
+      </PanelDialog>
+      <PanelDialog v-if="details" :title="$t('Last session · All tanks')" @close="details = false">
+        <div class="space-y-3">
+          <SessionDetails
+            v-if="review.combined.battles"
+            :stats="review.combined"
+            :full="review.reports.battles"
+            :estimated="review.wnxEstimated"
+          />
+          <p>
+            {{ review.reports.battles }} {{ $noun(review.reports.battles, 'full report') }} ·
+            {{ review.combined.battles - review.reports.battles }} {{ $t('recovered from counters ·') }}
+            {{ review.total - review.combined.battles }} {{ $t('unresolved') }}
+          </p>
+          <p>
+            {{ $t('Session credit totals and drills use full reports. Changes compare this session with and without its latest battle, only when all reports are complete.') }}
+          </p>
+          <p class="note">{{ $t('A gap of more than 30 minutes between Random Battle starts begins a new session.') }}</p>
+        </div>
+      </PanelDialog>
+    </template>
+    <div v-else-if="!message && !scan.error" class="blank">
+      <img src="../assets/ridge.svg" alt="" class="mx-auto max-h-44" />
+      <h3>{{ review ? $t('Waiting for a Random Battle') : $t('Reading your session…') }}</h3>
+      <router-link class="action" to="/settings">{{ $t('Check replay settings') }}</router-link>
+    </div>
+    <BattleDebriefModal v-if="selected" :battle="selected" @close="selected = null" />
+  </div>
+</template>
+<style scoped>
+.screen {
+  padding-block: clamp(12px, 2.45vh, 60px);
+  display: grid;
+  gap: clamp(12px, 2.35vh, 50px);
+  grid-template-columns: minmax(0, 1fr);
+}
+header .dim {
+  font-size: clamp(13px, 1.08vw, 19px);
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 4vw;
+  margin-top: 0.8vh;
+  font-size: clamp(16px, 1.5vw, 26px);
+  align-items: start;
+}
+.previous {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: 100%;
+  text-align: left;
+  min-height: 60px;
+  padding: 12px;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.previous:hover {
+  background: var(--card-hover);
+}
+.previous b {
+  text-transform: capitalize;
+}
+.changed {
+  animation: arrival 1.4s ease-out;
+}
+@keyframes arrival {
+  from {
+    background-color: var(--gold-bg);
+  }
+}
+@media (max-height: 740px) {
+  .screen {
+    padding-block: 10px;
+    gap: 12px;
+  }
+  .layout {
+    margin-top: 0;
+    gap: 2.5vw;
+    font-size: 16px;
+  }
+}
+@media (max-width: 1100px) {
+  header.spread,
+  header .tools {
+    gap: 8px;
+  }
+  .view-title {
+    font-size: 24px;
+  }
+}
+@media (max-width: 840px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

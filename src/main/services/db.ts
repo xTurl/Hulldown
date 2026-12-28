@@ -1,3 +1,4 @@
+import { diag } from './diagnostics';
 import Database from 'better-sqlite3';
 import { app } from 'electron';
 import fs from 'fs';
@@ -10,6 +11,7 @@ function sqliteOptions(): Database.Options | undefined {
     'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   );
   if (!fs.existsSync(nativeBinding)) {
+    diag('data','sqlite-binding','error');
     throw new Error(`SQLite native module missing: ${nativeBinding}`);
   }
   return { nativeBinding };
@@ -54,9 +56,15 @@ export function closeDb(): void {
 }
 
 export function getDb(): Database.Database {
-  if (!db) {
+  if (db) return db;
+  let stage = 'sqlite-open';
+  const start = Date.now();
+  diag('data', stage, 'start');
+  try {
     const dbPath = path.join(app.getPath('userData'), 'cache.db');
     db = new Database(dbPath, sqliteOptions());
+    diag('data',stage,'ok',{durationMs:Date.now()-start});
+    stage = 'sqlite-schema';
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = NORMAL');
     db.exec(`
@@ -114,6 +122,18 @@ export function getDb(): Database.Database {
         account_id INTEGER PRIMARY KEY,
         last_scan_at INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS dossier_snapshots (
+        account_id INTEGER NOT NULL,
+        tank_id INTEGER NOT NULL,
+        captured_at INTEGER NOT NULL,
+        counters TEXT NOT NULL,
+        PRIMARY KEY(account_id, tank_id, captured_at)
+      );
+      CREATE TABLE IF NOT EXISTS expected_values (
+        id INTEGER PRIMARY KEY,
+        updated_at INTEGER NOT NULL,
+        data TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS wg_data_cache (
         account_id INTEGER PRIMARY KEY,
         tank_stats TEXT NOT NULL,
@@ -158,9 +178,15 @@ export function getDb(): Database.Database {
       CREATE INDEX IF NOT EXISTS idx_battles_account_arena_id ON battles(account_id, arena_id);
       CREATE INDEX IF NOT EXISTS idx_tank_snapshots_lookup    ON tank_stat_snapshots(account_id, tank_id, captured_at DESC);
     `);
+    stage = 'sqlite-migration';
     runMigrations(db);
+    diag('data','sqlite-ready','ok',{schema:db.pragma('user_version', {simple:true}) as number, durationMs:Date.now()-start});
+    return db;
+  } catch (error) {
+    diag('data',stage,'error');
+    closeDb();
+    throw error;
   }
-  return db;
 }
 
 /**
@@ -189,11 +215,95 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
     addMissingColumns(db, 'battles', BATTLES_MIGRATIONS_V3);
     db.exec("UPDATE battles SET abandoned = 1 WHERE result = 'incomplete' AND abandoned = 0");
   },
+  // v4 — populate vehicle IDs and game modes from surviving files on the next scan.
+  (db) => {
+    addMissingColumns(db, 'battles', ['tank_id INTEGER', 'bonus_type INTEGER', 'source TEXT']);
+    db.exec('UPDATE scan_state SET last_scan_at = 0');
+  },
+  // v5 — keep each player's saved advice when another player opens the same tank.
+  (db) => {
+    db.transaction(() => {
+      const cols = db.prepare('PRAGMA table_info(tank_details)').all() as { name: string }[];
+      if (!cols.some(c => c.name === 'account_id')) {
+        db.exec(`
+          CREATE TABLE tank_details_by_player (
+            account_id INTEGER NOT NULL,
+            region TEXT NOT NULL,
+            tank_id INTEGER NOT NULL,
+            data TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, region, tank_id)
+          );
+          INSERT INTO tank_details_by_player (account_id, region, tank_id, data, updated_at)
+            SELECT COALESCE(CASE WHEN json_valid(data) THEN json_extract(data, '$.accountId') END, 0),
+                   COALESCE(CASE WHEN json_valid(data) THEN json_extract(data, '$.region') END, ''),
+                   tank_id, data, updated_at FROM tank_details;
+          DROP TABLE tank_details;
+          ALTER TABLE tank_details_by_player RENAME TO tank_details;
+        `);
+      }
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_random_reports_key ON battles(account_id, tank_key, played_at DESC, id DESC)
+          WHERE bonus_type = 1 AND result != 'incomplete' AND stats_estimated = 0;
+        CREATE INDEX IF NOT EXISTS idx_random_reports_tank ON battles(account_id, tank_id, played_at DESC, id DESC)
+          WHERE bonus_type = 1 AND result != 'incomplete' AND stats_estimated = 0;
+      `);
+    })();
+  },
+  // v6 — the original pin is imported on first use. A finished set is a snapshot.
+  (db) => db.exec(`
+    CREATE TABLE IF NOT EXISTS training_drills (
+      id INTEGER PRIMARY KEY,
+      account_id INTEGER NOT NULL,
+      region TEXT NOT NULL,
+      since INTEGER NOT NULL,
+      goal TEXT NOT NULL,
+      baseline TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      finished INTEGER,
+      attempts TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_training_active ON training_drills(account_id, region) WHERE active = 1;
+    CREATE INDEX IF NOT EXISTS idx_training_history ON training_drills(account_id, region, finished DESC, id DESC);
+  `),
+  // v7 — old points have unknown coverage. Revisit saved files to repair
+  // estimates, collapse duplicate partials and identify the replay region.
+  (db) => db.transaction(() => {
+    addMissingColumns(db, 'progress_snapshots', ['wn8_rated_battles INTEGER', 'region TEXT']);
+    addMissingColumns(db, 'tank_stat_snapshots', ['region TEXT']);
+    addMissingColumns(db, 'wg_data_cache', ['region TEXT']);
+    addMissingColumns(db, 'battles', ['region TEXT', 'updated_at INTEGER']);
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS battle_result_updated
+        AFTER UPDATE OF result, stats_estimated, source ON battles
+        BEGIN
+          UPDATE battles SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = NEW.id;
+        END;
+      CREATE INDEX IF NOT EXISTS idx_battles_account_time_tank ON battles(account_id, played_at, tank_key);
+      UPDATE scan_state SET last_scan_at = 0;
+    `);
+  })(),
+  // v8 — keep the opening vehicle key for matching files and mark combined
+  // results so they cannot be attributed to one of the vehicles in the log.
+  (db) => db.transaction(() => {
+    addMissingColumns(db, 'battles', ['vehicle_count INTEGER NOT NULL DEFAULT 1']);
+    db.exec('UPDATE scan_state SET last_scan_at = 0');
+  })(),
+  // v9 — keep inferred timing and earnings out of report and training columns.
+  (db) => addMissingColumns(db, 'battles', ['local_details TEXT']),
+  // v10 — the first scan in each process revisits existing replay files.
+  (db) => addMissingColumns(db, 'battles', ['replay_evidence TEXT']),
+  // v11 — legacy wnx contains WN8 + assist. Never display it as Tomato.gg WNX.
+  (db) => db.transaction(() => {
+    addMissingColumns(db, 'progress_snapshots', ['tomato_wnx INTEGER', 'wnx_rated_battles INTEGER']);
+    addMissingColumns(db, 'battles', ['stun_assist INTEGER']);
+  })(),
 ];
 
 function runMigrations(database: Database.Database): void {
   const current = database.pragma('user_version', { simple: true }) as number;
   for (let v = current; v < MIGRATIONS.length; v++) {
+    diag('data','migration','detail',{from:v,to:v+1});
     MIGRATIONS[v](database);
     database.pragma(`user_version = ${v + 1}`);
   }

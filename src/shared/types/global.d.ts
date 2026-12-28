@@ -1,35 +1,50 @@
+import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../diagnostics';
+import type { Language } from '../i18n';
+import type { BattleMapResult } from './battle-map';
+import type { Goal, Reference, DrillAction, DrillRun } from './drill';
+import type { Wn8LabData, Wn8Period } from './wn8-lab';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
   ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
   WeeklyCoachReport, ReplayMapStat, ReplayTankStat, EconomyDay, SessionSummary,
-  TodaySession, DetectedPlayer, FreeAIUsageInfo, WhatsNewInfo,
+  TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from './index';
 
 declare global {
   interface Window {
     api: {
+      diagnosticEvent(code: UiCode, result: Outcome, fields: UiFields): Promise<boolean>;
+      diagnostics(command: DiagnosticCommand): Promise<DiagnosticStatus>;
       getConfig(): Promise<RendererConfig>;
       saveConfig(config: RendererConfigUpdate): Promise<void>;
       searchPlayer(username: string, region: string): Promise<{ account_id: number; nickname: string }[]>;
-      getPlayerInfo(): Promise<PlayerInfo>;
-      getTankList(): Promise<Tank[]>;
-      getTankDetails(tankId: number): Promise<TankDetails>;
-      getTankRecommendations(tankId: number, force?: boolean): Promise<TankDetails>;
+      getPlayerInfo(force?:boolean): Promise<PlayerInfo>;
+      getTankList(force?: boolean): Promise<Tank[]>;
+      getTankDetails(tankId: number, force?: boolean): Promise<TankDetails>;
+      getSavedTankTips(tankId: number): Promise<TankAdvice | null>;
+      getLocalTankTips(tankId: number, language?: Language): Promise<TankAdvice | null>;
       clearCache(): Promise<void>;
       clearPlayerInfoCache(): Promise<void>;
       getCacheStats(): Promise<CacheStats>;
       getProgress(): Promise<ProgressSnapshot[]>;
       getNews(): Promise<NewsItem[]>;
       getPatches(): Promise<PatchItem[]>;
-      clearBattles(): Promise<void>;
-      scanReplays(): Promise<{ added: number; skipped: number; errors: number; backfilled: number }>;
-      getTodaySession(): Promise<TodaySession | null>;
-      detectPlayer(): Promise<DetectedPlayer | null>;
+      scanReplays(full?: boolean): Promise<ReplayScanResult>;
+      detectReplayDirectory(): Promise<string | null>;
+      getTodaySession(days?: number, tank?: string): Promise<TodaySession | null>;
+      getWn8Lab(period: Wn8Period): Promise<Wn8LabData>;
+      getEvidence(selection: number[] | string): Promise<BattleRecord[]>;
+      previewDrill(goal: Goal): Promise<Reference | null>;
+      training(owner: string, action: DrillAction): Promise<DrillRun | null>;
+      drillHistory(offset: number): Promise<{ runs: DrillRun[]; more: boolean }>;
+      getSessionReview(query: SessionQuery, language?: Language): Promise<SessionReview>;
+      inspectReplayFolder(dir: string): Promise<ReplayFolderInfo>;
+      detectPlayer(dir?: string): Promise<DetectedPlayer | null>;
       detectAllPlayers(): Promise<DetectedPlayer[]>;
-      getTankMapStats(tankName: string): Promise<{ mapName: string; battles: number; winRate: number; avgDamage: number }[]>;
+      getTankMapStats(tankName: string, tankKey?: string, sinceMs?: number): Promise<{ mapName: string; battles: number; winRate: number; avgDamage: number }[]>;
       getBattles(limit?: number, offset?: number): Promise<BattleRecord[]>;
       getBattlesCount(): Promise<number>;
-      getRecentStats(limit?: number): Promise<{ wn8: number; wnx: number; battles: number }>;
+      getRecentStats(limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wnxEstimated: boolean; battles: number }>;
       getMapStats(sinceMs?: number): Promise<ReplayMapStat[]>;
       getTankRecentStats(sinceMs?: number): Promise<ReplayTankStat[]>;
       getEconomy(days?: number): Promise<EconomyDay[]>;
@@ -39,10 +54,12 @@ declare global {
       checkForUpdates(): Promise<UpdateInfo | null>;
       clearMemCache(): Promise<void>;
       getAppVersion(): Promise<string>;
-      getBattleDebrief(arenaId: string, force?: boolean): Promise<BattleDebrief>;
-      getWeeklyReport(force?: boolean): Promise<WeeklyCoachReport>;
-      getReportHistory(limit?: number): Promise<{ isoWeek: string; createdAt: number }[]>;
-      getAIUsage(): Promise<FreeAIUsageInfo | null>;
+      getSavedBattleDebrief(arenaId: string): Promise<BattleDebrief | null>;
+      getLocalBattleDebrief(arenaId: string, language?: Language): Promise<BattleDebrief>;
+      getBattleMap(arenaId: string): Promise<BattleMapResult>;
+      getHistoricalReport(isoWeek: string): Promise<WeeklyCoachReport | null>;
+      getLocalWeeklyReport(language?: Language): Promise<WeeklyCoachReport | null>;
+      getReportHistory(limit?: number, offset?: number): Promise<{ isoWeek: string; createdAt: number }[]>;
       getWhatsNew(): Promise<WhatsNewInfo>;
       markVersionSeen(): Promise<void>;
     };

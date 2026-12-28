@@ -1,299 +1,382 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
-import type { BattleRecord, BattleDebrief, FreeAIFeatureUsage } from '../../shared/types';
-import FreeAIUsageBadge from './FreeAIUsageBadge.vue';
+import WnxValue from './WnxValue.vue';
+import { language } from '../i18n';
+import Icon from './Icon.vue';
+import { uiEvent } from '../diagnostics';
+import { battleCoachHint, battleStatus, battleTimeParts, hasBattleCoach, isCoachBattle, type BattleView } from '../utils/battleStatus';
+import { useScanStore } from '../stores/scan';
+import { validLifetime } from '../../shared/utils/training';
+import { openingReturn } from '../../shared/utils/firing-position';
+import { ref, shallowRef, watch, computed, onBeforeUnmount } from 'vue';
+import type { BattleMapResult } from '../../shared/types/battle-map';
+import type { BattleRecord, BattleDebrief } from '../../shared/types';
+import type { Goal } from '../../shared/types/drill';
+import { normalizeMapName } from '../../shared/utils/mapNames';
+import { number, signed, clock, date, duration, wnxDescription } from '../utils/format';
+import { masteryLabel } from '../utils/tankDisplay';
+import { attemptLabel, completion, isReport } from '../utils/drill';
+import PanelDialog from './PanelDialog.vue';
+import CoachShooting from './CoachShooting.vue';
+import CoachLesson from './CoachLesson.vue';
+import ReplayContext from './ReplayContext.vue';
+import ReplayMap from './ReplayMap.vue';
 
+const scan = useScanStore();
 const props = defineProps<{
-  battle: BattleRecord | null;
+  battle: BattleRecord;
+  initialView?: BattleView;
+  savedAttempt?: { battle: BattleRecord; goal: Goal };
 }>();
-
-const emit = defineEmits<{
-  close: [];
-}>();
-
-const router = useRouter();
-
-const debrief = ref<BattleDebrief | null>(null);
-const loading = ref(false);
-const error = ref<string | null>(null);
-// AI works out of the box via Hulldown's free built-in AI; this only fires
-// when the free tier's fair-use limit is hit or the build has no proxy
-// configured at all — either way, adding an own Claude key is the fix.
-const aiUpsell = computed(() => error.value?.includes('Claude API key in Settings') ?? false);
-
-// null while using an own Claude key (unlimited — nothing to show) or before the first fetch resolves.
-const debriefUsage = ref<FreeAIFeatureUsage | null>(null);
-
-async function refreshUsage() {
+defineEmits<{ close: [] }>();
+const group = computed(() => props.battle.counterGroup);
+async function retry() {
+  await scan.scan(false, true);
+}
+const archived = ref<BattleDebrief | null>(null);
+const report = ref<BattleDebrief | null>(null);
+const error = ref('');
+const pending = computed(() => props.battle.result === 'incomplete');
+const full = computed(() => isReport(props.battle));
+const eligible = computed(() => hasBattleCoach(props.battle));
+const dialog = ref<InstanceType<typeof PanelDialog>>();
+const view = ref<BattleView>(eligible.value ? props.initialView ?? 'coach' : 'stats');
+const coaching = computed(() => eligible.value && view.value === 'coach');
+function switchView(next: BattleView) {
+  view.value = next;
+  dialog.value?.scrollToTop();
+}
+const map = shallowRef<BattleMapResult>();
+const replayMap = ref<InstanceType<typeof ReplayMap>>();
+const opening = computed(() => map.value?.status === 'ready' ? openingReturn(map.value) : undefined);
+const hasRecording = computed(() => eligible.value && props.battle.source === 'replay');
+const split = computed(() => coaching.value
+  ? map.value?.status === 'ready'
+  : !!report.value?.context?.opponents.length);
+const incomingLesson = computed(() => !!report.value?.lesson?.topic);
+const baseline = computed(() => !report.value?.lesson ? report.value?.comparison : undefined);
+const extra = computed(() => {
+  const d = report.value;
+  if (!d) return [];
+  return [...d.wentWrong, ...d.wentWell, ...d.tips.slice(1)]
+    .filter(line => line !== baseline.value && line !== d.lesson?.focus);
+});
+const mapMessages = {
+  missing: 'The full replay file is needed to show your route. Your saved results are still available.',
+  unsupported: 'This recording does not provide a route we can verify.',
+  'map-missing': 'To display the map, select the replays folder inside your WoT installation in Settings.',
+  unavailable: 'The map could not be loaded. Your battle statistics are still available.',
+};
+const arena = () => props.battle.arenaId;
+const revision = () => props.battle.updatedAt;
+let request = 0;
+let reading = false;
+watch([arena, revision, () => props.battle.source], () => {
+  ++request;
+  reading = false;
+  map.value = undefined;
+});
+onBeforeUnmount(() => { ++request; });
+// Switching tabs must not restart an in-flight read or unmount the map.
+watch([arena, revision, coaching, hasRecording], async ([arenaId]) => {
+  if (!coaching.value || !hasRecording.value || reading || map.value) return;
+  const id = ++request;
+  const start = performance.now();
+  reading = true;
   try {
-    const usage = await window.api.getAIUsage();
-    debriefUsage.value = usage?.features.debrief ?? null;
+    const data = await window.api.getBattleMap(arenaId);
+    if (id !== request) { uiEvent('map-view', 'cancel'); return; }
+    map.value = data;
+    uiEvent('map-view', data.status === 'ready' ? 'ok' : data.status === 'unavailable' ? 'error' : 'empty', {
+      durationMs: Math.round(performance.now() - start), match: arena() === arenaId,
+      count: data.status === 'ready' ? data.route.length : undefined,
+    });
   } catch {
-    debriefUsage.value = null;
-  }
-}
-
-function goToSettings() {
-  emit('close');
-  router.push('/settings');
-}
-
-async function fetchDebrief(force = false) {
-  if (!props.battle) return;
-  loading.value = true;
-  error.value = null;
-  debrief.value = null;
-  try {
-    debrief.value = await window.api.getBattleDebrief(props.battle.arenaId, force);
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Analysis failed. Please retry.';
+    uiEvent('map-view', id === request ? 'error' : 'cancel');
+    if (id === request) map.value = { status: 'unavailable' };
   } finally {
-    loading.value = false;
-    void refreshUsage();
+    if (id === request) reading = false;
   }
-}
-
-const panelRef = ref<HTMLElement | null>(null);
-let previouslyFocused: HTMLElement | null = null;
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    e.stopPropagation();
-    close();
-    return;
+}, { immediate: true });
+watch([arena, coaching], () => {
+  uiEvent('report-open', 'ok', { modal: coaching.value ? 'coach' : 'stats',
+    full: full.value, version: scan.battlesVersion });
+}, { immediate: true });
+const source = computed(() => {
+  if (pending.value) return 'Replay without final results';
+  if (props.battle.statsEstimated)
+    return props.battle.source === 'dossier' ? 'Estimate from local counters' : 'Estimate from Wargaming counters';
+  return props.battle.source === 'report' ? 'Full garage report' : 'Full replay report';
+});
+const corrections = computed(() => {
+  if (!props.savedAttempt) return [];
+  const { battle: saved, goal } = props.savedAttempt;
+  const current = props.battle;
+  const status = (b: BattleRecord) => {
+    const met = completion(b, goal);
+    return met == null ? 'Unscored' : met ? 'Met' : 'Missed';
+  };
+  const values = [
+    ['Attempt', status(saved), status(current)],
+    ['Damage', number(saved.damage), full.value ? number(current.damage) : '—'],
+    ['Assist', number(saved.assist), full.value ? number(current.assist) : '—'],
+  ];
+  if (goal.kind !== 'damage' && goal.kind !== 'assist') {
+    const labels = { opening: 'Time alive', accuracy: 'Hits / shots', penetration: 'Pens / hits' };
+    values.push([labels[goal.kind], attemptLabel(saved, goal), full.value ? attemptLabel(current, goal) : '—']);
   }
-  // Minimal focus trap: keep Tab cycling inside the dialog
-  if (e.key === 'Tab' && panelRef.value) {
-    const focusables = panelRef.value.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    );
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-}
-
-// Trigger fetch whenever the modal opens (battle becomes non-null)
+  return values.filter(([, before, after]) => before !== after);
+});
 watch(
-  () => props.battle,
-  async (b) => {
-    if (b) {
-      void refreshUsage();
-      fetchDebrief();
-      previouslyFocused = document.activeElement as HTMLElement | null;
-      document.addEventListener('keydown', handleKeydown);
-      await nextTick();
-      panelRef.value?.focus();
-    } else {
-      debrief.value = null;
-      error.value = null;
-      document.removeEventListener('keydown', handleKeydown);
-      previouslyFocused?.focus();
-      previouslyFocused = null;
+  [arena, revision, () => props.battle.source, language],
+  async (_, __, cleanup) => {
+    const b = props.battle;
+    const start = performance.now();
+    let stale = false;
+    cleanup(() => {
+      stale = true;
+    });
+    report.value = null;
+    error.value = '';
+    archived.value = null;
+    void window.api
+      .getSavedBattleDebrief(b.arenaId)
+      .then((saved) => {
+        if (!stale) archived.value = saved;
+      })
+      .catch(() => {});
+    if (!eligible.value) return;
+    try {
+      const result = await window.api.getLocalBattleDebrief(b.arenaId, language.value);
+      if (stale) return;
+      if (result.rowId !== b.id) {
+        error.value = 'The current battle report is unavailable.';
+        return;
+      }
+      report.value = result;
+    } catch (e) {
+      if (!stale) error.value = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (stale) uiEvent('report-view', 'cancel');
+      else uiEvent('report-view', error.value ? 'error' : 'ok', {
+        modal: coaching.value ? 'coach' : 'stats', full: full.value,
+        match: report.value?.rowId === props.battle.id,
+        durationMs: Math.round(performance.now() - start),
+      });
     }
   },
   { immediate: true },
 );
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', handleKeydown);
+const lines = computed(() => {
+  const b = props.battle;
+  const core: (string | number)[][] = pending.value ? [] : [
+    ['Damage', number(b.damage)],
+    ['Assist', number(b.assist)],
+    ['Frags', b.kills],
+    ['WN8', b.wn8 ?? '—'],
+    ['WNX', b.wnx ?? '—'],
+  ];
+  if (full.value) core.push(['XP', number(b.xp)]);
+  if (b.stunAssist != null && (b.stunAssist || b.tankType === 'SPG')) core.push(['Stun assistance in WNX', number(b.stunAssist)]);
+  if (!pending.value) core.push(['Spotted', b.spotted], ['Defence points', b.droppedCapture]);
+  const combat = full.value ? b : b.counterDetails?.combat;
+  const { alive, total } = battleTimeParts(b);
+  if ((!eligible.value || !validLifetime(b)) && (full.value || alive !== '—' || total !== '—'))
+    core.push(['Time alive', alive], ['Duration', total]);
+  if (full.value || b.statsEstimated) core.push(['Outcome', b.survived ? 'Survived' : 'Destroyed']);
+  if (combat) core.push(
+    ['Shots / hits / pens', `${combat.shots} / ${combat.hits} / ${combat.pens}`],
+    ['Blocked', combat.damageBlocked == null ? '—' : number(combat.damageBlocked)],
+    ['Received', number(combat.damageReceived)],
+  );
+  if (full.value) core.push(
+    ['Gross credits', number(b.credits)],
+    ['Repairs', number(b.repairCost)],
+    ['Net credits', signed(b.netCredits)],
+  );
+  else {
+    if (b.counterDetails) core.push(['Tank XP change', number(b.counterDetails.xp)]);
+    if (b.localDetails?.credits != null && b.localDetails.netCredits != null) core.push(
+      ['Gross credits', number(b.localDetails.credits)], ['Net credits', signed(b.localDetails.netCredits)],
+    );
+  }
+  return core;
 });
-
-function close() {
-  emit('close');
-}
-
-function retry() {
-  fetchDebrief(true);
-}
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
 </script>
-
 <template>
-  <!-- Backdrop -->
-  <Teleport to="body">
-    <div
-      v-if="battle"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4"
-      @click.self="close"
-    >
-      <!-- Dim overlay -->
-      <div class="absolute inset-0 bg-black/60" @click="close" />
-
-      <!-- Modal panel -->
-      <div
-        ref="panelRef"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="debrief-title"
-        tabindex="-1"
-        class="relative z-10 w-full max-w-2xl bg-card border border-line rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] outline-none"
+  <PanelDialog ref="dialog" data-battle-report :title="battle.tankName + ' · ' + normalizeMapName(battle.mapName)" :hide-aside="!split" :replay="hasRecording" :class="{ report: eligible }" @close="$emit('close')">
+    <template v-if="eligible" #tools>
+      <div class="tabs" role="group" :aria-label="$t('Reports')">
+        <button :aria-pressed="!coaching" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
+        <button :aria-pressed="coaching" @click="switchView('coach')"><Icon name="coach" />{{ $t('Coach report') }}</button>
+      </div>
+    </template>
+    <template #aside>
+      <ReplayContext v-if="!coaching && report?.context" :context="report.context" stats-only />
+      <div v-if="map?.status === 'ready' && (report || error)" v-show="coaching">
+        <ReplayMap ref="replayMap" :key="battle.arenaId" :map="map" :visible="coaching" :prefer-incoming="incomingLesson" />
+      </div>
+    </template>
+    <div class="spread">
+      <b class="uppercase" :class="battle.result"
+        >{{ $t(battleStatus(battle, scan.lastScan || Date.now())) }}
+        {{ battle.markOfMastery ? ' · ' + $t(masteryLabel(battle.markOfMastery)) : '' }}</b
       >
-
-        <!-- Header -->
-        <div class="px-5 py-4 border-b border-line flex items-center justify-between flex-shrink-0 gap-3">
-          <div class="min-w-0">
-            <h2 id="debrief-title" class="text-sm font-semibold text-fg">Battle Debrief</h2>
-            <p class="text-xs text-muted mt-0.5">{{ battle.tankName }} · {{ battle.mapName }}</p>
-          </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <FreeAIUsageBadge
-              v-if="debriefUsage"
-              :remaining="debriefUsage.remaining"
-              :limit="debriefUsage.limit"
-              label="debriefs"
-              :global-available="debriefUsage.globalAvailable"
-            />
-            <button
-            @click="close"
-            class="text-faint hover:text-fg transition-colors p-1 rounded hover:bg-sub"
-            title="Close"
-            aria-label="Close dialog"
-          >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
-            </svg>
-          </button>
-          </div>
-        </div>
-
-        <!-- Body — scrollable -->
-        <div class="overflow-y-auto flex-1 px-5 py-4">
-
-          <div v-if="debriefUsage && (loading || aiUpsell || error)" class="mb-4">
-            <FreeAIUsageBadge
-              :remaining="debriefUsage.remaining"
-              :limit="debriefUsage.limit"
-              label="debriefs"
-              :global-available="debriefUsage.globalAvailable"
-              variant="prominent"
-            />
-          </div>
-
-          <!-- Loading -->
-          <div v-if="loading" class="py-12 flex flex-col items-center gap-3">
-            <svg class="w-6 h-6 text-gold animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" stroke-dasharray="31.4" stroke-dashoffset="10" />
-            </svg>
-            <p class="text-sm text-muted">Analyzing battle...</p>
-          </div>
-
-          <!-- Free AI unavailable -->
-          <div v-else-if="aiUpsell" class="py-10 flex flex-col items-center gap-4 text-center">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
-              class="w-10 h-10 text-faint">
-              <rect x="3" y="11" width="18" height="10" rx="2" />
-              <path d="M7 11V7a5 5 0 0110 0v4" />
-            </svg>
-            <div>
-              <p class="text-sm font-medium text-fg">Free AI is unavailable right now</p>
-              <p class="text-xs text-muted mt-1">{{ error }}</p>
-            </div>
-            <button
-              @click="goToSettings"
-              class="flex items-center gap-1.5 px-3 py-1.5 text-gold bg-gold-bg border border-gold/30 text-xs font-medium rounded-lg hover:opacity-80 transition-opacity"
-            >
-              Go to Settings
+      <span>{{ $t('Played') }} {{ date.format(battle.playedAt) }} · {{ clock.format(battle.playedAt) }}</span>
+    </div>
+    <p class="note mt-1">
+      {{
+        battle.bonusType === 1
+          ? $t('Random battle')
+          : battle.bonusType == null
+            ? $t('Unknown mode')
+            : $t(battle.battleType) || $t('Other mode')
+      }}
+      ·
+      {{ $t(source) }}
+      <span v-if="battle.updatedAt"> {{ $t('· Updated') }} {{ date.format(battle.updatedAt) }} · {{ clock.format(battle.updatedAt) }}</span>
+    </p>
+    <p v-if="(battle.vehicleCount ?? 1) > 1" class="note mt-1">
+      {{ $t('Totals across') }} {{ battle.vehicleCount }} {{ $t('vehicles. Excluded from Random Battle ratings and training.') }}
+    </p>
+    <section v-if="pending" class="my-4 border-y border-line py-3">
+      <template v-if="group">
+        <h4 class="eyebrow">{{ group.source === 'wg' ? $t('Wargaming counters') : $t('Local counters') }} · {{ group.count }} {{ $noun(group.count, 'battle') }}</h4>
+        <p class="note">{{ date.formatRange(group.first, group.last) }} · {{ clock.format(group.first) }} – {{ clock.format(group.last) }}</p>
+        <p class="mt-2">{{ group.wins }} {{ $t('W ·') }} {{ group.losses }} {{ $t('L ·') }} {{ group.draws }} {{ $t('D') }}</p>
+        <p>{{ number(group.damage) }} {{ $t('damage ·') }} {{ number(group.assist) }} {{ $t('assist ·') }} {{ group.kills }} {{ $noun(group.kills, 'frag') }}</p>
+        <p class="mt-2">{{ $t('These totals cover all missing reports in this group. Individual results are unknown.') }}</p>
+        <p class="note">{{ group.included ? $t('Included once in the combined totals. Excluded from training.') : $t('This group is not included in the current totals.') }}</p>
+        <router-link
+          v-if="!group.included"
+          class="action"
+          :to="{ path: '/', query: { period: 'all', tank: battle.tankKey } }"
+          @click="$emit('close')"
+        >{{ $t('Open the group in all Random Battles') }} <Icon name="next" /></router-link>
+      </template>
+      <p v-else>{{ $t('The replay contains the start of the battle only. This can happen when you leave before the battle ends.') }}</p>
+    </section>
+    <section v-if="corrections.length" class="my-4">
+      <h4 class="eyebrow mb-2">{{ $t('Report updated since this drill') }}</h4>
+      <table class="data-table">
+        <thead><tr><th>{{ $t('Metric') }}</th><th>{{ $t('Saved attempt') }}</th><th>{{ $t('Latest report') }}</th></tr></thead>
+        <tbody>
+          <tr v-for="[label, saved, current] in corrections" :key="label">
+            <th scope="row">{{ $t(label) }}</th>
+            <td>{{ $t(saved) }}</td>
+            <td>{{ $t(current) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note mt-2">{{ $t('The completed drill keeps its original score.') }}</p>
+    </section>
+    <section v-if="coaching" class="coach-report my-4 border-y border-line py-3" aria-live="polite">
+      <p v-if="error" class="negative">{{ $t(error) }}</p>
+      <template v-else-if="report">
+        <CoachLesson v-if="report.lesson" :lesson="report.lesson">
+          <div v-if="incomingLesson && map?.status === 'ready' && map.incoming.length">
+            <button class="action chosen !px-0" @click="replayMap?.showIncoming()">
+              <Icon name="coach" />{{ $t('Show incoming hits') }} <Icon name="next" />
             </button>
+            <p class="note" v-if="report.lesson.topic === 'unseen'">
+              {{ $t('The replay cannot identify which hits came from unseen enemies.') }}
+            </p>
           </div>
-
-          <!-- Error -->
-          <div v-else-if="error" class="py-10 flex flex-col items-center gap-4">
-            <p class="text-sm text-center" style="color: var(--error-fg)">{{ error }}</p>
-            <button
-              @click="retry"
-              class="flex items-center gap-1.5 px-3 py-1.5 text-gold bg-gold-bg border border-gold/30 text-xs font-medium rounded-lg hover:opacity-80 transition-opacity"
-            >
-              Retry
-            </button>
-          </div>
-
-          <!-- Debrief content -->
-          <div v-else-if="debrief" class="space-y-4">
-
-            <!-- Summary -->
-            <div class="bg-sub rounded-lg p-4">
-              <p class="text-sm text-fg leading-relaxed">{{ debrief.summary }}</p>
-            </div>
-
-            <!-- What went well -->
-            <div v-if="debrief.wentWell.length > 0">
-              <h3 class="text-xs font-semibold text-muted uppercase tracking-wide mb-2">What went well</h3>
-              <ul class="space-y-1.5">
-                <li
-                  v-for="(item, i) in debrief.wentWell"
-                  :key="i"
-                  class="flex items-start gap-2 text-sm text-fg"
-                >
-                  <span class="mt-0.5 text-green-400 flex-shrink-0">✓</span>
-                  <span>{{ item }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <!-- What went wrong -->
-            <div v-if="debrief.wentWrong.length > 0">
-              <h3 class="text-xs font-semibold text-muted uppercase tracking-wide mb-2">What went wrong</h3>
-              <ul class="space-y-1.5">
-                <li
-                  v-for="(item, i) in debrief.wentWrong"
-                  :key="i"
-                  class="flex items-start gap-2 text-sm text-fg"
-                >
-                  <span class="mt-0.5 text-red-400 flex-shrink-0">✗</span>
-                  <span>{{ item }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <!-- Tips for next time -->
-            <div v-if="debrief.tips.length > 0">
-              <h3 class="text-xs font-semibold text-muted uppercase tracking-wide mb-2">Tips for next time</h3>
-              <ol class="space-y-2">
-                <li
-                  v-for="(tip, i) in debrief.tips"
-                  :key="i"
-                  class="flex items-start gap-3 text-sm text-fg"
-                >
-                  <span class="flex-shrink-0 w-5 h-5 rounded-full bg-gold-bg text-gold text-xs font-bold flex items-center justify-center mt-0.5">
-                    {{ i + 1 }}
-                  </span>
-                  <span>{{ tip }}</span>
-                </li>
-              </ol>
-            </div>
-
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div v-if="debrief" class="px-5 py-3 border-t border-line flex items-center justify-between flex-shrink-0 gap-3">
-          <span class="text-xs text-faint">Generated {{ formatDate(debrief.generatedAt) }}</span>
-          <button
-            @click="retry"
-            :disabled="loading"
-            class="text-xs text-faint hover:text-gold transition-colors disabled:opacity-50"
-            title="Re-generate analysis"
-          >
-            Re-analyze
-          </button>
-        </div>
-
+        </CoachLesson>
+        <template v-else>
+          <p v-if="baseline" class="comparison">{{ baseline }}</p>
+          <p v-if="report.tips[0]" class="font-bold">{{ $t(report.tips[0]) }}</p>
+        </template>
+        <p v-if="battle.source === 'report'" class="note mt-2">
+          {{ $t('The garage report has no route or firing positions. These require the original replay.') }}
+        </p>
+        <details v-if="opening" class="more">
+          <summary>{{ $t('Your opening route') }}</summary>
+          <p>{{ $t('You drove about {0} m before your first shot at {1}. You fired just {2} m from your starting point.', number(opening.distance), duration(opening.time), opening.offset) }}</p>
+          <p class="mt-1">{{ $t('If you plan to defend {0} again, try taking up position there right away so you can support your team sooner.', opening.sector) }}</p>
+          <button class="action !px-0" @click="replayMap?.showOpening()">{{ $t('Show first shot on map') }} <Icon name="next" /></button>
+        </details>
+        <ReplayContext v-if="report.context" :context="report.context" :hide-unseen="report.lesson?.topic === 'unseen'" />
+        <details v-if="report.shooting?.length || extra.length" class="more comparisons">
+          <summary>{{ $t('Shooting and comparisons') }}</summary>
+          <CoachShooting :rates="report.shooting" />
+          <ul class="space-y-1">
+            <li v-for="line in extra" :key="line" :class="{ positive: report.wentWell.includes(line) }">{{ $t(line) }}</li>
+          </ul>
+        </details>
+      </template>
+      <p v-else>{{ $t('Reading the report…') }}</p>
+    </section>
+    <dl v-if="!coaching && lines.length" class="battle-stats grid grid-cols-3 gap-3 my-4">
+      <div
+        v-for="[key, value] of lines"
+        :key="key"
+        class="border-t border-line pt-1"
+        :title="key === 'WNX' ? $t(wnxDescription) : undefined"
+      >
+        <dt class="note">{{ $t(String(key)) }}</dt>
+        <dd class="font-bold" :class="{ 'text-xl': ['Damage', 'Assist', 'Frags'].includes(String(key)) }">
+          <WnxValue v-if="key === 'WNX'" :value="battle.wnx" :fallback="battle.wnxFallback" :estimated="battle.statsEstimated" />
+          <template v-else>{{ typeof value === 'string' ? $t(value) : value }}</template>
+        </dd>
+      </div>
+    </dl>
+    <div v-if="eligible && validLifetime(battle)" class="my-4">
+      <div class="spread">
+        <b>{{ duration(battle.lifeTime) }} {{ $t('alive') }}</b>
+        <span>{{ duration(battle.duration) }} {{ $t('battle') }}</span>
+      </div>
+      <div class="bg-sub h-2 my-2">
+        <div class="h-full bg-gold" :style="{width: battle.lifeTime / battle.duration * 100 + '%'}" />
       </div>
     </div>
-  </Teleport>
+    <p v-if="!coaching && error" class="negative">{{ $t(error) }}</p>
+    <p v-if="!coaching && report?.context && !split && report.context.unseen != null" class="note">
+      {{ $t('HP lost to unseen enemies · {0}', number(report.context.unseen)) }}
+    </p>
+    <p v-if="!eligible" class="note">{{ $t(battleCoachHint(battle, scan.lastScan || Date.now())) }}</p>
+    <p v-if="coaching && battle.source === 'replay' && !map" class="note" role="status">{{ $t('Reading the route and shots from your replay…') }}</p>
+    <p v-if="coaching && map && map.status !== 'ready'" class="map-status note">{{ $t(mapMessages[map.status]) }}</p>
+    <section v-if="pending || battle.statsEstimated" class="my-4 border-t border-line pt-3 space-y-1">
+      <p v-if="battle.localDetails?.lifeSource === 'dossier'" class="note">
+        {{ $t('Time alive comes from the change in this vehicle’s lifetime counter.') }}
+      </p>
+      <p v-if="battle.localDetails?.lifeSource === 'log' || battle.localDetails?.duration" class="note">
+        {{ $t('~ marks times estimated from the game clock and local events.') }}
+      </p>
+      <p v-if="battle.localDetails?.durationLimit" class="note">
+        {{ $t('≤ marks an upper limit. The battle had already ended when WoT updated the counters.') }}
+      </p>
+      <p v-if="battle.localDetails?.netCredits != null" class="note">
+        {{ $t('Credits come from this vehicle’s session totals. Only full reports count towards the economy summary.') }}
+      </p>
+      <p v-if="battle.counterDetails?.combat && 'wgBaseline' in battle.counterDetails.combat" class="note">
+        {{ $t('Shooting and damage received use matching starting totals from Wargaming.') }}
+      </p>
+      <p class="note">{{ $t('Each scan checks local files for more details. A full report replaces these values automatically.') }}</p>
+      <p v-if="isCoachBattle(battle)" class="font-bold">{{ $t('After the battle ends, try opening its result in the WoT garage and scan again.') }}</p>
+      <button class="btn mt-2" :disabled="scan.scanning" @click="retry">{{ $t('Retry scan') }}</button>
+      <router-link class="action" to="/settings#diagnostics" @click="$emit('close')">{{ $t('Diagnostics') }} <Icon name="next" /></router-link>
+      <p v-if="scan.error" class="negative" role="alert">{{ $t(scan.error) }}</p>
+    </section>
+    <details v-if="archived && (coaching || !eligible)" class="mt-4 border-t border-line pt-3">
+      <summary class="cursor-pointer text-gold">
+        {{ $t('Saved debrief ·') }} {{ date.format(archived.generatedAt) }} · {{ archived.model }}
+      </summary>
+      <p class="mt-2">{{ archived.summary }}</p>
+      <ul class="list-disc ml-5">
+        <li v-for="line of [...archived.wentWell, ...archived.wentWrong, ...archived.tips]" :key="line">
+          {{ $t(line) }}
+        </li>
+      </ul>
+    </details>
+    <router-link v-if="battle.tankId" :to="'/tanks/' + battle.tankId" @click="$emit('close')" class="btn mt-4"
+      >{{ $t('View') }} {{ battle.tankName }} <Icon name="next" class="size-4" /></router-link
+    >
+  </PanelDialog>
 </template>
+<style scoped>
+.more { border-top: 1px solid var(--line); margin-top: 10px; }
+.more summary { color: var(--gold); cursor: pointer; font-weight: bold; padding-block: 10px; }
+.comparison { border-left: 3px solid var(--gold); background: var(--sub); padding: 10px 12px; margin-bottom: 12px; }
+.battle-stats dd { overflow-wrap: anywhere; }
+</style>

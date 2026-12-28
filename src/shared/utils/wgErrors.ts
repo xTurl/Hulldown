@@ -1,4 +1,5 @@
 const WG_ERROR_MAP: Record<string, string> = {
+  OFFLINE_QA: 'WG sync is disabled in this test build. Local battle reports are available.',
   SOURCE_NOT_AVAILABLE:     'WG statistics server is temporarily unavailable. Please try again in a moment.',
   INVALID_APPLICATION_ID:   'API key is invalid or missing. Please contact support.',
   REQUEST_LIMIT_EXCEEDED:   'Too many requests. Please wait a moment and try again.',
@@ -10,5 +11,9 @@ const WG_ERROR_MAP: Record<string, string> = {
 
 export function friendlyWgError(e: unknown, fallback: string): string {
   const msg = e instanceof Error ? e.message : String(e);
-  return WG_ERROR_MAP[msg] ?? `${fallback}: ${msg}`;
+  const detail = msg.split('\n')[0].replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
+  if (/fetch failed|failed to fetch|ENOTFOUND|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|timed out|TimeoutError/i.test(detail))
+    return 'Wargaming is unreachable. Local reports are available. Check your connection and sync again.';
+  const code = detail.match(/\b[A-Z][A-Z_]{2,}\b/g)?.find(key => Object.hasOwn(WG_ERROR_MAP, key));
+  return code ? WG_ERROR_MAP[code] : `${fallback}: ${detail}`;
 }

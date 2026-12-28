@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { compareVersions } from '../shared/utils/semver';
 import { getReleaseNotesSince } from '../shared/release-notes';
+import { language, tr } from '../renderer/i18n';
 
 describe('compareVersions', () => {
   it('returns 0 for equal versions', () => {
@@ -23,6 +24,18 @@ describe('compareVersions', () => {
 });
 
 describe('getReleaseNotesSince', () => {
+  it('shows one translated entry when upgrading from the last public build', () => {
+    const notes = getReleaseNotesSince('1.12.2', '1.13.0');
+    expect(notes.map(note => note.version)).toEqual(['1.13.0']);
+    const previous = language.value;
+    try {
+      language.value = 'pl';
+      for (const text of [notes[0].title, ...notes[0].highlights]) expect(tr(text)).not.toBe(text);
+    } finally {
+      language.value = previous;
+    }
+  });
+
   it('returns notes newer than lastSeen and not above current', () => {
     const notes = getReleaseNotesSince('1.11.0', '1.12.0');
     expect(notes.some(n => n.version === '1.12.0')).toBe(true);

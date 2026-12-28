@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateWn8,
-  calculateWnx,
   getWn8Color,
   getWn8Label,
   getWrColor,
@@ -58,10 +57,8 @@ describe('calculateWn8 (with expected values)', () => {
     expect(Number.isInteger(result)).toBe(true);
   });
 
-  it('player doing exactly expected values yields ~1600 WN8 (per XVM calibration)', () => {
-    // Per the XVM formula, ratio=1.0 for all metrics produces ~1623:
-    //   rDmgN=1.0 → 980, rFragN=1.2 → 252, rSpotN=1.1 → 170, rDefN=1.0 → 75, rWinN=1.0 → 145
-    // "Average" real-world players achieve roughly 75% of expected values, giving ~900–1100 WN8.
+  it('matches the developer reference at all five expected values', () => {
+    // Each corrected ratio is 1, so 980 + 210 + 155 + 75 + 145 = 1565.
     const stats = {
       battles: 1000,
       wins: Math.round(1000 * AVG_EXP.expWinRate),
@@ -70,9 +67,7 @@ describe('calculateWn8 (with expected values)', () => {
       spotted: Math.round(1000 * AVG_EXP.expSpot),
       dropped_capture_points: Math.round(1000 * AVG_EXP.expDef),
     };
-    const result = calculateWn8(stats, AVG_EXP);
-    expect(result).toBeGreaterThan(1500);
-    expect(result).toBeLessThan(1750);
+    expect(calculateWn8(stats, AVG_EXP)).toBe(1565);
   });
 
   it('high performer (2× expected) yields significantly above average', () => {
@@ -103,47 +98,6 @@ describe('calculateWn8 (with expected values)', () => {
     const low  = calculateWn8({ battles: 100, wins: 45, damage_dealt:  50_000, frags: 50, spotted: 50, dropped_capture_points: 200 }, AVG_EXP);
     const high = calculateWn8({ battles: 100, wins: 65, damage_dealt: 300_000, frags: 50, spotted: 50, dropped_capture_points: 200 }, AVG_EXP);
     expect(high).toBeGreaterThan(low);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// calculateWnx
-// ---------------------------------------------------------------------------
-describe('calculateWnx', () => {
-  it('returns 0 for 0 battles', () => {
-    expect(calculateWnx({ battles: 0, wins: 0, damage_dealt: 0, frags: 0, spotted: 0, dropped_capture_points: 0 })).toBe(0);
-  });
-
-  it('is always non-negative', () => {
-    expect(calculateWnx({ battles: 100, wins: 5, damage_dealt: 500, frags: 0, spotted: 0, dropped_capture_points: 0 })).toBeGreaterThanOrEqual(0);
-  });
-
-  it('equals calculateWn8 when there is no assisted damage (no exp)', () => {
-    const stats = { battles: 100, wins: 55, damage_dealt: 200_000, frags: 60, spotted: 40, dropped_capture_points: 300 };
-    expect(calculateWnx(stats)).toBe(calculateWn8(stats));
-  });
-
-  it('is higher than wn8 when assisted damage is present (no exp)', () => {
-    const base       = { battles: 100, wins: 55, damage_dealt: 200_000, frags: 60, spotted: 40, dropped_capture_points: 300 };
-    const withAssist = { ...base, avg_damage_assisted_radio: 500, avg_damage_assisted_track: 200 };
-    expect(calculateWnx(withAssist)).toBeGreaterThan(calculateWn8(base));
-  });
-
-  it('equals calculateWn8 when there is no assisted damage (with exp)', () => {
-    const stats = { battles: 100, wins: 55, damage_dealt: 200_000, frags: 60, spotted: 40, dropped_capture_points: 300 };
-    expect(calculateWnx(stats, AVG_EXP)).toBe(calculateWn8(stats, AVG_EXP));
-  });
-
-  it('is higher than wn8 when assisted damage is present (with exp)', () => {
-    const base       = { battles: 100, wins: 55, damage_dealt: 200_000, frags: 60, spotted: 40, dropped_capture_points: 300 };
-    const withAssist = { ...base, avg_damage_assisted_radio: 500, avg_damage_assisted_track: 200 };
-    expect(calculateWnx(withAssist, AVG_EXP)).toBeGreaterThan(calculateWn8(base, AVG_EXP));
-  });
-
-  it('uses avg_damage_assisted as fallback when avg_damage_assisted_radio is absent', () => {
-    const stats      = { battles: 100, wins: 55, damage_dealt: 200_000, frags: 0, spotted: 0, dropped_capture_points: 0, avg_damage_assisted: 400 };
-    const statsRadio = { ...stats, avg_damage_assisted: undefined, avg_damage_assisted_radio: 400 };
-    expect(calculateWnx(stats)).toBe(calculateWnx(statsRadio));
   });
 });
 

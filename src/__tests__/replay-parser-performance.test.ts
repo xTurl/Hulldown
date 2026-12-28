@@ -1,3 +1,4 @@
+import { BLOCK0_NORMAL, BLOCK1_WIN, buildReplayBuffer, makeReplay } from './replay-fixture';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -26,60 +27,6 @@ vi.mock('fs', () => ({
 
 // Import AFTER mocks are set up
 import { scanReplays } from '../main/services/replay-parser';
-
-// ---------------------------------------------------------------------------
-// Helpers to build fake binary replay buffers
-// ---------------------------------------------------------------------------
-
-function buildReplayBuffer(block0: object, block1?: object): Buffer {
-  const block0Json = Buffer.from(JSON.stringify(block0), 'utf-8');
-  const numBlocks = block1 !== undefined ? 2 : 1;
-
-  const size0Buf = Buffer.alloc(4);
-  size0Buf.writeUInt32LE(block0Json.length, 0);
-
-  if (!block1) {
-    const header = Buffer.alloc(8);
-    header.writeUInt32LE(0, 0);
-    header.writeUInt32LE(numBlocks, 4);
-    return Buffer.concat([header, size0Buf, block0Json]);
-  }
-
-  const block1Json = Buffer.from(JSON.stringify(block1), 'utf-8');
-  const size1Buf = Buffer.alloc(4);
-  size1Buf.writeUInt32LE(block1Json.length, 0);
-
-  const header = Buffer.alloc(8);
-  header.writeUInt32LE(0, 0);
-  header.writeUInt32LE(numBlocks, 4);
-  return Buffer.concat([header, size0Buf, block0Json, size1Buf, block1Json]);
-}
-
-// Shared block0 / block1 fixtures
-const BLOCK0_NORMAL = {
-  dateTime: '03.04.2026 12:16:09',
-  playerVehicle: 'germany-G123_E100',
-  mapDisplayName: 'Prokhorovka',
-  gameplayID: 'ctf',
-  playerID: 112233,
-  playerName: 'SnipeKing',
-  serverName: 'EU1',
-};
-
-const BLOCK1_WIN = {
-  arenaUniqueID: '9999',
-  common: { winnerTeam: 1, duration: 600 },
-  personal: {
-    '112233': {
-      team: 1, damageDealt: 3500, damageAssistedRadio: 400, damageAssistedTrack: 100,
-      kills: 2, shots: 10, directEnemyHits: 8, piercings: 7, spotted: 1,
-      xp: 900, credits: 40000, health: 200, droppedCapturePoints: 0,
-      damageReceived: 500, damageBlockedByArmor: 300, autoRepairCost: 2000,
-      autoLoadCost: [3000, 0], autoEquipCost: [500, 0, 0],
-      markOfMastery: 3, marksOnGun: 1, lifeTime: 580, achievements: [],
-    },
-  },
-};
 
 // ---------------------------------------------------------------------------
 // scanReplays — async fs.promises.readdir usage
@@ -146,27 +93,6 @@ describe('scanReplays — arena_id deduplication', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-
-  function makeReplay(playerID: number | undefined, arenaId = '1234'): Buffer {
-    const block0 = {
-      ...BLOCK0_NORMAL,
-      ...(playerID !== undefined ? { playerID } : {}),
-    };
-    const block1 = {
-      arenaUniqueID: arenaId,
-      common: { winnerTeam: 1, duration: 600 },
-      personal: {
-        [String(playerID ?? 'x')]: {
-          team: 1, damageDealt: 1000, damageAssistedRadio: 0, damageAssistedTrack: 0,
-          kills: 0, shots: 0, directEnemyHits: 0, piercings: 0, spotted: 0,
-          xp: 0, credits: 0, health: 100, droppedCapturePoints: 0,
-          damageReceived: 0, damageBlockedByArmor: 0, autoRepairCost: 0,
-          markOfMastery: 0, marksOnGun: 0, lifeTime: 0, achievements: [],
-        },
-      },
-    };
-    return buildReplayBuffer(block0, block1);
-  }
 
   function setupDir(entries: Array<{ name: string; buf: Buffer }>): void {
     mockReaddirAsync.mockResolvedValue(entries.map(e => e.name));
@@ -262,28 +188,10 @@ describe('scanReplays — batch callback behavior', () => {
     vi.clearAllMocks();
   });
 
-  function makeReplay(arenaId: string): Buffer {
-    const block0 = { ...BLOCK0_NORMAL, playerID: 112233 };
-    const block1 = {
-      arenaUniqueID: arenaId,
-      common: { winnerTeam: 1, duration: 600 },
-      personal: {
-        '112233': {
-          team: 1, damageDealt: 1000, damageAssistedRadio: 0, damageAssistedTrack: 0,
-          kills: 0, shots: 0, directEnemyHits: 0, piercings: 0, spotted: 0,
-          xp: 0, credits: 0, health: 100, droppedCapturePoints: 0,
-          damageReceived: 0, damageBlockedByArmor: 0, autoRepairCost: 0,
-          markOfMastery: 0, marksOnGun: 0, lifeTime: 0, achievements: [],
-        },
-      },
-    };
-    return buildReplayBuffer(block0, block1);
-  }
-
   function setupDirWithCount(count: number): void {
     const entries = Array.from({ length: count }, (_, i) => ({
       name: `2026-01-01_${i}.wotreplay`,
-      buf: makeReplay(`arena-${i}`),
+      buf: makeReplay(112233, `arena-${i}`),
     }));
 
     mockReaddirAsync.mockResolvedValue(entries.map(e => e.name));
@@ -353,7 +261,7 @@ describe('scanReplays — batch callback behavior', () => {
   });
 
   it('should not invoke onBatch if no replays are added', async () => {
-    const buf = makeReplay('arena-1');
+    const buf = makeReplay(112233, 'arena-1');
     mockReaddirAsync.mockResolvedValue(['2026-01-01_1.wotreplay']);
 
     let openCallCount = 0;
@@ -385,24 +293,6 @@ describe('scanReplays — ScanResult accuracy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-
-  function makeReplay(playerID: number, arenaId: string): Buffer {
-    const block0 = { ...BLOCK0_NORMAL, playerID };
-    const block1 = {
-      arenaUniqueID: arenaId,
-      common: { winnerTeam: 1, duration: 600 },
-      personal: {
-        [String(playerID)]: {
-          team: 1, damageDealt: 1000, damageAssistedRadio: 0, damageAssistedTrack: 0,
-          kills: 0, shots: 0, directEnemyHits: 0, piercings: 0, spotted: 0,
-          xp: 0, credits: 0, health: 100, droppedCapturePoints: 0,
-          damageReceived: 0, damageBlockedByArmor: 0, autoRepairCost: 0,
-          markOfMastery: 0, marksOnGun: 0, lifeTime: 0, achievements: [],
-        },
-      },
-    };
-    return buildReplayBuffer(block0, block1);
-  }
 
   it('should return added, skipped, and errors correctly', async () => {
     const MY_ID = 112233;

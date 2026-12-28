@@ -1,357 +1,396 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue';
-import type { BattleRecord } from '../../shared/types';
+import WnxValue from './WnxValue.vue';
+import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach, type BattleView } from '../utils/battleStatus';
+import { useScanStore } from '../stores/scan';
+import { computed, ref } from 'vue';
+import type { BattleRecord, SessionReview, SessionSort } from '../../shared/types';
 import { getWn8Color } from '../../shared/utils/wn8';
 import { normalizeMapName } from '../../shared/utils/mapNames';
-import { useConfigStore } from '../stores/config';
-import { useScanStore } from '../stores/scan';
-import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
-import BattleDebriefModal from './BattleDebriefModal.vue';
-import { tankTypeIcon as typeIcon, masteryLabel, masteryColor } from '../utils/tankDisplay';
+import { tankTypeIcon, masteryLabel } from '../utils/tankDisplay';
+import { clock, date, number, wnxDescription } from '../utils/format';
+import Icon from './Icon.vue';
 
-function tankTypeIcon(b: BattleRecord): string | null {
-  return typeIcon(b.tankType, b.tankIsPremium) || null;
+const scan = useScanStore();
+const props = defineProps<{
+  review: SessionReview;
+  highlight: number | null;
+  evidence: number[];
+  sort: SessionSort;
+  ascending: boolean;
+  limit: number;
+  library: boolean;
+  earlyOnly: boolean;
+  hidden: boolean;
+  loading: boolean;
+}>();
+defineEmits<{
+  open: [b: BattleRecord, view?: BattleView];
+  coachHelp: [battle?: BattleRecord];
+  focus: [id: number | null];
+  sort: [key: SessionSort];
+  page: [offset: number];
+  toggle: [];
+  filter: [];
+}>();
+const columns = [
+  ['playedAt', 'Time'],
+  ['tankName', 'Tank'],
+  ['mapName', 'Map'],
+  ['result', 'Result'],
+  ['lifeTime', 'Alive / Battle'],
+  ['damage', 'Damage'],
+  ['assist', 'Assist'],
+  ['kills', 'Frags'],
+  ['wn8', 'WN8'],
+  ['wnx', 'WNX'],
+] as const;
+const ordinals = computed(() => new Map(props.review.chart.map((b, i) => [b.id, i + 1])));
+const dates = computed(
+  () => date.format(props.review.startedAt ?? 0) !== date.format(props.review.endedAt ?? 0),
+);
+const total = computed(() => (props.earlyOnly ? (props.review.earlyDeaths ?? 0) : props.review.count));
+const end = computed(() => props.review.offset + props.review.rows.length);
+const chartVisible = computed(() => !props.library && !props.hidden && props.review.chart.some(b => b.result !== 'incomplete'));
+const log = ref<HTMLElement>();
+const scroller = ref<HTMLElement>();
+function battleLabel(b: BattleRecord) {
+  return [b.tankName, normalizeMapName(b.mapName), date.format(b.playedAt), clock.format(b.playedAt)].join(' · ');
 }
-
-// Fallback local calculation used only when main process hasn't enriched the battle
-// (e.g. WN8 expected values not yet fetched or this is the first scan)
-
-const configStore = useConfigStore();
-const scanStore = useScanStore();
-
-const PAGE_SIZE = 10;
-
-const battles = ref<BattleRecord[]>([]);
-const totalCount = ref(0);
-const page = ref(0);
-const loading = ref(false);
-const scanning = ref(false);
-const newCount = ref(0);
-const error = ref<string | null>(null);
-
-const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)));
-
-function battleWn8(b: BattleRecord): number | undefined {
-  return b.wn8;
+function resetScroll() {
+  if (scroller.value) scroller.value.scrollTop = 0;
 }
-
-function battleWnx(b: BattleRecord): number | undefined {
-  return b.wnx;
+function jump() {
+  resetScroll();
+  log.value?.scrollIntoView({ block: 'start' });
 }
-
-async function loadPage(p: number) {
-  loading.value = true;
-  error.value = null;
-  page.value = p;
-  try {
-    battles.value = await window.api.getBattles(PAGE_SIZE, p * PAGE_SIZE);
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load battles';
-  } finally {
-    loading.value = false;
-  }
-}
-
-const emit = defineEmits<{ scanned: [] }>();
-
-async function scan() {
-  scanning.value = true;
-  scanStore.start();
-  newCount.value = 0;
-  error.value = null;
-  try {
-    const result = await window.api.scanReplays();
-    newCount.value = result.added;
-    if (result.added > 0 || result.backfilled > 0) {
-      totalCount.value = await window.api.getBattlesCount();
-      await loadPage(0);
-      // Tell other views their battle data is stale; markSeen so this
-      // component's own invalidation handler doesn't reload a second time.
-      scanStore.invalidateBattles();
-      markSeen();
-    }
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Replay scan failed';
-  } finally {
-    scanning.value = false;
-    scanStore.stop();
-    emit('scanned');
-  }
-}
-
-// Reload the list when battles changed elsewhere (Settings clear, player switch)
-const { markSeen } = useBattlesInvalidation(async () => {
-  totalCount.value = await window.api.getBattlesCount();
-  await loadPage(0);
-});
-
-let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
-
-function startAutoRefresh() {
-  if (autoRefreshTimer !== null) return;
-  // Check the live config store on each tick so that toggling autoRefresh in
-  // Settings takes effect immediately without a restart.
-  autoRefreshTimer = setInterval(() => {
-    if (!scanning.value && configStore.config?.autoRefresh !== false) scan();
-  }, 30_000);
-}
-
-function stopAutoRefresh() {
-  if (autoRefreshTimer !== null) {
-    clearInterval(autoRefreshTimer);
-    autoRefreshTimer = null;
-  }
-}
-
-onMounted(async () => {
-  scanStore.start();
-  loading.value = true;
-  try {
-    totalCount.value = await window.api.getBattlesCount();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load battles';
-    loading.value = false;
-    scanStore.stop();
-  }
-  await loadPage(0);
-  await scan();
-  startAutoRefresh();
-});
-
-onUnmounted(stopAutoRefresh);
-
-// <keep-alive> keeps this component alive across navigation — pause the
-// auto-scan interval while the view is inactive so it only runs in front.
-onActivated(startAutoRefresh);
-onDeactivated(stopAutoRefresh);
-
-defineExpose({ scan });
-
-function rowBg(result: BattleRecord['result']): string {
-  if (result === 'win')  return 'bg-green-500/10 hover:bg-green-500/[0.16]';
-  if (result === 'loss') return 'bg-red-500/[0.13] hover:bg-red-500/20';
-  return 'hover:bg-sub';
-}
-
-function accuracy(hits: number, shots: number): string {
-  if (!shots) return '—';
-  return Math.round((hits / shots) * 100) + '%';
-}
-
-function formatDuration(secs: number): string {
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-function formatTime(ts: number): string {
-  return new Date(ts).toLocaleString('pl-PL', {
-    day: '2-digit', month: '2-digit',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
-
-// Debrief modal state
-const debriefBattle = ref<BattleRecord | null>(null);
-
-function openDebrief(b: BattleRecord) {
-  debriefBattle.value = b;
-}
-
-function closeDebrief() {
-  debriefBattle.value = null;
-}
+defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, focusLog: () => log.value?.focus() });
 </script>
-
 <template>
-  <div class="bg-card border border-line rounded-xl mb-6">
-
-    <!-- Header -->
-    <div class="px-5 py-4 border-b border-line flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <h3 class="text-sm font-semibold text-fg">Recent battles</h3>
-        <span class="text-xs text-faint">{{ totalCount.toLocaleString('en-US') }} total</span>
-        <span v-if="newCount > 0" class="text-xs font-medium text-green-400 bg-green-900/30 border border-green-800/50 px-2 py-0.5 rounded-full">
-          +{{ newCount }} new
-        </span>
-      </div>
-      <button
-        @click="scan"
-        :disabled="scanning"
-        class="flex items-center gap-1.5 px-3 py-1.5 text-gold bg-gold-bg text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
-        title="Scan for new replays"
-      >
-        <span :class="scanning ? 'animate-spin inline-block' : ''">↻</span>
-        <span>{{ scanning ? 'Scanning...' : 'Scan' }}</span>
+  <section ref="log" tabindex="-1" :aria-label="$t('Battle log')">
+    <div class="tools controls">
+      <h3 class="section-title">{{ $t('Battle log') }}{{ library ? ' · ' + number(total) : '' }}</h3>
+      <button v-if="library" class="action coach-rule" aria-haspopup="dialog" @click="$emit('coachHelp')">
+        <Icon name="info" /> {{ $t('When does the coach work?') }}
       </button>
-    </div>
-
-    <!-- Error state -->
-    <div v-if="error" class="mx-5 my-3 px-4 py-3 bg-red-900/20 border border-red-700/50 rounded-lg flex items-center justify-between gap-3">
-      <p class="text-sm text-red-300">{{ error }}</p>
-      <button @click="loadPage(page)" class="text-xs text-red-400 hover:text-red-300 underline shrink-0">Try again</button>
-    </div>
-
-    <!-- Loading state -->
-    <div v-if="loading" class="px-5 py-10 text-center">
-      <p class="text-sm text-faint animate-pulse">Loading battles...</p>
-    </div>
-
-    <!-- Empty state -->
-    <div v-else-if="battles.length === 0 && !error" class="px-5 py-10 text-center">
-      <p class="text-muted text-sm">No battles found</p>
-      <p class="text-faint text-xs mt-1">Make sure the replays directory is set in Settings, then click Scan.</p>
-    </div>
-
-    <!-- Battle list -->
-    <div v-else class="divide-y divide-line">
-      <div
-        v-for="b in battles"
-        :key="b.id"
-        :class="['px-5 py-4 transition-colors', rowBg(b.result)]"
+      <button
+        v-if="!library && review.count > 1 && (review.earlyDeaths || earlyOnly)"
+        class="action"
+        :disabled="loading"
+        :aria-pressed="earlyOnly"
+        :class="{ chosen: earlyOnly }"
+        :title="$t('Log only · Full reports with the tank destroyed before 2:00')"
+        @click="$emit('filter')"
       >
-        <div class="flex items-start gap-4 flex-wrap">
-
-          <!-- Tank + context -->
-          <div class="flex-1 min-w-[200px]">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <img v-if="tankTypeIcon(b)" :src="tankTypeIcon(b)!" class="w-6 h-6 object-contain flex-shrink-0" />
-              <span class="text-sm font-semibold text-fg">{{ b.tankName }}</span>
-              <span v-if="b.markOfMastery > 0"
-                class="text-xs font-bold px-1.5 py-0.5 rounded"
-                :style="{ color: masteryColor(b.markOfMastery), backgroundColor: masteryColor(b.markOfMastery) + '22' }"
-              >{{ masteryLabel(b.markOfMastery) }}</span>
-              <span v-if="b.result === 'win'" class="text-xs font-semibold px-1.5 py-0.5 rounded bg-green-500/15 text-green-400">WIN</span>
-              <span v-if="b.result === 'loss'" class="text-xs font-semibold px-1.5 py-0.5 rounded bg-red-500/15 text-red-400">LOSS</span>
-              <span v-if="b.result === 'draw'" class="text-xs font-semibold px-1.5 py-0.5 rounded bg-sub text-muted">DRAW</span>
-            </div>
-            <div class="flex items-baseline gap-2 mt-0.5 flex-wrap">
-              <!-- Safe normalization for replays parsed before Polish map translation was added -->
-              <span class="text-sm text-muted">{{ normalizeMapName(b.mapName) }}</span>
-            </div>
-            <div class="flex items-center gap-3 mt-1 text-sm text-muted">
-              <span>{{ formatTime(b.playedAt) }}</span>
-              <span v-if="!b.abandoned">{{ formatDuration(b.duration) }}</span>
-              <span
-                v-if="b.abandoned"
-                class="text-faint italic"
-                :title="b.statsEstimated ? 'Bitwa porzucona — statystyki oszacowane z API Wargaming' : 'Bitwa porzucona — brak danych'"
-              >
-                abandoned{{ b.statsEstimated ? ' · estimated' : '' }}
-              </span>
-              <span v-if="b.survived" class="text-teal-500">survived</span>
-            </div>
-          </div>
-
-          <!-- Stats grid -->
-          <div class="flex items-center gap-1 flex-wrap justify-end">
-
-            <!-- WN8 -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[56px]">
-              <p class="text-xs text-muted mb-0.5">WN8</p>
-              <p class="text-sm font-bold" :style="{ color: getWn8Color(battleWn8(b) ?? 0) }">
-                {{ battleWn8(b) !== undefined ? battleWn8(b) : '—' }}
-              </p>
-            </div>
-
-            <!-- WNX -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[56px]">
-              <p class="text-xs text-muted mb-0.5">WNX</p>
-              <p class="text-sm font-bold" :style="{ color: getWn8Color(battleWnx(b) ?? 0) }">
-                {{ battleWnx(b) !== undefined ? battleWnx(b) : '—' }}
-              </p>
-            </div>
-
-            <!-- Damage -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[64px]">
-              <p class="text-xs text-muted mb-0.5">Damage</p>
-              <p class="text-sm font-bold text-fg">
-                {{ b.damage > 0 ? b.damage.toLocaleString('en-US') : '—' }}
-              </p>
-            </div>
-
-            <!-- Assist -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[56px]">
-              <p class="text-xs text-muted mb-0.5">Assist</p>
-              <p class="text-sm font-bold text-muted">{{ b.assist.toLocaleString('en-US') }}</p>
-            </div>
-
-            <!-- Blocked -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[56px]">
-              <p class="text-xs text-muted mb-0.5">Blocked</p>
-              <p class="text-sm font-bold text-muted">{{ b.damageBlocked.toLocaleString('en-US') }}</p>
-            </div>
-
-            <!-- Frags -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[48px]">
-              <p class="text-xs text-muted mb-0.5">Frags</p>
-              <p class="text-sm font-bold text-fg">{{ b.kills }}</p>
-            </div>
-
-            <!-- Accuracy -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[56px]">
-              <p class="text-xs text-muted mb-0.5">Acc</p>
-              <p class="text-sm font-bold text-fg">{{ accuracy(b.hits, b.shots) }}</p>
-            </div>
-
-            <!-- XP -->
-            <div class="text-center bg-sub rounded-lg px-3 py-2 min-w-[52px]">
-              <p class="text-xs text-muted mb-0.5">XP</p>
-              <p class="text-sm font-bold text-muted">{{ b.xp.toLocaleString('en-US') }}</p>
-            </div>
-
-            <!-- Net credits -->
-            <div v-if="b.credits > 0" class="text-center bg-sub rounded-lg px-3 py-2 min-w-[72px]">
-              <p class="text-xs text-muted mb-0.5">Credits</p>
-              <p class="text-sm font-bold" :style="{ color: b.netCredits >= 0 ? '#34d399' : '#f87171' }">
-                {{ b.netCredits >= 0 ? '+' : '' }}{{ b.netCredits.toLocaleString('en-US') }}
-              </p>
-            </div>
-
-            <!-- Debrief button — only for battles with a full replay result (not abandoned, even if estimated) -->
-            <button
-              v-if="!b.abandoned"
-              @click="openDebrief(b)"
-              class="self-center ml-1 px-2 py-1.5 rounded-lg text-xs font-medium text-gold hover:text-gold-dim bg-gold-bg hover:opacity-80 transition-opacity flex items-center gap-1"
-              title="AI battle debrief"
+        {{ earlyOnly ? '✓ ' : '' }}{{ $t('Under 2:00 (') }}{{ review.earlyDeaths ?? 0 }}{{ earlyOnly ? $t(' of ') + number(review.count) : '' }})
+      </button>
+      <button
+        v-if="!library && review.count > 1 && review.chart.some((b) => b.result !== 'incomplete')"
+        class="action ml-auto"
+        :aria-expanded="!hidden"
+        @click="$emit('toggle')"
+      >
+        <Icon name="session" />{{ hidden ? $t('Show') : $t('Hide') }} {{ $t('chart') }}
+      </button>
+      <router-link v-if="!library" class="action" to="/?period=library">{{ $t('All battles') }} <Icon name="next" class="size-4" /></router-link>
+      <router-link v-else class="action" to="/">{{ $t('Last session') }} <Icon name="next" class="size-4" /></router-link>
+    </div>
+    <p class="note mb-2" v-if="earlyOnly">
+      {{ $t('Only the log is filtered. Full reports with the tank destroyed before 2:00.') }}
+    </p>
+    <div ref="scroller" class="scroll" :class="{ paged: total > limit }">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th
+              v-for="([key, label], i) of columns"
+              :key="key"
+              scope="col"
+              :data-field="key"
+              :aria-sort="sort === key ? (ascending ? 'ascending' : 'descending') : 'none'"
+              :class="{ left: i < 4 }"
+              :title="key === 'wnx' ? $t(wnxDescription) : key === 'lifeTime' ? $t('Time alive / total battle time (mm:ss). Sort by time alive.') : ''"
             >
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 2a10 10 0 1 1 0 20A10 10 0 0 1 12 2zm0 6v4m0 4h.01" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span>Debrief</span>
-            </button>
-
-          </div>
-        </div>
-
-      </div>
+              <button @click="$emit('sort', key)">
+                <span class="sort-label">{{ $t(label) }}<span v-if="sort === key" class="sort-arrow" aria-hidden="true">{{ ascending ? '↑' : '↓' }}</span></span>
+              </button>
+            </th>
+            <th scope="col" class="reports">{{ $t('Reports') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="b in review.rows"
+            :key="b.id"
+            :class="{ related: highlight === b.id, proof: evidence.includes(b.id) }"
+            @click="$emit('open', b)"
+            @mousemove="($event.movementX || $event.movementY) && $emit('focus', b.id)"
+          >
+            <td class="dim" data-field="playedAt" :title="date.format(b.playedAt)">
+              <small v-if="dates">{{ date.format(b.playedAt) }}</small>
+              <span v-if="chartVisible && ordinals.has(b.id)" class="ordinal">{{ ordinals.get(b.id) }}</span
+              >{{ clock.format(b.playedAt) }}
+            </td>
+            <td data-field="tankName" class="left">
+              <button
+                class="tank flex items-center gap-1"
+                @focus="$emit('focus', b.id)"
+                :aria-label="$t('Open ') + battleLabel(b)"
+                aria-haspopup="dialog"
+              >
+                <img
+                  v-if="tankTypeIcon(b.tankType)"
+                  :src="tankTypeIcon(b.tankType, b.tankIsPremium)"
+                  class="w-5 h-5 object-contain"
+                  alt=""
+                />
+                <b :title="b.tankName">{{ b.tankName }}</b>
+                <span v-if="b.markOfMastery" class="mastery text-gold text-xs">{{
+                  $t(masteryLabel(b.markOfMastery))
+                }}</span>
+              </button>
+            </td>
+            <td data-field="mapName" class="left dim">
+              <span class="block truncate" :title="normalizeMapName(b.mapName)">{{
+                normalizeMapName(b.mapName)
+              }}</span>
+              <small v-if="library">{{
+                b.bonusType === 1 ? $t('Random') : b.bonusType == null ? $t('Unknown mode') : $t('Other mode')
+              }}</small>
+            </td>
+            <td data-field="result" class="left">
+              <b class="uppercase text-xs" :class="b.result" :title="b.counterGroup ? $t('Open for combined results') : undefined">{{
+                $t(battleStatus(b, scan.lastScan || Date.now()))
+              }}</b
+              ><small v-if="b.statsEstimated">{{ $t('Counters') }}</small
+              ><small v-else-if="b.source === 'report'">{{ $t('Garage') }}</small>
+            </td>
+            <td data-field="lifeTime" :title="b.localDetails ? $t('~ estimated time · ≤ latest possible finish · — unavailable') : undefined">{{ battleTimes(b) }}</td>
+            <td v-for="key in ['damage', 'assist', 'kills'] as const" :key="key" :data-field="key">
+              {{ b.result === 'incomplete' ? '—' : number(b[key]) }}
+            </td>
+            <td data-field="wn8" :class="{ rating: b.wn8 != null }" :style="{ '--rating': getWn8Color(b.wn8 ?? 0) }">
+              {{ b.wn8 ?? '—' }}
+            </td>
+            <td data-field="wnx">
+              <WnxValue :value="b.wnx" :fallback="b.wnxFallback" :estimated="b.statsEstimated" />
+            </td>
+            <td class="reports" @click.stop>
+              <div class="report-actions" @focusin="$emit('focus', b.id)">
+                <button
+                  class="stats"
+                  aria-haspopup="dialog"
+                  :aria-label="$t(b.result === 'incomplete' ? 'Details for {0}' : 'Statistics for {0}', battleLabel(b))"
+                  @click="$emit('open', b, 'stats')"
+                >
+                  <Icon name="session" />{{ b.result === 'incomplete' ? $t('Details') : $t('Statistics') }}
+                </button>
+                <button
+                  v-if="hasBattleCoach(b)"
+                  class="coach"
+                  aria-haspopup="dialog"
+                  :aria-label="$t('Coach report for {0}', battleLabel(b))"
+                  :title="$t('Coach report')"
+                  @click="$emit('open', b, 'coach')"
+                >
+                  <Icon name="coach" />{{ $t('Coach') }}
+                </button>
+                <button
+                  v-else
+                  class="coach-help"
+                  aria-haspopup="dialog"
+                  :aria-label="$t('Why is Coach unavailable for {0}?', battleLabel(b))"
+                  :aria-description="$t(battleCoachHint(b, scan.lastScan || Date.now()))"
+                  @click="$emit('coachHelp', b)"
+                >
+                  <Icon name="info" />{{ $t('Coach') }}
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
-
-    <!-- Pagination -->
-    <div v-if="totalCount > PAGE_SIZE" class="px-5 py-3 border-t border-line flex items-center justify-between">
+    <div v-if="total > limit" class="spread my-3">
       <button
-        @click="loadPage(page - 1)"
-        :disabled="page === 0 || loading"
-        class="px-3 py-1.5 text-xs text-muted hover:text-fg disabled:opacity-30 disabled:cursor-not-allowed bg-sub hover:bg-card-hover rounded-lg transition-colors"
+        class="btn"
+        :disabled="loading || !review.offset"
+        @click="$emit('page', Math.max(0, review.offset - limit))"
       >
-        ← Prev
+        {{ $t('← Previous') }}
       </button>
-
-      <span class="text-xs text-faint">
-        Page {{ page + 1 }} of {{ totalPages }}
-      </span>
-
-      <button
-        @click="loadPage(page + 1)"
-        :disabled="page >= totalPages - 1 || loading"
-        class="px-3 py-1.5 text-xs text-muted hover:text-fg disabled:opacity-30 disabled:cursor-not-allowed bg-sub hover:bg-card-hover rounded-lg transition-colors"
-      >
-        Next →
-      </button>
+      <span class="note">{{ review.offset + 1 }}–{{ end }} {{ $t('of') }} {{ number(total) }}</span>
+      <button class="btn" :disabled="loading || end >= total" @click="$emit('page', end)">{{ $t('Next') }} <Icon name="next" class="size-4" /></button>
     </div>
-
-  </div>
-
-  <!-- Battle Debrief Modal -->
-  <BattleDebriefModal :battle="debriefBattle" @close="closeDebrief" />
+  </section>
 </template>
+<style scoped>
+.controls {
+  gap: 8px;
+  min-height: 44px;
+}
+.controls [aria-pressed='true'] {
+  background: var(--gold-bg);
+}
+.data-table tr.related td:first-child {
+  box-shadow: inset 3px 0 var(--gold);
+}
+.scroll {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+.scroll.paged {
+  max-height: calc(100vh - 135px);
+}
+.data-table {
+  display: block;
+  --time: 84px;
+  --outcome: 104px 124px;
+  --combat: 101px 70px 91px;
+  --ratings: 65px 80px;
+  --reports: 202px;
+  --pad: 9px;
+}
+thead, tbody { display: block; }
+thead { position: sticky; top: 0; z-index: 2; }
+tr {
+  --vehicle: minmax(0, 1fr);
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: var(--time) var(--vehicle) var(--outcome) var(--combat) var(--ratings) var(--reports);
+  min-width: 620px;
+  border-bottom: 1px solid var(--line);
+}
+thead tr {
+  --vehicle: 62px minmax(0, 1fr);
+  min-height: 44px;
+  background: color-mix(in srgb, var(--card) 92%, var(--muted));
+}
+tbody tr { grid-template-rows: minmax(28px, auto) minmax(27px, auto); cursor: pointer; }
+@media (max-height: 1000px) {
+  tbody tr { grid-template-rows: repeat(2, minmax(24px, auto)); }
+}
+.data-table :is(td, th) {
+  grid-row: span 2;
+  min-width: 0;
+  height: auto;
+  padding-inline: var(--pad);
+  align-content: center;
+  border-bottom: 0;
+}
+.data-table th { position: static; background: none; }
+.data-table th button { position: relative; min-height: 0; height: 100%; }
+.sort-label { position: relative; }
+.sort-arrow { position: absolute; left: calc(100% + 3px); }
+th:not(.left) .sort-arrow { left: auto; right: calc(100% + 3px); }
+.data-table td:first-child, .data-table th:first-child { padding-left: 12px; }
+.ordinal { display: inline-block; font-size: 11px; width: 1.8em; color: var(--faint); }
+.proof .ordinal { color: var(--gold); font-weight: bold; }
+.proof td:first-child { box-shadow: inset 2px 0 var(--control); }
+
+/* Stack the map under the tank but keep both headings independently sortable. */
+.data-table td[data-field="tankName"] { grid-row: span 1; align-content: end; }
+.data-table td[data-field="mapName"] {
+  grid-row: span 1;
+  align-content: start;
+  display: flex;
+  align-items: flex-start;
+  font-size: 12px;
+  gap: 6px;
+}
+th[data-field="mapName"] button::before {
+  content: '/';
+  position: absolute;
+  left: -16px;
+  color: var(--faint);
+}
+.tank { max-width: 100%; text-align: left; }
+.tank b { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.tank img, .mastery { flex: none; }
+@container (792px < width < 1260px) {
+  td:has(.tank img) + td[data-field="mapName"] { padding-left: calc(var(--pad) + 24px); }
+}
+small { display: block; font-size: 11px; color: var(--muted); }
+td[data-field="damage"] { font-weight: 700; }
+.data-table .reports {
+  padding-inline: 8px;
+  text-align: center;
+  margin-left: 6px;
+  border-left: 1px solid var(--line);
+  cursor: default;
+}
+.report-actions {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 6px;
+}
+.report-actions button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  background: var(--sub);
+  border-radius: 5px;
+}
+.report-actions svg { width: 16px; height: 16px; }
+.report-actions .coach:enabled { color: var(--gold); background: var(--gold-bg); }
+.report-actions button:enabled:hover { color: var(--gold); border-color: var(--gold); }
+.report-actions .coach-help { color: var(--muted); background: none; }
+@container (min-width: 1380px) {
+  .data-table { --time: 96px; --outcome: 120px 135px; --combat: 112px 86px 104px; --ratings: 80px 94px; --reports: 222px; }
+}
+@container (min-width: 1260px) {
+  .data-table tr { --vehicle: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .data-table td:is([data-field="tankName"], [data-field="mapName"]) {
+    grid-row: span 2;
+    display: block;
+    padding-left: var(--pad);
+    align-content: center;
+    font-size: inherit;
+  }
+  th[data-field="mapName"] button::before { content: none; }
+}
+@container (max-width: 1090px) {
+  .data-table { --time: 79px; --outcome: 104px 118px; --combat: 96px 65px 87px; --ratings: 61px 76px; --reports: 158px; --pad: 7px; }
+  .report-actions button:not(.coach-help) svg { display: none; }
+  .report-actions .coach-help { gap: 2px; }
+}
+@container (max-width: 1024px) {
+  .data-table { --outcome: 134px; }
+  .data-table [data-field="result"], .data-table [data-field="lifeTime"] {
+    grid-row: span 1;
+    text-align: left;
+  }
+  .data-table td[data-field="result"] { align-content: end; }
+  .data-table td[data-field="lifeTime"] { align-content: start; font-size: 12px; color: var(--muted); }
+  th[data-field="lifeTime"] .sort-label .sort-arrow { right: auto; left: calc(100% + 3px); }
+  td[data-field="result"] small { display: inline; margin-left: 6px; }
+  thead tr { min-height: 52px; }
+}
+@container (max-width: 924px) {
+  .data-table { --ratings: 74px; --time: 73px; --pad: 6px; }
+  .data-table :is([data-field="wn8"], [data-field="wnx"]) { grid-row: span 1; }
+  .data-table td[data-field="wn8"] { align-content: end; }
+  .data-table td[data-field="wnx"] { align-content: start; }
+}
+@container (max-width: 856px) {
+  .data-table { --combat: 96px 86px; }
+  .data-table :is([data-field="damage"], [data-field="assist"]) { grid-row: span 1; }
+  .data-table td[data-field="damage"] { align-content: end; }
+  .data-table td[data-field="assist"] { align-content: start; color: var(--muted); }
+}
+@container (max-width: 792px) {
+  .data-table { --reports: 96px; --outcome: 121px; --time: 65px; --ratings: 62px; --combat: 86px 74px; --pad: 5px; }
+  .data-table th { font-size: 11px; }
+  .ordinal { width: 1.5em; }
+  .data-table :is(td, th):first-child { padding-left: 8px; }
+  .data-table .reports { margin-left: 4px; padding-inline: 6px; }
+  .report-actions { grid-template-columns: 1fr; gap: 2px; padding-block: 4px; }
+  .report-actions button { min-height: 26px; }
+  .tank img { display: none; }
+}
+</style>

@@ -1,0 +1,35 @@
+/** Normalised coordinates from the top left. Angles run clockwise from north. */
+export interface MapPoint { x: number; y: number }
+export interface TimedPoint extends MapPoint { time: number }
+export interface IncomingHit extends TimedPoint {
+  lost: number;
+  tankId: number;
+  name: string;
+  /** Observed tank position at launch. Never a last-known or extrapolated position. */
+  from?: MapPoint;
+  /** A point inside a nearby static rock model, not a proposed driving destination. */
+  rock?: MapPoint;
+}
+export interface FiringPosition extends TimedPoint {
+  bearing: number;
+  /** Ground rise relative to the tank in metres. Null if no candidate was found. */
+  ridge?: { distance: number; height: number } | null;
+  /** Damage after firing, up to 4 seconds, ending at the next shot. */
+  lost?: number;
+  /** Seconds to the last recorded loss in that interval. */
+  lossDelay?: number;
+  /** Farthest distance up to that loss, or over the interval without a loss. */
+  moved?: number;
+}
+
+export interface BattleMap {
+  status: 'ready';
+  size: number;
+  background?: Uint8Array;
+  route: TimedPoint[][];
+  incoming: IncomingHit[];
+  shots: FiringPosition[];
+  shotsVerified: boolean;
+  olderMap: boolean;
+}
+export type BattleMapResult = BattleMap | { status: 'missing' | 'unsupported' | 'map-missing' | 'unavailable' };

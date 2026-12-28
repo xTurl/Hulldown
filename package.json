@@ -2,79 +2,104 @@
   "name": "hulldown",
   "productName": "hulldown",
   "version": "1.12.2",
-  "description": "AI-Powered desktop app with your WoT statistics.",
+  "description": "Desktop session tracker and local replay coach for World of Tanks.",
   "main": ".vite/build/main.js",
   "private": true,
   "engines": {
-    "node": ">=20 <26"
+    "node": "^22.22.2 || ^24.15.0"
   },
   "scripts": {
-    "postinstall": "node scripts/patch-packager-unzip.mjs && node scripts/ensure-native-deps.mjs",
     "start": "electron-forge start",
     "start:packaged": "out/hulldown-linux-x64/hulldown",
-    "package": "node scripts/patch-packager-unzip.mjs && node scripts/ensure-native-deps.mjs && electron-forge package",
+    "package": "electron-forge package",
     "package:clean": "rm -rf out/hulldown-linux-x64 out-test out/make .tmp \"$HOME/.cache/hulldown/packager-tmp\" /tmp/electron-packager",
-    "make": "node scripts/patch-packager-unzip.mjs && node scripts/ensure-native-deps.mjs && electron-forge make",
+    "make": "electron-forge make",
+    "make:windows": "node scripts/check-windows-build.mjs --config && npm run make -- --platform=win32 --arch=x64 && node scripts/check-windows-build.mjs out/hulldown-win32-x64/resources/app.asar",
+    "make:linux": "node scripts/check-windows-build.mjs --config && npm run make -- --platform=linux --arch=x64 && node scripts/check-windows-build.mjs out/hulldown-linux-x64/resources/app.asar",
+    "test:linux-install": "bash scripts/test-linux-install.sh",
     "make:deb": "electron-forge make --targets @electron-forge/maker-deb",
     "publish": "electron-forge publish",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "check:release-docs": "node scripts/check-release-docs.mjs",
     "release": "release-it",
     "release:patch": "release-it patch",
     "release:minor": "release-it minor",
     "release:major": "release-it major"
   },
   "keywords": [],
-  "author": "Krzysztof Baranowski",
+  "author": "Krzysztof (https://github.com/xTurl)",
+  "homepage": "https://hulldown.app/",
+  "repository": "github:xTurl/Hulldown",
   "license": "MIT",
   "devDependencies": {
-    "@electron-forge/cli": "^7.11.1",
-    "@electron-forge/maker-deb": "^7.11.1",
-    "@electron-forge/maker-rpm": "^7.11.1",
-    "@electron-forge/maker-squirrel": "^7.11.1",
-    "@electron-forge/maker-zip": "^7.11.1",
-    "@electron-forge/plugin-auto-unpack-natives": "^7.11.1",
-    "@electron-forge/plugin-fuses": "^7.11.1",
-    "@electron-forge/plugin-vite": "^7.11.1",
-    "@electron/fuses": "^2.1.1",
-    "@electron/rebuild": "^4.2.0",
+    "@electron-forge/cli": "^8.1.2",
+    "@electron-forge/maker-deb": "^8.1.2",
+    "@electron-forge/maker-squirrel": "^8.1.2",
+    "@electron-forge/maker-zip": "^8.1.2",
+    "@electron-forge/plugin-auto-unpack-natives": "^8.1.2",
+    "@electron-forge/plugin-fuses": "^8.1.2",
+    "@electron-forge/plugin-vite": "^8.1.2",
+    "@electron-forge/shared-types": "^8.1.2",
+    "@electron/asar": "^4.3.4",
+    "@electron/fuses": "^2.1.3",
     "@eslint/js": "^10.0.1",
-    "@tailwindcss/vite": "^4.2.2",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/better-sqlite3": "^7.6.13",
-    "@types/electron-squirrel-startup": "^1.0.2",
+    "@types/yazl": "3.3.1",
     "@vitejs/plugin-vue": "^6.0.5",
-    "@vitest/coverage-v8": "^4.1.10",
-    "echarts": "^6.0.0",
-    "electron": "41.1.1",
-    "esbuild": "^0.28.0",
-    "eslint": "^10.2.0",
+    "@vitest/coverage-v8": "4.1.12",
+    "electron": "45.8.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
     "eslint-import-resolver-typescript": "^4.4.4",
-    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-import-x": "^4.20.4",
     "eslint-plugin-vue": "^10.9.2",
+    "glob": "file:scripts/installer-glob",
     "globals": "^17.4.0",
-    "release-it": "^19.2.4",
-    "tailwindcss": "^4.2.2",
+    "release-it": "^21.3.0",
+    "rimraf": "file:scripts/installer-rimraf",
+    "tailwindcss": "^4.3.5",
     "typescript": "^6.0.2",
-    "typescript-eslint": "^8.58.0",
-    "vite": "^8.0.5",
-    "vitest": "^4.1.2",
-    "vue-echarts": "^8.0.1",
-    "vue-eslint-parser": "^10.4.1"
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vitest": "4.1.12",
+    "vue-eslint-parser": "^10.4.1",
+    "vue-tsc": "^3.4.4",
+    "yazl": "3.3.1"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.82.0",
-    "better-sqlite3": "^12.8.0",
-    "electron-squirrel-startup": "^1.0.1",
+    "better-sqlite3": "^13.2.0",
     "pinia": "^3.0.4",
-    "vue": "^3.5.31",
+    "vue": "^3.5.48",
     "vue-router": "^5.0.4",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@esbuild/linux-arm64": "^0.28.0",
-    "@esbuild/linux-x64": "^0.28.0"
+    "@esbuild/linux-arm64": "^0.28.2",
+    "@esbuild/linux-x64": "^0.28.2"
+  },
+  "overrides": {
+    "@electron/rebuild@4.2.1": {
+      "node-gyp": "^13.2.0"
+    },
+    "electron-installer-common@0.10.4": {
+      "@electron/asar": "$@electron/asar",
+      "glob@7": "file:scripts/installer-glob"
+    },
+    "electron-winstaller@5.4.4": {
+      "@electron/asar": "$@electron/asar",
+      "temp@0.9.4": {
+        "rimraf": "file:scripts/installer-rimraf"
+      }
+    }
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": false,
+    "electron-winstaller@5.4.4": true,
+    "esbuild@0.28.2": false
   }
 }

@@ -2,53 +2,62 @@ name: Build & Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: windows-latest
+  windows:
+    uses: ./.github/workflows/build-windows.yml
+    secrets:
+      WG_API_KEY: ${{ secrets.WG_API_KEY }}
 
+  linux:
+    uses: ./.github/workflows/build-linux.yml
+    secrets:
+      WG_API_KEY: ${{ secrets.WG_API_KEY }}
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build installer
-        run: npm run make
-        env:
-          WG_API_KEY: ${{ secrets.WG_API_KEY }}
-
-      - name: Rename installer
-        shell: pwsh
+          node-version: 22
+      - uses: actions/download-artifact@v7
+        with:
+          name: hulldown-windows
+          path: windows
+      - uses: actions/download-artifact@v7
+        with:
+          name: hulldown-linux
+          path: linux
+      - name: Verify the version, select release notes and checksum the tested binaries
         run: |
-          $exe = Get-ChildItem -Path "out/make/squirrel.windows/x64/" -Filter "*Setup*.exe" | Select-Object -First 1
-          Write-Host "Found: $($exe.FullName)"
-          Rename-Item $exe.FullName "Hulldown-Setup.exe"
-          Get-ChildItem "out/make/squirrel.windows/x64/"
-
-      - name: Generate changelog
-        run: |
-          npm install -g conventional-changelog-cli conventional-changelog-angular
-          conventional-changelog -p angular -r 1 > CHANGELOG_LATEST.md
-
-      - name: Publish release to hulldown-releases
+          npm run check:release-docs
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$(node -p "require('./windows/installer-version.json').version")" = "$version"
+          mkdir release
+          cp windows/Hulldown-Setup.exe "linux/hulldown-linux-x64-$version.zip" release/
+          (cd release && sha256sum Hulldown-Setup.exe *.zip > SHA256SUMS)
+          awk -v heading="## v$version" '$0 == heading { keep=1; next } /^## / { keep=0 } keep' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          printf '\n### Installation\n\n- Windows x64 — run Hulldown-Setup.exe.\n- Linux x64 — extract the ZIP, open its folder and run `bash install.sh` for the desktop menu or `./hulldown` for portable use.\n' >> notes.md
+      - name: Publish both systems together
         uses: softprops/action-gh-release@v2
         with:
           repository: xTurl/hulldown-releases
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: Hulldown ${{ github.ref_name }}
-          files: out/make/squirrel.windows/x64/Hulldown-Setup.exe
-          body_path: CHANGELOG_LATEST.md
+          files: |
+            release/Hulldown-Setup.exe
+            release/hulldown-linux-x64-*.zip
+            release/SHA256SUMS
+          body_path: notes.md
           fail_on_unmatched_files: true

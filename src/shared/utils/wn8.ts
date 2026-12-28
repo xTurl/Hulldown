@@ -1,3 +1,5 @@
+import { aggregateWnx, type WnxExpected, type WnxTotals } from './wnx';
+
 export function getWn8Color(wn8: number): string {
   if (wn8 <= 100)  return '#dd2222';  // dark red
   if (wn8 <= 200)  return '#dd5533';  // red
@@ -48,6 +50,13 @@ export interface Wn8Expected {
   expWinRate: number; // expected win rate as fraction (0–1)
 }
 
+/** A missing or malformed XVM row cannot be used as a rating denominator. */
+export function validExpected(exp?: Wn8Expected): exp is Wn8Expected {
+  return !!exp && exp.expWinRate <= 1 &&
+    [exp.expDmg, exp.expFrag, exp.expSpot, exp.expDef, exp.expWinRate]
+      .every(n => Number.isFinite(n) && n > 0);
+}
+
 /**
  * Real WN8 formula per XVM specification.
  * Requires per-tank expected values (Wn8Expected) for accurate results.
@@ -84,7 +93,7 @@ export function calculateWn8(
   const rDef  = safeRatio(stats.dropped_capture_points / n, exp.expDef);
   const rWin  = safeRatio(stats.wins        / n, exp.expWinRate);
 
-  // XVM reference formula — https://wiki.modxvm.com/en/WN8
+  // Developer reference, steps 2 and 3. See docs/wn8-lab.md for sources.
   // rDmgC is computed first; the other caps depend on it (not on raw rDmg).
   const rDmgC  = Math.max(0, (rDmg - 0.22) / 0.78);
   const rFragC = Math.max(0, Math.min(rDmgC + 0.2, (rFrag - 0.12) / 0.88));
@@ -101,35 +110,66 @@ export function calculateWn8(
   ));
 }
 
-/**
- * WNX — WN8 variant that credits assisted damage (spotting + tracking).
- * Uses effectiveDmg = directDmg + (radio + track assist) * 0.5 in place of directDmg,
- * keeping expected values the same so light tanks / scouts get a fairer rating.
- *
- * The assistedRadio / assistedTrack fields must be per-battle averages (as returned by the WG API).
- */
-export function calculateWnx(
-  stats: {
-    battles: number;
-    wins: number;
-    damage_dealt: number;
-    frags: number;
-    spotted: number;
-    dropped_capture_points: number;
-    avg_damage_assisted_radio?: number;
-    avg_damage_assisted?: number;
-    avg_damage_assisted_track?: number;
-  },
-  exp?: Wn8Expected,
-): number {
-  if (stats.battles === 0) return 0;
+interface Assistance {
+  battles: number;
+  radio_assisted_damage?: number;
+  track_assisted_damage?: number;
+  avg_damage_assisted_radio?: number;
+  avg_damage_assisted?: number;
+  avg_damage_assisted_track?: number;
+}
 
-  const assistedRadio = stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0;
-  const assistedTrack = stats.avg_damage_assisted_track ?? 0;
-  const effectiveDmg = stats.damage_dealt / stats.battles + (assistedRadio + assistedTrack) * 0.5;
+// WG also returns rounded per-battle averages. Prefer the actual totals
+// and round only after combining the two forms of assistance.
+export function assistanceTotals(stats: Assistance) {
+  const radio = stats.radio_assisted_damage ??
+    stats.battles * (stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0);
+  const track = stats.track_assisted_damage ?? stats.battles * (stats.avg_damage_assisted_track ?? 0);
+  return { radio, track, total: radio + track };
+}
 
-  return calculateWn8(
-    { ...stats, damage_dealt: Math.round(effectiveDmg * stats.battles) },
-    exp,
-  );
+export interface RatingGroup {
+  totals: {
+    battles: number; wins: number; damage: number; kills: number;
+    spotted: number; dropped: number; assist: number;
+  };
+  expected?: Wn8Expected;
+  wnxExpected?: WnxExpected;
+  wnxTotals?: WnxTotals;
+}
+
+interface RatingInputs {
+  sums: RatingGroup['totals'];
+  /** Total expectations, including expected *wins* across all battles. */
+  expectedTotals: Wn8Expected;
+}
+
+/** Combine actual and expected totals before evaluating the nonlinear rating.
+ * The simulator can start from an immutable, precomputed part of the sample. */
+export function ratingInputs(groups: RatingGroup[], fixed?: RatingInputs): RatingInputs {
+  const sums = fixed ? { ...fixed.sums } :
+    { battles: 0, wins: 0, damage: 0, kills: 0, spotted: 0, dropped: 0, assist: 0 };
+  const exp = fixed ? { ...fixed.expectedTotals } :
+    { expDmg: 0, expFrag: 0, expSpot: 0, expDef: 0, expWinRate: 0 };
+  for (const { totals, expected } of groups) {
+    if (!validExpected(expected) || !totals.battles) continue;
+    for (const k of Object.keys(sums) as (keyof typeof sums)[]) sums[k] += totals[k];
+    for (const k of Object.keys(exp) as (keyof Wn8Expected)[]) exp[k] += expected[k] * totals.battles;
+  }
+  return { sums, expectedTotals: exp };
+}
+
+export function aggregateWn8(groups: RatingGroup[], fixed?: RatingInputs) {
+  const { sums, expectedTotals: exp } = ratingInputs(groups, fixed);
+  if (!sums.battles) return { rated: 0, wn8: null };
+  for (const k of Object.keys(exp) as (keyof Wn8Expected)[]) exp[k] /= sums.battles;
+  const stats = {
+    battles: sums.battles, wins: sums.wins, damage_dealt: sums.damage, frags: sums.kills,
+    spotted: sums.spotted, dropped_capture_points: sums.dropped,
+  };
+  return { rated: sums.battles, wn8: calculateWn8(stats, exp) };
+}
+
+export function aggregateRatings(groups: RatingGroup[]) {
+  return { ...aggregateWn8(groups), ...aggregateWnx(groups) };
 }

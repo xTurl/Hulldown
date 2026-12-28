@@ -10,14 +10,38 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    version: '1.12.0',
-    title: 'Free AI & smarter battle tracking',
+    version: '1.13.0',
+    title: 'A local coach for your replays',
     highlights: [
-      'Coach, battle debrief, and tank tips work out of the box — no Claude API key required',
+      'Review a battle on this device without an AI key. Supported replays show your route, shots and key moments.',
+      'Left early? Coach can use a full report from the replay or the WoT garage. Session totals alone cannot unlock it.',
+      'Compare WN8 and WNX, set a five-battle goal and follow your progress in Monitor.',
+      'Switch between English and Polish in the player menu. Linux users can now install Hulldown in the desktop menu.',
+      'Press Ctrl+Shift+M to mark a problem, then preview and save a diagnostic report in Settings.',
+    ],
+  },
+  {
+    version: '1.12.2',
+    title: 'Stability & polish',
+    highlights: [
+      'General stability improvements — the app should run more reliably day to day',
+      'Minor bug fixes and small quality-of-life tweaks throughout',
+    ],
+  },
+  {
+    version: '1.12.1',
+    title: 'Abandoned battle stats',
+    highlights: [
+      'Battles you leave early now show damage, result, and XP — estimated from the Wargaming API',
+      'Recent Battles refreshes automatically when those stats arrive',
+    ],
+  },
+  {
+    version: '1.12.0',
+    title: 'Battle tracking improvements',
+    highlights: [
       'Abandoned battles now show damage, credits, and other stats (filled from the Wargaming API)',
-      'Daily free AI counter so you always know how many debriefs and reports are left',
-      'Add your own Claude key in Settings anytime for unlimited, higher-quality AI',
-      'Toast notifications instead of popup alerts; battle lists refresh automatically after scans',
+      'Battle lists refresh automatically after scans, with updates in a small notification',
     ],
   },
 ];

@@ -2,6 +2,7 @@ import type { ForgeConfig } from '@electron-forge/shared-types';
 import fs from 'fs';
 import path from 'path';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
+import { LinuxZip } from './scripts/linux-zip';
 import { MakerZIP } from '@electron-forge/maker-zip';
 // import { MakerDeb } from '@electron-forge/maker-deb';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
@@ -16,53 +17,31 @@ const config: ForgeConfig = {
     },
     icon: path.resolve(__dirname, 'assets/icon'),
     extraResource: [
-      'node_modules/better-sqlite3',
-      'node_modules/bindings',
-      'node_modules/file-uri-to-path',
+      'LICENSE',
+      'assets/replay-reader-NOTICES.txt',
+      'src/renderer/assets/fonts/OFL.txt',
       'assets/icon.png',
       'assets/icon.ico',
     ],
   },
-  rebuildConfig: {
-    // postinstall already rebuilds better-sqlite3; forcing on every package
-    // recompiles from source and can look hung for several minutes.
-    force: false,
-  },
+  // better-sqlite3 13 ships Node-API binaries for each supported target.
+  rebuildConfig: { onlyModules: [] },
   hooks: {
-    prePackage: async () => {
-      const { execFileSync } = await import('node:child_process');
-      execFileSync('node', ['scripts/patch-packager-unzip.mjs'], {
-        cwd: __dirname,
-        stdio: 'inherit',
-      });
-      execFileSync('node', ['scripts/ensure-native-deps.mjs'], {
-        cwd: __dirname,
-        stdio: 'inherit',
-      });
-    },
-    postPackage: async (_config, options) => {
-      const nativeModules = ['better-sqlite3', 'bindings', 'file-uri-to-path'];
-      for (const outputPath of options.outputPaths) {
-        const resourcesDir = path.join(outputPath, 'resources');
-        const nodeModulesDir = path.join(resourcesDir, 'node_modules');
-        fs.mkdirSync(nodeModulesDir, { recursive: true });
-        for (const mod of nativeModules) {
-          const from = path.join(resourcesDir, mod);
-          const to = path.join(nodeModulesDir, mod);
-          if (fs.existsSync(from)) {
-            fs.renameSync(from, to);
-          }
+    postPackage: async (_config, { platform, arch, outputPaths }) => {
+      const sqlite = path.resolve(__dirname, 'node_modules/better-sqlite3');
+      const binding = path.join(sqlite, 'prebuilds', `${platform}-${arch}.node`);
+      for (const outputPath of outputPaths) {
+        const resources = platform === 'darwin'
+          ? path.join(outputPath, 'hulldown.app', 'Contents', 'Resources')
+          : path.join(outputPath, 'resources');
+        // Keep the installed path used by the desktop and the Linux installer.
+        const dest = path.join(resources, 'node_modules/better-sqlite3');
+        const release = path.join(dest, 'build/Release');
+        fs.mkdirSync(release, { recursive: true });
+        for (const entry of ['package.json', 'LICENSE', 'lib']) {
+          fs.cpSync(path.join(sqlite, entry), path.join(dest, entry), { recursive: true });
         }
-        const sqliteNode = path.join(
-          nodeModulesDir,
-          'better-sqlite3/build/Release/better_sqlite3.node',
-        );
-        if (!fs.existsSync(sqliteNode)) {
-          throw new Error(
-            `Packaging failed: ${sqliteNode} is missing. `
-            + 'Run: node scripts/ensure-native-deps.mjs',
-          );
-        }
+        fs.copyFileSync(binding, path.join(release, 'better_sqlite3.node'));
         // Copy app icon so the BrowserWindow icon path always finds it
         const iconSrc = path.join(__dirname, 'assets/icon.png');
         const iconDest = path.join(outputPath, 'hulldown.png');
@@ -76,7 +55,8 @@ const config: ForgeConfig = {
     new MakerSquirrel({
       setupIcon: path.resolve(__dirname, 'assets/icon.ico'),
     }),
-    new MakerZIP({}, ['darwin', 'linux']),
+    new MakerZIP({}, ['darwin']),
+    new LinuxZip({}, ['linux']),
     // .deb needs `dpkg` + `fakeroot` (Debian/Ubuntu builders). Use `npm run make:deb`.
     // new MakerDeb({ options: { icon: path.resolve(__dirname, 'assets/icon.png') } }),
   ],

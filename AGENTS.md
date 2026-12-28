@@ -4,18 +4,17 @@ Quick navigation for this repository. User-facing docs: [`README.md`](README.md)
 
 ## What this project is
 
-Desktop **Electron + Vue 3** app for World of Tanks: scans replay files (`.wotreplay`), stores stats in **SQLite**, fetches data from the **Wargaming API**, and provides **AI** analysis (user's own Claude key or a free proxy via Cloudflare Worker).
+Desktop **Electron + Vue 3** app for World of Tanks. Replays feed local SQLite history. The Wargaming API and XVM supply public statistics and expected values. Coaching uses deterministic rules on the device. The old shared service was removed. There is no provider SDK or token budget.
 
 ## Tech stack
 
 | Layer | Technologies |
 |-------|--------------|
-| Shell | Electron 41, Electron Forge 7, Vite 8 |
+| Shell | Electron 45, Electron Forge 8, Vite 8 |
 | UI | Vue 3, Pinia, Vue Router, Tailwind 4 |
 | Main | TypeScript, better-sqlite3, Zod (IPC validation) |
-| AI | `@anthropic-ai/sdk`, Groq via Worker |
+| Coach | Local rules and historical reports |
 | Tests | Vitest |
-| Worker | Cloudflare Workers + D1 (`worker/`) |
 
 ## Directory structure
 
@@ -27,25 +26,28 @@ Hulldown/
 │   │   ├── ipc/
 │   │   │   ├── handlers.ts      # ★ All IPC channels (single file)
 │   │   │   └── validators.ts    # IPC input validation (Zod)
-│   │   ├── ai/                  # Per-feature AI logic (prompts → gateway)
-│   │   │   ├── battle-debrief.ts
-│   │   │   ├── tank-recommendations.ts
-│   │   │   └── weekly-coach.ts
+│   │   ├── coach/
+│   │   │   ├── insights.ts      # Pure evidence selection and ranking
+│   │   │   ├── local-coach.ts   # Local advice, reviews and weekly report
+│   │   │   └── report-history.ts # Read-only access to historical analyses
 │   │   └── services/
 │   │       ├── db.ts            # ★ SQLite schema, migrations, getDb()
-│   │       ├── cache.ts         # API + AI cache (memory and DB)
-│   │       ├── config.ts        # User config (replaysDir, account, Claude key)
+│   │       ├── cache.ts         # API cache and archived reports
+│   │       ├── config.ts        # User config (replaysDir, account, legacy key removal)
 │   │       ├── replay-parser.ts # Binary .wotreplay parser
 │   │       ├── replay-scan.ts   # Incremental replay folder scan
 │   │       ├── abandoned-backfill.ts  # Fill abandoned battle stats from WG API
 │   │       ├── wargaming.ts     # WG API client (player, stats)
-│   │       ├── wg-data.ts       # Encyclopedia / expected values (WN8/WNX)
-│   │       ├── ai-gateway.ts    # ★ Routes: Claude vs free AI
-│   │       ├── free-ai.ts       # Proxy client + usage counter
-│   │       ├── claude.ts        # Anthropic client (infra only)
-│   │       ├── device-id.ts     # Per-device ID (free AI rate limits)
+│   │       ├── public-stats.ts  # WG/XVM sync, cached fallback and progress snapshots
+│   │       ├── wg-data.ts       # Encyclopedia / expected values (WN8 and WN8 + assist)
+│   │       ├── battle-totals.ts # Shared counters and validation for WG and local gaps
+│   │       ├── review-window.ts # Session boundaries and report filters
+│   │       ├── session-review.ts # Aggregates, history and training examples
+│   │       ├── drills.ts         # Frozen starting points and completed sets
+│   │       ├── wn8-lab.ts        # Full Random report totals and saved XVM rows
+│   │       ├── dossier.ts       # Resolve missing reports from tank counters
+│   │       ├── wot-cache.ts     # Local dossier and garage report reader
 │   │       ├── app-state.ts     # lastSeenVersion ("What's new" modal)
-│   │       ├── analytics.ts     # Aggregates: maps, tanks, economy, sessions
 │   │       ├── battle-analytics.ts
 │   │       ├── news.ts / patches.ts / updater.ts
 │   │       └── repos/           # SQL layer (battles, snapshots, api-cache)
@@ -55,29 +57,24 @@ Hulldown/
 │   │   ├── App.vue              # Setup vs app, What's new modal, update banner
 │   │   ├── router/index.ts      # SPA routes
 │   │   ├── stores/              # Pinia: config, player, scan, tanks, theme, toast
-│   │   ├── views/               # Pages (Dashboard, TankDetail, Coach, …)
-│   │   ├── components/          # Modals, Sidebar, RecentBattles, toasts, …
-│   │   └── composables/         # useAsyncData, useBattlesInvalidation
+│   │   ├── views/               # Pages (Dashboard, Monitor, TankDetail, Coach, …)
+│   │   ├── components/          # Modals, AppHeader, RecentBattles, toasts, …
+│   │   └── composables/         # useGoal, useAsyncData, useBattlesInvalidation, useWgResource
 │   ├── shared/                  # Code shared main ↔ renderer (imported both sides)
 │   │   ├── types/index.ts       # ★ Domain types (Battle, Tank, WhatsNewInfo, …)
 │   │   ├── types/global.d.ts    # window.api typing
-│   │   ├── ai/prompts.ts        # ★ AI system prompts (shared with Worker)
 │   │   ├── release-notes.ts     # "What's new" modal copy
 │   │   └── utils/               # WN8, semver, mapNames, vehicles, wgErrors, …
 │   └── __tests__/               # Vitest (flat layout, name = feature)
-├── worker/                      # Cloudflare Worker — AI proxy + D1 rate limits
-│   ├── src/index.ts
-│   ├── wrangler.toml
-│   └── README.md
 ├── scripts/
-│   └── patch-packager-unzip.mjs # Postinstall: fix extract-zip on Node 26
+│   └── linux-zip.ts             # Linux ZIP with Unix modes and installer
 ├── forge.config.ts              # Forge: Vite, Fuses, makers (ZIP linux, Squirrel win)
-├── vite.main.config.ts          # Main build; define WG_API_KEY, AI_PROXY_URL
+├── vite.main.config.ts          # Main build; define WG_API_KEY
 ├── vite.preload.config.ts
 ├── vite.renderer.config.mts     # Vue + Tailwind
 ├── assets/                      # App icons
-├── .env / .env.example          # WG_API_KEY, AI_PROXY_URL (build-time)
-└── .nvmrc                       # Node 22 recommended; Node 26 needs the patch
+├── .env / .env.example          # WG_API_KEY (build-time)
+└── .nvmrc                       # Node 22.22.2+ or 24.15+ within those LTS lines
 ```
 
 ## Data flows (short)
@@ -87,10 +84,14 @@ Hulldown/
     → replay-scan.ts → replay-parser.ts → battles-repo → SQLite
     → abandoned-backfill.ts (WG API when stats are missing)
 
-WG API ← wargaming.ts / wg-data.ts ← cache (memory + api-cache-repo)
+Public sync → public-stats.ts → wargaming.ts / wg-data.ts → cache (memory + api-cache-repo)
 
 UI (Vue) ──window.api──► preload ──IPC──► handlers.ts ──► services/
-AI request → ai/*.ts → ai-gateway.ts → claude.ts OR free-ai.ts → Worker → Groq
+Session → session:review → session-review.ts → coach/insights.ts → coach:evidence
+Training → composables/useGoal.ts → training:* → drills.ts → training_drills
+WN8 lab → coach:wn8-lab → services/wn8-lab.ts → shared/utils/wn8-lab.ts
+Coach → coach/local-coach.ts → account-scoped SQLite queries
+scripts/local-coach-only.ts blocks online analysis clients in all desktop builds.
 ```
 
 ## IPC — where to look
@@ -102,10 +103,11 @@ Everything in `src/main/ipc/handlers.ts`, exposed in `src/preload/index.ts`, typ
 | `config:` | get, save | config.ts |
 | `player:` | search, info, detect | wargaming, replay-scan |
 | `replays:` | scan, list, map-stats, economy | replay-scan, analytics |
-| `tanks:` | list, details, recommendations | cache, ai/tank-recommendations |
-| `battle:` | debrief | ai/battle-debrief |
-| `coach:` | weekly-report, report-history | ai/weekly-coach |
-| `ai:` | usage | free-ai.ts |
+| `session:` | review, today | session-review, session-report |
+| `tanks:` | list, details, local-tips | cache, coach/local-coach |
+| `battle:` | local-debrief, saved-debrief | coach/local-coach, coach/report-history |
+| `coach:` | local-report, historical-report, report-history, evidence, wn8-lab | coach/local-coach, coach/report-history, battles-repo, wn8-lab |
+| `training:` | preview, current, history | drills |
 | `cache:` | clear, clearMem, stats | cache.ts |
 | `app:` | version, whats-new, mark-version-seen | app-state, release-notes |
 | `shell:` | openExternal | URL validation in handlers |
@@ -116,26 +118,28 @@ New IPC channel: handler → preload → `global.d.ts` → (optional) test in `s
 
 | Path | Contents |
 |------|----------|
-| `~/.config/hulldown/config.json` | replaysDir, accountId, region, hasClaudeApiKey |
+| `~/.config/hulldown/config.json` | replaysDir, accountId, region, optional legacy credential |
 | `~/.config/hulldown/app-state.json` | `lastSeenVersion` (What's new modal) |
-| `~/.config/hulldown/hulldown.db` | SQLite (battles, cache, AI) |
-| Claude API key | Electron `safeStorage` (OS keychain), not a plain file |
+| `~/.config/hulldown/cache.db` | SQLite (battles, cache, archived reports) |
+| Claude API key | Legacy value preserved opaquely until removed in Settings. No new keys accepted. |
 
 ## Build and run
 
 ```bash
-npm install          # postinstall: packager patch + electron-rebuild better-sqlite3
+npm ci               # install locked dependencies, including SQLite prebuilds
 npm start            # dev (Forge + Vite HMR)
 npm test             # vitest
 npm run package      # → out/hulldown-linux-x64/hulldown
 npm run start:packaged
-npm run make         # requires `zip` on Arch: sudo pacman -S zip
+npm run make         # Linux ZIP via yazl
 ```
 
 **Known gotchas:**
 
-- **Node 26** — `extract-zip` hangs at "Copying files"; fixed by `scripts/patch-packager-unzip.mjs` (postinstall).
-- **`npm run make` on Arch** — missing `zip` → `spawn zip ENOENT`; install `zip` or use `npm run package`.
+- **SQLite** — better-sqlite3 13 ships Node-API binaries. Forge copies the target binary to the path checked by the Linux installer and used in `db.ts`.
+- **Native tooling** — the override for `@electron/rebuild@4.2.1` selects node-gyp 13, which supports tar 8. Recheck it when upgrading Forge. The npm 12 script policy uses the supplied SQLite and esbuild binaries and allows the pinned Windows maker to select its 7-Zip binaries. Review these entries on upgrades.
+- **Installer dependencies** — `electron-installer-common` and `electron-winstaller` read metadata with the project’s ASAR version. The local `scripts/installer-*` packages adapt Node file operations to the callback APIs used by those specific versions. Keep the matching devDependencies so npm resolves the local paths from the project root. Retire each adapter and override when its consumer upgrades. Test with `desktop-package.test.ts` and both makers. Windows installer events are handled in `src/main/squirrel-startup.ts`.
+- **Linux ZIP** — `scripts/linux-zip.ts` streams the archive with Unix modes and symlinks.
 - **Artifacts** — `out/`, `out-test/`, `out-test-raw/`, `.vite/` are in `.gitignore`.
 - **MakerDeb** — disabled by default (needs `dpkg`/`fakeroot`); use `npm run make:deb` separately.
 
@@ -143,26 +147,29 @@ npm run make         # requires `zip` on Arch: sudo pacman -S zip
 
 | Task | Files |
 |------|-------|
-| New UI page | `src/renderer/views/`, route in `router/index.ts`, link in `Sidebar.vue` |
+| New UI page | `src/renderer/views/`, route in `router/index.ts`, link in `AppHeader.vue` |
 | New IPC channel | `handlers.ts`, `preload/index.ts`, `global.d.ts` |
 | DB schema / migration | `src/main/services/db.ts` |
-| AI prompt | `src/shared/ai/prompts.ts` (+ `worker/src/index.ts` if same prompt) |
-| Free AI limits | `worker/src/index.ts`, deploy Worker |
+| Evidence and comparisons | `src/main/coach/insights.ts`, `src/main/coach/local-coach.ts`, `docs/insights.md`, `docs/replay-evidence.md` |
+| Five-battle drill | `src/main/services/drills.ts`, `src/shared/utils/training.ts`, `src/renderer/utils/drill.ts`, `src/renderer/composables/useGoal.ts` |
+| WN8 lab | `src/shared/utils/wn8.ts`, `src/shared/utils/wn8-lab.ts`, `src/renderer/components/Wn8Lab.vue`, `docs/wn8-lab.md` |
+| Provider isolation | `scripts/local-coach-only.ts`, `scripts/check-windows-build.mjs` |
 | What's new modal | `release-notes.ts`, `WhatsNewModal.vue`, `app-state.ts`, `handlers.ts` (app:whats-new) |
-| New release version | `package.json` version, entry in `release-notes.ts`, `CHANGELOG.md` |
+| New release version | `package.json` version, entry in `release-notes.ts`, `CHANGELOG.md` — run `npm run check:release-docs`; see `.cursor/skills/hulldown-release-notes/SKILL.md` |
 | Styling / theme | Tailwind in components; `stores/theme.ts` |
-| WG API | `wargaming.ts`, `wg-data.ts`; key in `.env` → `vite.main.config.ts` define |
+| WG API | `public-stats.ts`, `wargaming.ts`, `wg-data.ts`; key in `.env` → `vite.main.config.ts` define |
 
 ## Code conventions
 
 - **Security:** renderer runs sandboxed; no `nodeIntegration`; Claude key never reaches the renderer.
 - **Multi-account:** most SQL queries filter by `account_id` from config.
-- **Cache:** `cache:clear` clears API/AI cache, **not** battles; full replay reset → `replays:clear`.
-- **Tests:** colocated by feature (`*-handler.test.ts`, `free-ai.test.ts`); fake DB in cache/debrief tests.
+- **Training** uses the configured account and region. Schema v6 keeps one active pin per owner. Schema v7 records region, corrections and rating coverage. Schema v8 separates combined Frontline vehicle totals from single-tank results. Import a legacy pin only on first access. Freeze completed sets and open corrected reports separately. Keep counters and estimates out of drill scoring.
+- **Local analysis** reads cached XVM and vehicle data only. Keep network refresh in the public sync flows. Use `node scripts/benchmark-coach.mjs` for the synthetic 50k-game benchmark.
+- **Cache:** `cache:clear` clears downloaded WG stats for the active player. Use `scanReplays(true)` to rescan without deleting history.
+- **Tests:** colocated by feature (`*-handler.test.ts`, `local-coach.test.ts`); in-memory SQLite for integration tests.
 - **Import alias:** `@/` → `src/` (main) or `src/renderer/` (renderer vite config).
 
 ## Related docs
 
 - [`README.md`](README.md) — setup, API keys, architecture for humans
-- [`worker/README.md`](worker/README.md) — AI proxy deploy, limits, D1
 - [`CHANGELOG.md`](CHANGELOG.md) — change history

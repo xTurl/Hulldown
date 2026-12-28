@@ -17,10 +17,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Skip postinstall (electron-rebuild) — better-sqlite3 native rebuild is not
-      # needed for lint / typecheck / unit tests. Still install the Electron
-      # binary because several test suites import main-process modules that
-      # load `electron` (config, device-id, db).
+      # Unit tests need no dependency lifecycle scripts. Install Electron
+      # explicitly for suites that load main-process modules.
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
@@ -31,7 +29,10 @@ jobs:
         run: npm run lint
 
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
+
+      - name: Release docs
+        run: npm run check:release-docs
 
       - name: Test
         run: npm run test

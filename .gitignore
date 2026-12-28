@@ -102,7 +102,9 @@ dist/
 CLAUDE.md
 .claude/
 
-# Cloudflare Worker (worker/) local dev state and secrets
+# Local development credentials and caches
 .wrangler/
-worker/.dev.vars
-worker/.wrangler/
+.dev.vars
+
+# Local Rust build of the replay reader
+/scripts/replay-reader/target/

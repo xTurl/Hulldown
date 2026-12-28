@@ -10,5 +10,8 @@
   },
   "npm": {
     "publish": false
+  },
+  "hooks": {
+    "after:bump": "npm run check:release-docs"
   }
 }

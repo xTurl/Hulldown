@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   resolveAbandonedDelta,
+  resolveTankGap,
   resolveFromLifetimeRemainder,
   prevFromWgDataCache,
 } from '../main/services/abandoned-backfill';
@@ -44,7 +45,36 @@ function battle(overrides: Partial<BattleRecord> = {}): BattleRecord {
   };
 }
 
+describe('choosing the right missing result', () => {
+  const prior = snapshot({ battles: 2, wins: 1, losses: 1, survivedBattles: 1 });
+  const fresh = snapshot({ capturedAt: 3000, battles: 3, wins: 2, losses: 1, survivedBattles: 1, damageDealt: 11300 });
+  const rows = [battle({ playedAt: 100 }), battle({ playedAt: 200, arenaId: 'old' }), battle({ arenaId: 'new' })];
+
+  it('can isolate a new result even with unresolved history before a confirmed baseline', () => {
+    expect(resolveTankGap(rows, fresh, prior)).toMatchObject({ arenaId: 'new', patch: { result: 'win', damage: 1300 } });
+  });
+
+  it('refuses to split a group across a missing, stale or incomplete baseline', () => {
+    expect(resolveTankGap(rows, fresh)).toBeNull();
+    expect(resolveTankGap(rows.slice(1), fresh, prior)).toBeNull();
+    expect(resolveTankGap(rows, fresh, { ...prior, capturedAt: 1750 })).toBeNull();
+    expect(resolveTankGap(rows, { ...fresh, capturedAt: 1300 }, prior)).toBeNull();
+  });
+});
+
 describe('resolveAbandonedDelta', () => {
+  it('rejects fractional, non-finite and impossible survival changes in both reconstruction methods', () => {
+    const prev = snapshot({
+      battles: 0, wins: 0, losses: 0, survivedBattles: 0, damageDealt: 0, frags: 0, spotted: 0,
+      droppedCapturePoints: 0, xp: 0, assistedDamage: 0,
+    });
+    for (const patch of [{ survivedBattles: -1 }, { survivedBattles: 2 }, { damageDealt: NaN }, { frags: 1.5 }]) {
+      const current = { ...prev, battles: 1, wins: 1, ...patch };
+      expect(resolveAbandonedDelta(prev, current, [battle()])).toBeNull();
+      expect(resolveFromLifetimeRemainder(current, [battle()])).toBeNull();
+    }
+  });
+
   it('resolves using a baseline from before the battle count jumped (EBR-style case)', () => {
     // Many post-battle snapshots at 829 battles; baseline must be the 828 row.
     const prev = snapshot({
@@ -271,5 +301,43 @@ describe('prevFromWgDataCache', () => {
     });
 
     expect(prevFromWgDataCache(1, 42, 2000)).toBeNull();
+  });
+});
+
+describe('recovery boundaries', () => {
+  it('does not subtract a prior estimate from a new cumulative observation', () => {
+    const current = snapshot({ battles: 12, wins: 7 });
+    const first = battle({ result: 'win', source: 'dossier', statsEstimated: true });
+    expect(resolveAbandonedDelta(snapshot(), current, [first, battle({ arenaId: 'later' })])).toBeNull();
+  });
+
+  it('does not assign a later result to an earlier start when another game was played after that start', () => {
+    const earlier = battle({ playedAt: 2000 });
+    const later = battle({ playedAt: 3000, result: 'win', arenaId: 'later' });
+    const stale = snapshot({ capturedAt: 4500 });
+    const current = snapshot({ capturedAt: 5000, battles: 11, wins: 6, damageDealt: 12345 });
+    expect(resolveTankGap([earlier, later], current, stale)).toBeNull();
+  });
+
+  it('does not reassign the previous match when a checkpoint predates its finish', () => {
+    const control = battle({ playedAt: 1000, result: 'win', duration: 300, arenaId: 'control' });
+    const waiting = battle({ playedAt: 360000 });
+    const early = snapshot({ capturedAt: 120000 });
+    const delayed = snapshot({ capturedAt: 390000, battles: 11, wins: 6, damageDealt: 12345 });
+    expect(resolveTankGap([control, waiting], delayed, early)).toBeNull();
+  });
+
+  it('rejects counters without measurements, inconsistent totals and a foreign owner', () => {
+    const all = {
+      battles: 3, wins: 1, losses: 2, draws: 0, survived_battles: 1, damage_dealt: 2300,
+      frags: 5, spotted: 5, dropped_capture_points: 0, xp: 1600, radio_assisted_damage: 0, track_assisted_damage: 0,
+    };
+    for (const stat of [
+      { all: { ...all, losses: 1 } }, { all: { ...all, radio_assisted_damage: undefined } },
+      { all: { ...all, draws: undefined } }, { all, account_id: 2 },
+    ]) {
+      vi.mocked(getWgDataCache).mockReturnValue({ updatedAt: 1000, tankStats: [{ tank_id: 42, ...stat }], encyclopedia: {} });
+      expect(prevFromWgDataCache(1, 42, 2000)).toBeNull();
+    }
   });
 });

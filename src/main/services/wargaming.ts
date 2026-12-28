@@ -1,3 +1,8 @@
+import { diag } from './diagnostics';
+import { wgMode, wgConfiguration } from './wg-mode';
+import type { PlayerStats } from '../../shared/types';
+import type { Wn8Expected } from '../../shared/utils/wn8';
+
 function getBaseUrl(region: string): string {
   const urls: Record<string, string> = {
     EU: 'https://api.worldoftanks.eu/wot',
@@ -8,6 +13,10 @@ function getBaseUrl(region: string): string {
 }
 
 function buildUrl(base: string, params: Record<string, unknown>): string {
+  if (wgMode(String(params.application_id ?? '')) !== 'configured') {
+    diag('network','wg-unconfigured','skip');
+    throw new Error(wgConfiguration === 'offline-qa' ? 'OFFLINE_QA' : 'INVALID_APPLICATION_ID');
+  }
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null) qs.set(k, String(v));
@@ -35,18 +44,37 @@ function sleep(ms: number): Promise<void> {
  * other 4xx responses fail immediately.
  */
 async function fetchJson(url: string, timeout: number): Promise<unknown> {
+  const service = url.includes('/account/info/') ? 'wg-profile' : url.includes('/account/list/') ? 'wg-search'
+    : url.includes('/tanks/stats/') ? 'wg-tanks' : url.includes('/encyclopedia/') ? 'wg-vehicles' : 'xvm';
   let lastError: unknown;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     if (attempt > 0) await sleep(BASE_BACKOFF_MS * 2 ** (attempt - 1));
+    const start = Date.now();
+    diag('network', service, 'detail', {attempt});
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+      diag('network', service+'-http', response.ok ? 'ok' : 'warn',
+        {status: response.status, durationMs: Date.now()-start, attempt});
       if (!response.ok) throw new HttpError(response.status);
-      return await response.json();
+      const body = await response.json();
+      if (service !== 'xvm') {
+        if (body?.status === 'error') {
+          diag('network',service+'-api','error',{status:response.status, code:body.error?.code});
+        } else if (body?.status === 'ok' && body.data && typeof body.data === 'object') {
+          diag('network','wg-confirmed','ok');
+        } else {
+          diag('network',service+'-invalid','error');
+          throw new SyntaxError('Invalid WG response');
+        }
+      }
+      return body;
     } catch (e) {
       lastError = e;
       const retriable = !(e instanceof HttpError) || e.status >= 500 || e.status === 429;
+      diag('network',service+(e instanceof SyntaxError ? '-body' : '-request'),
+        e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'error', {attempt, durationMs:Date.now()-start});
       if (!retriable || attempt === MAX_RETRIES) throw e;
-      console.warn(`[wargaming] Request failed (attempt ${attempt + 1}/${MAX_RETRIES + 1}), retrying:`, e instanceof Error ? e.message : e);
+      diag('network',service,'retry',{attempt:attempt+1});
     }
   }
   throw lastError;
@@ -57,27 +85,25 @@ export interface WgPlayerInfo {
   nickname: string;
   created_at: number;
   last_battle_time: number;
-  statistics: {
-    all: {
-      battles: number; wins: number; damage_dealt: number;
-      frags: number; survived_battles: number; spotted: number;
-      dropped_capture_points: number; xp: number;
-    };
-  };
+  statistics: { all: PlayerStats };
 }
 
 export interface WgTankStat {
+  account_id?: number;
   tank_id: number;
-  all: {
-    battles: number; wins: number; damage_dealt: number;
-    frags: number; survived_battles: number; spotted: number;
-    dropped_capture_points: number; xp: number;
+  all: PlayerStats & {
+    shots?: number;
+    hits?: number;
+    piercings?: number;
+    damage_received?: number;
     // losses/draws — needed to determine win/loss/draw when reconstructing
     // an abandoned battle's result from cumulative stat deltas
     losses?: number;
     draws?: number;
     // Assistance damage — already in default response
-    avg_damage_assisted?: number;      // spotting (radio) per battle
+    avg_damage_assisted?: number;      // combined assistance per battle
+    stun_assisted_damage?: number;
+    avg_damage_assisted_stun?: number;
     avg_damage_assisted_radio?: number;
     avg_damage_assisted_track?: number;
     avg_damage_blocked?: number;       // blocked per battle
@@ -102,8 +128,11 @@ export async function getPlayerInfo(accountId: number, apiKey: string, region: s
     buildUrl(`${base}/account/info/`, { application_id: apiKey, account_id: accountId }),
     10000,
   ) as Record<string, unknown>;
-  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>).message as string);
-  return (data.data as Record<string, unknown>)[accountId.toString()] as WgPlayerInfo;
+  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>)?.message as string || 'WG API error');
+  const player = (data.data as Record<number, WgPlayerInfo | null> | null)?.[accountId];
+  if (!player?.statistics?.all || player.account_id !== accountId)
+    throw new Error('Player profile unavailable. Check your account and region in Settings.');
+  return player;
 }
 
 export async function getPlayerTankStats(
@@ -116,8 +145,13 @@ export async function getPlayerTankStats(
     buildUrl(`${base}/tanks/stats/`, params),
     30000,
   ) as Record<string, unknown>;
-  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>).message as string);
-  return ((data.data as Record<string, unknown>)[accountId.toString()] as WgTankStat[]) || [];
+  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>)?.message as string || 'WG API error');
+  const rows = (data.data as Record<number, WgTankStat[]>)[accountId] ?? [];
+  if (!Array.isArray(rows) || rows.some(row => !row?.all || (row.account_id != null && row.account_id !== accountId))) {
+    diag('network','wg-tanks-invalid','error');
+    throw new Error('Invalid vehicle statistics');
+  }
+  return rows;
 }
 
 export interface WgPlayerSearchResult {
@@ -131,23 +165,18 @@ export async function searchPlayer(username: string, apiKey: string, region: str
     buildUrl(`${base}/account/list/`, { application_id: apiKey, search: username, limit: 5 }),
     10000,
   ) as Record<string, unknown>;
-  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>).message as string);
+  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>)?.message as string || 'WG API error');
   return (data.data as WgPlayerSearchResult[]) || [];
 }
 
-export interface Wn8ExpEntry {
+export interface Wn8ExpEntry extends Wn8Expected {
   tankId: number;
-  expDmg: number;
-  expFrag: number;
-  expSpot: number;
-  expDef: number;
-  expWinRate: number; // fraction 0–1
 }
 
 export async function getWn8ExpectedValues(): Promise<Map<number, Wn8ExpEntry>> {
   const data = await fetchJson(
-    'https://static.modxvm.com/wn8-data-exp/json/wn8exp.json',
-    15000,
+    'https://static.modxvm.com/wn8-data-exp/json/wg/wn8exp.json',
+    3000,
   ) as { data: Array<{ IDNum: number; expDef: number; expFrag: number; expSpot: number; expDamage: number; expWinRate: number }> };
   const map = new Map<number, Wn8ExpEntry>();
   for (const item of data.data) {
@@ -179,7 +208,7 @@ async function fetchEncyclopediaChunk(
     params.tank_id = tankIds.join(',');
   }
   const data = await fetchJson(buildUrl(`${base}/encyclopedia/vehicles/`, params), 30000) as Record<string, unknown>;
-  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>).message as string);
+  if (data.status === 'error') throw new Error((data.error as Record<string, unknown>)?.message as string || 'WG API error');
   return data.data as Record<number, WgVehicle>;
 }
 

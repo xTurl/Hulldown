@@ -1,289 +1,594 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, useTemplateRef } from 'vue';
-import { usePlayerStore } from '../stores/player';
-import { useTanksStore } from '../stores/tanks';
+import { language, tr } from '../i18n';
+import { computed, ref, shallowRef, watch, onDeactivated, onBeforeUnmount, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { dayOptions } from '../../shared/utils/periods';
+import { normalizeMapName } from '../../shared/utils/mapNames';
+import type { BattleRecord, SessionPeriod, SessionReview, SessionSort, SessionQuery } from '../../shared/types';
+import { clock, date, number } from '../utils/format';
+import { useBattleSelection } from '../composables/useBattleSelection';
+import { uiEvent } from '../diagnostics';
+import { useGoal } from '../composables/useGoal';
+import { criterion, recommendation } from '../utils/drill';
+import { useScanStore } from '../stores/scan';
+import { useConfigStore } from '../stores/config';
+import { useToastStore } from '../stores/toast';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
-import StatCard from '../components/StatCard.vue';
+import { type BattleView, hasBattleCoach, isCoachBattle, battleCoachHint, battleStatus, battleTimes } from '../utils/battleStatus';
+import { masteryLabel } from '../utils/tankDisplay';
+import SessionDetails from '../components/SessionDetails.vue';
 import SessionCard from '../components/SessionCard.vue';
 import RecentBattles from '../components/RecentBattles.vue';
-import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
-import { use } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import { LineChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent } from 'echarts/components';
-import VChart from 'vue-echarts';
-import type { ProgressSnapshot } from '../../shared/types';
+import BattleChart from '../components/BattleChart.vue';
+import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import CoachAvailability from '../components/CoachAvailability.vue';
+import NextBattle from '../components/NextBattle.vue';
+import PanelDialog from '../components/PanelDialog.vue';
+import Icon from '../components/Icon.vue';
 
-use([CanvasRenderer, LineChart, GridComponent, TooltipComponent]);
-
-const playerStore = usePlayerStore();
-const tanksStore = useTanksStore();
-const syncing = ref(false);
-const progress = ref<ProgressSnapshot[]>([]);
-const recentBattlesRef = useTemplateRef<{ scan: () => Promise<void> }>('recentBattles');
-const sessionRefreshKey = ref(0);
-const recentStats = ref<{ wn8: number; wnx: number; battles: number } | null>(null);
-const selectedMetric = ref<'wn8' | 'wnx' | 'wr'>('wn8');
-
-const winRate = computed(() => {
-  if (!playerStore.playerInfo) return '0%';
-  const s = playerStore.playerInfo.statistics;
-  return s.battles > 0 ? ((s.wins / s.battles) * 100).toFixed(1) + '%' : '0%';
-});
-
-function weightedAvgFromTanks(getValue: (t: typeof tanksStore.tankList[number]) => number): number {
-  if (tanksStore.tankList.length === 0) return 0;
-  let totalBattles = 0;
-  let weighted = 0;
-  for (const t of tanksStore.tankList) {
-    // Only include tanks with XVM expected values — matches tomato.gg behaviour.
-    // Tanks without expected values use a rough fallback that distorts the overall.
-    if (!t.hasExpectedValues) continue;
-    const v = getValue(t);
-    if (!isFinite(v)) continue;
-    weighted += v * t.battles;
-    totalBattles += t.battles;
-  }
-  return totalBattles > 0 ? Math.round(weighted / totalBattles) : 0;
+const periods = [
+  ['last', 'Last session'],
+  ...dayOptions,
+  ['all', 'All random'],
+  ['library', 'All modes'],
+] as const;
+const route = useRoute(),
+  router = useRouter(),
+  scan = useScanStore(),
+  config = useConfigStore(),
+  toast = useToastStore();
+const review = shallowRef<SessionReview | null>(null);
+const loading = ref(false),
+  error = ref('');
+const selected = useBattleSelection(review);
+const initialView = ref<BattleView>('coach');
+function openBattle(battle: BattleRecord, view: BattleView = 'coach') {
+  initialView.value = view;
+  selected.value = battle;
 }
-
-// Computed from per-tank data using real WN8 formula — more accurate than playerInfo.wn8
-// which is stored in cache and may reflect the old approximation formula.
-const overallWn8 = computed(() =>
-  weightedAvgFromTanks(t => t.wn8) || playerStore.playerInfo?.wn8 || 0
-);
-
-const overallWnx = computed(() =>
-  weightedAvgFromTanks(t => t.wnx)
-);
-
-const METRIC_CONFIG = {
-  wn8: {
-    label: 'WN8',
-    color: '#818cf8',
-    areaColor: 'rgba(129,140,248,0.08)',
-    getValue: (p: ProgressSnapshot): number | null => p.wn8,
-    format: (v: number) => String(Math.round(v)),
-    isPercent: false,
-  },
-  wnx: {
-    label: 'WNX',
-    color: '#fb923c',
-    areaColor: 'rgba(251,146,60,0.08)',
-    getValue: (p: ProgressSnapshot): number | null => p.wnx > 0 ? p.wnx : null,
-    format: (v: number) => String(Math.round(v)),
-    isPercent: false,
-  },
-  wr: {
-    label: 'WR%',
-    color: '#34d399',
-    areaColor: 'rgba(52,211,153,0.08)',
-    getValue: (p: ProgressSnapshot): number | null => p.winRate,
-    format: (v: number) => v.toFixed(1) + '%',
-    isPercent: true,
-  },
-};
-
-const progressDelta = computed(() => {
-  if (progress.value.length < 2) return null;
-  const cfg = METRIC_CONFIG[selectedMetric.value];
-  const first = cfg.getValue(progress.value[0]);
-  const last = cfg.getValue(progress.value[progress.value.length - 1]);
-  if (first === null || last === null) return null;
-  const delta = last - first;
-  const abs = cfg.format(Math.abs(delta));
-  return { delta, label: delta >= 0 ? `+${abs}` : `-${abs}` };
-});
-
-const chartOption = computed(() => {
-  if (progress.value.length < 2) return null;
-
-  const cfg = METRIC_CONFIG[selectedMetric.value];
-  const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const dates = progress.value.map(p =>
-    new Date(p.takenAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const info = ref<'details' | 'coach'>();
+function explainCoach(battle?: BattleRecord) {
+  selected.value = battle ?? null;
+  info.value = 'coach';
+}
+function closeCoachHelp() {
+  selected.value = null;
+  info.value = undefined;
+}
+const highlight = ref<number | null>(null);
+const latest = computed(() => review.value?.chart.at(-1));
+const focused = computed(() => {
+  const r = review.value;
+  return (
+    r?.chart.find((b) => b.id === highlight.value) ??
+    r?.rows.find((b) => b.id === highlight.value) ??
+    latest.value
   );
-
-  return {
-    backgroundColor: 'transparent',
-    grid: { left: 52, right: 20, top: 16, bottom: 36 },
-    tooltip: {
-      trigger: 'axis',
-      backgroundColor: css('--card') || '#13151a',
-      borderColor: css('--line') || 'rgba(255,255,255,0.07)',
-      textStyle: { color: css('--fg') || '#f0f0f0', fontSize: 12 },
-      formatter: (params: { axisValue: string; value: number }[]) =>
-        `${params[0].axisValue}<br/>${cfg.label}: <b>${cfg.format(params[0].value)}</b>`,
-    },
-    xAxis: {
-      type: 'category',
-      data: dates,
-      axisLabel: { color: css('--muted') || '#8b9099', fontSize: 11 },
-      axisLine: { lineStyle: { color: css('--line') || 'rgba(255,255,255,0.07)' } },
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        color: css('--muted') || '#8b9099',
-        fontSize: 11,
-        formatter: cfg.isPercent ? '{value}%' : '{value}',
-      },
-      axisLine: { show: false },
-      splitLine: { lineStyle: { color: css('--card') || '#13151a' } },
-      min: cfg.isPercent ? (v: { min: number }) => Math.max(40, Math.floor(v.min - 1)) : undefined,
-      max: cfg.isPercent ? (v: { max: number }) => Math.min(70, Math.ceil(v.max + 1)) : undefined,
-    },
-    series: [
-      {
-        name: cfg.label,
-        type: 'line',
-        data: progress.value.map(p => cfg.getValue(p)),
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 5,
-        lineStyle: { color: cfg.color, width: 2 },
-        itemStyle: { color: cfg.color },
-        areaStyle: { color: cfg.areaColor },
-      },
-    ],
-  };
 });
-
-async function sync() {
-  syncing.value = true;
-  // Clear both in-memory WG API cache and the SQLite player_info cache so
-  // fetchPlayerInfo() always hits the WG API and returns fresh data.
-  await Promise.all([window.api.clearMemCache(), window.api.clearPlayerInfoCache()]);
-  await Promise.all([
-    tanksStore.fetchTankList(),
-    recentBattlesRef.value?.scan(),
-  ]);
-  await playerStore.fetchPlayerInfo();
-  [progress.value, recentStats.value] = await Promise.all([
-    window.api.getProgress(),
-    window.api.getRecentStats(),
-  ]);
-  syncing.value = false;
+const earlyOnly = ref(false);
+function toggleEarly() {
+  earlyOnly.value = !earlyOnly.value;
+  log.value?.resetScroll();
+  void load();
 }
-
-onMounted(async () => {
-  [progress.value, recentStats.value] = await Promise.all([
-    window.api.getProgress(),
-    window.api.getRecentStats(),
-  ]);
-  if (tanksStore.tankList.length === 0) {
-    await tanksStore.fetchTankList();
-  }
+const compactScreen = window.matchMedia('(max-height: 840px)');
+const preference = ref(localStorage.getItem('hd-chart'));
+const compact = ref(compactScreen.matches);
+const resize = () => { compact.value = compactScreen.matches; };
+compactScreen.addEventListener('change', resize);
+onBeforeUnmount(() => compactScreen.removeEventListener('change', resize));
+const hidden = computed(() => preference.value == null ? compact.value : preference.value === 'hidden');
+function toggle() {
+  preference.value = hidden.value ? 'visible' : 'hidden';
+  localStorage.setItem('hd-chart', preference.value);
+}
+const { run } = useGoal();
+const training = ref(false);
+const sample = ref<HTMLElement>();
+let restoreSampleFocus = false;
+const log = ref<InstanceType<typeof RecentBattles>>();
+const limit = 20;
+const filters = ref<SessionQuery>({ period: 'last' });
+const sort = ref<SessionSort>('playedAt'),
+  ascending = ref(false);
+const library = computed(() => filters.value.period === 'library');
+const libraryNote = 'Includes battles with unknown modes. Ratings require a known Random Battle and expected values.';
+const otherModes = ref(false);
+const stats = computed(() => (filters.value.reportsOnly ? review.value?.reports : review.value?.combined));
+const single = computed(() => !library.value && review.value?.count === 1 ? latest.value : undefined);
+const counters = computed(() => review.value ? review.value.combined.battles - review.value.reports.battles : 0);
+const missing = computed(() => review.value ? review.value.total - review.value.combined.battles : 0);
+const showCoachRecovery = computed(() => {
+  const r = review.value;
+  if (!r || earlyOnly.value || filters.value.reportsOnly) return false;
+  if (library.value) return r.rows.some(b => isCoachBattle(b) && !hasBattleCoach(b));
+  return r.total > r.reports.battles;
 });
-
-// Refresh battle-derived widgets when the battle database changes elsewhere
-// (Settings clear+rescan, player switch). RecentBattles reloads itself.
-useBattlesInvalidation(async () => {
-  sessionRefreshKey.value++;
-  [progress.value, recentStats.value] = await Promise.all([
-    window.api.getProgress(),
-    window.api.getRecentStats(),
-  ]);
-  if (tanksStore.tankList.length === 0) {
-    await tanksStore.fetchTankList();
+async function retryReports() {
+  const result = await scan.scan(false, true);
+  if (!result || result.errors) return;
+  if (result.added || result.backfilled) toast.scan(result);
+  else toast.show(tr('No new reports found. Coach can only review a battle if WoT saved its individual result.'));
+}
+const evidence = computed(() => {
+  const d = review.value && recommendation(review.value);
+  if (!d?.insight) return [];
+  return d.insight.family === 'opening' ? d.insight.evidenceIds : d.evidence.map((b) => b.id);
+});
+const timing = computed(() => {
+  const r = review.value;
+  if (!r?.startedAt || !r.endedAt) return '';
+  const start = date.format(r.startedAt),
+    end = date.format(r.endedAt);
+  if (start === end && clock.format(r.startedAt) === clock.format(r.endedAt))
+    return start + ' · ' + clock.format(r.startedAt);
+  return start === end
+    ? `${start} · ${clock.format(r.startedAt)}–${clock.format(r.endedAt)}`
+    : `${start} · ${clock.format(r.startedAt)} – ${end} · ${clock.format(r.endedAt)}`;
+});
+let generation = 0;
+async function load(offset = 0, anchorId?: number, jump = false) {
+  const id = ++generation;
+  const start = performance.now();
+  const version = scan.battlesVersion;
+  const full = !!filters.value.reportsOnly;
+  error.value = '';
+  loading.value = true;
+  try {
+    const result = await window.api.getSessionReview({
+      ...filters.value,
+      sort: sort.value,
+      ascending: ascending.value,
+      offset,
+      limit,
+      anchorId,
+      earlyOnly: earlyOnly.value,
+    }, language.value);
+    if (id !== generation) {
+      uiEvent('session-view', 'cancel', { version, full });
+      return;
+    }
+    review.value = result;
+    if (!result.count && !library.value && filters.value.period === 'last' && !narrowed.value) {
+      void window.api.getBattlesCount().then(count => {
+        if (id === generation) otherModes.value = count > 0;
+      }).catch(() => { /* Keep the replay folder action available. */ });
+    }
+    if (highlight.value !== focused.value?.id) highlight.value = null;
+    await nextTick();
+    if (id !== generation) return;
+    if (jump) log.value?.jump();
+    if (restoreSampleFocus && document.activeElement === document.body)
+      sample.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    restoreSampleFocus = false;
+    const match = result.count === (full ? result.reports.battles : result.total)
+      && (!full || result.rows.every(hasBattleCoach)) && result.rows.every(b =>
+        (!filters.value.tankKey || b.tankKey === filters.value.tankKey) &&
+        (!filters.value.mapName || b.mapName === filters.value.mapName));
+    uiEvent('session-view', !match ? 'warn' : result.count ? 'ok' : 'empty', {
+      route: '/', version, full, match, count: result.count, total: result.total, durationMs: Math.round(performance.now() - start),
+    });
+  } catch (e) {
+    uiEvent('session-view', id === generation ? 'error' : 'cancel', { version, full });
+    if (id === generation) error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (id === generation) loading.value = false;
   }
+}
+function refresh() {
+  const r = review.value;
+  void load(r?.offset ?? 0, r && (r.offset || log.value?.scrolled()) ? r.rows[0]?.id : undefined);
+}
+function changeSort(key: SessionSort) {
+  ascending.value = key === sort.value ? !ascending.value : ['tankName', 'mapName', 'result'].includes(key);
+  sort.value = key;
+  log.value?.resetScroll();
+  void load();
+}
+function selectPeriod(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  const option = periods.find(([key]) => String(key) === value);
+  if (option) choosePeriod(option[0]);
+}
+function choosePeriod(period: SessionPeriod, reset = false) {
+  const keep = !reset && period !== 'library';
+  void router.push({
+    path: '/',
+    query: {
+      period: String(period),
+      tank: keep ? filters.value.tankKey : undefined,
+      map: keep ? filters.value.mapName : undefined,
+      reports: keep && filters.value.reportsOnly ? '1' : undefined,
+    },
+  });
+}
+function tank(key: string) {
+  void router.push({ path: '/', query: { ...route.query, tank: key || undefined } });
+}
+function reports() {
+  restoreSampleFocus = true;
+  info.value = undefined;
+  void router.push({
+    path: '/',
+    query: { ...route.query, reports: filters.value.reportsOnly ? undefined : '1' },
+  });
+}
+const activeFilters = computed(() => {
+  const f = filters.value;
+  return [
+    f.mapName ? normalizeMapName(f.mapName) : '',
+    f.day,
+    f.fromMs && Number.isFinite(new Date(f.fromMs).getTime()) ? tr('Since ') + date.format(f.fromMs) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+});
+const narrowed = computed(() => !!(activeFilters.value || filters.value.tankKey || filters.value.reportsOnly
+  || filters.value.sessionStart || typeof filters.value.period === 'number'));
+const { markSeen } = useBattlesInvalidation(refresh);
+let initialized = '';
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.path !== '/' || initialized === route.fullPath) return;
+    initialized = route.fullPath;
+    // A changed route already loads the latest version on reactivation.
+    markSeen();
+    const q = route.query;
+    const text = (k: string) => (typeof q[k] === 'string' && q[k] ? String(q[k]) : undefined);
+    const period = periods.find(([k]) => String(k) === q.period)?.[0] ?? 'last';
+    filters.value = {
+      period,
+      tankKey: text('tank'),
+      mapName: text('map'),
+      day: text('day'),
+      sessionStart: Number(q.session) || undefined,
+      fromMs: Number(q.fromMs) || undefined,
+      reportsOnly: period !== 'library' && q.reports === '1',
+    };
+    earlyOnly.value = false;
+    otherModes.value = false;
+    highlight.value = null;
+    review.value = null;
+    info.value = undefined;
+    training.value = false;
+    selected.value = null;
+    void load();
+  },
+  { immediate: true },
+);
+onDeactivated(() => {
+  training.value = false;
+  info.value = undefined;
+  selected.value = null;
 });
 </script>
 
 <template>
-  <div class="p-6 w-full">
-    <!-- Header -->
-    <div class="flex items-center justify-between mb-6">
-      <div>
-        <h2 class="text-2xl font-bold text-fg">Dashboard</h2>
-        <p class="text-sm text-muted mt-0.5">Overview of your stats</p>
+  <div class="page" :aria-busy="loading">
+    <nav v-if="review?.count && !library" class="shortcuts" :aria-label="$t('Session shortcuts')">
+      <button class="btn" @click="training = true">{{ $t('Skip to training') }}</button>
+      <button v-if="!single" class="btn" @click="log?.focusLog()">{{ $t('Skip to battle log') }}</button>
+    </nav>
+    <header class="page-head">
+      <div class="tools">
+        <h2>{{ library ? $t('Replay library') : filters.sessionStart ? $t('Saved session') : $t('Session review') }}</h2>
+        <p
+          class="note"
+          :title="
+            filters.period === 'last' || filters.sessionStart
+              ? $t('A new session starts after a gap of over 30 minutes between Random Battle starts.')
+              : $t('Battle times for the selected filters, including the final battle’s duration.')
+          "
+        >
+          {{ timing }}
+        </p>
       </div>
-      <button
-        @click="sync"
-        :disabled="syncing"
-        class="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
-        style="background: var(--gold-bg); color: var(--gold); border: 1px solid var(--gold)44"
-      >
-        <span :class="syncing ? 'animate-spin inline-block' : ''">↻</span>
-        {{ syncing ? 'Syncing...' : 'Sync WG Data' }}
+      <div class="tools filters">
+        <select
+          class="field"
+          :aria-label="$t('Period')"
+          :value="filters.sessionStart || filters.day || filters.fromMs ? 'custom' : filters.period"
+          @change="selectPeriod"
+        >
+          <option v-if="filters.sessionStart || filters.day || filters.fromMs" disabled value="custom">
+            {{ filters.sessionStart ? $t('Saved session') : filters.day ? $t('Selected day') : $t('Custom range') }}
+          </option>
+          <option v-for="[key, label] of periods" :key="key" :value="key">{{ $t(label) }}</option>
+        </select>
+        <select
+          class="field"
+          :aria-label="$t('Tank')"
+          :value="filters.tankKey ?? ''"
+          @change="tank(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">{{ $t('All tanks') }}</option>
+          <option
+            v-if="filters.tankKey && !review?.tanks.some((t) => t.key === filters.tankKey)"
+            :value="filters.tankKey"
+          >
+            {{ filters.tankKey }}
+          </option>
+          <option v-for="t of review?.tanks" :key="t.key" :value="t.key">{{ t.name }}</option>
+        </select>
+        <button v-if="!library && review?.total && stats" class="action" @click="info = 'details'">
+          {{ $t('Details') }} <Icon name="chev" class="w-3" />
+        </button>
+      </div>
+    </header>
+    <div v-if="activeFilters || filters.sessionStart" class="tools mb-2">
+      <router-link v-if="filters.sessionStart" class="action" to="/">{{ $t('Back to last session') }}</router-link>
+      <template v-if="activeFilters">
+        <b>{{ $t(activeFilters) }}</b>
+        <button class="action" @click="choosePeriod(filters.period, true)">{{ $t('Clear filters ×') }}</button>
+      </template>
+    </div>
+    <div v-if="error" class="error-line" role="alert">
+      {{ $t(error) }} <button class="btn" @click="refresh">{{ $t('Retry') }}</button>
+    </div>
+    <div v-else-if="!review" class="dim" role="status">{{ $t('Reading your battles…') }}</div>
+    <template v-else-if="review.count || (filters.reportsOnly && review.total)">
+      <SessionCard v-if="stats?.battles && !library && !single" :review="review" :filters="filters" />
+      <p v-if="library && !showCoachRecovery" class="note library-note">
+        {{ $t(libraryNote) }}
+      </p>
+      <div v-if="!library" class="tools sample">
+        <div v-if="review.total > 1 || filters.reportsOnly" ref="sample" class="tabs" role="group" :aria-label="$t('Results to include')">
+          <button :aria-pressed="!filters.reportsOnly" @click="filters.reportsOnly && reports()">
+            {{ $t('All') }} · {{ number(review.total) }}
+          </button>
+          <button :aria-pressed="!!filters.reportsOnly" :disabled="!review.reports.battles" @click="!filters.reportsOnly && reports()">
+            {{ $t('Full reports') }} · {{ number(review.reports.battles) }}
+          </button>
+        </div>
+        <span v-if="!single && !filters.reportsOnly && counters" class="note">
+          {{ $t('{0} from counters (≈)', number(counters)) }}
+        </span>
+        <span v-if="!single && !filters.reportsOnly && missing" class="tools note text-gold">
+          <Icon name="alert" /> {{ number(missing) }} {{ $t('unresolved') }}
+        </span>
+        <span v-if="review.lastChange && latest" class="note">
+          {{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
+        </span>
+        <button class="action coach-rule" aria-haspopup="dialog" @click="explainCoach()">
+          <Icon name="info" /> {{ $t('When does the coach work?') }}
+        </button>
+        <button v-if="!run" class="action ml-auto chosen" @click="training = true">
+          <Icon name="coach" /> {{ $t('Tips and training') }} <Icon name="chev" />
+        </button>
+      </div>
+      <div v-if="showCoachRecovery" class="coach-recovery">
+        <Icon name="coach" class="text-gold" />
+        <p>
+          {{ library ? $t('If Coach is unavailable for a Random Battle,') : $t('If the Coach option is unavailable,') }}
+          <strong>{{ $t('try opening that battle’s result in the WoT garage.') }}</strong> <span>{{
+            config.config?.autoRefresh === false ? $t('Then scan again.') : $t('Wait for the next scan.')
+          }}</span>
+        </p>
+        <button class="btn ml-auto" :disabled="scan.scanning" @click="retryReports">
+          <Icon name="scan" /> {{ scan.scanning ? $t('Scanning…') : $t('Retry scan') }}
+        </button>
+      </div>
+      <button v-if="run && !library" class="tools drill" @click="training = true">
+        <Icon name="pin" /> {{ run.finished ? $t('Completed') : $t('Active drill') }} · {{ run.battles.length }}/5
+        <b>{{ run.goal.name }} · {{ criterion(run.goal) }}</b><Icon name="chev" class="ml-auto" />
       </button>
-    </div>
-
-    <!-- Error -->
-    <div v-if="playerStore.error || tanksStore.error"
-         class="mb-4 px-4 py-3 rounded-lg text-sm"
-         style="color: var(--error-fg); background: var(--error-bg); border: 1px solid var(--error-border)">
-      {{ playerStore.error || tanksStore.error }}
-    </div>
-
-    <!-- Main grid: [left stats + session] [right recent battles] -->
-    <div class="grid gap-6 mb-6 items-start" style="grid-template-columns: minmax(0, 2fr) minmax(0, 3fr)">
-      <!-- Left column -->
-      <div class="flex flex-col gap-4 min-w-0">
-        <!-- 2x2 stat tiles -->
-        <div v-if="playerStore.playerInfo" class="grid grid-cols-2 gap-3">
-          <StatCard title="Total battles" :value="playerStore.playerInfo.statistics.battles.toLocaleString('en-US')" subtitle="all tanks" />
-          <StatCard title="Win Rate" :value="winRate" :color="getWrColor(parseFloat(winRate))" />
-          <StatCard
-            title="WN8"
-            :value="overallWn8"
-            :color="getWn8Color(overallWn8)"
-            :subtitle="recentStats && recentStats.wn8 > 0 ? `Recent ${recentStats.battles.toLocaleString('en-US')}: ${recentStats.wn8}` : undefined"
-          />
-          <StatCard
-            title="WNX"
-            :value="overallWnx"
-            :color="getWn8Color(overallWnx)"
-            :subtitle="recentStats && recentStats.wnx > 0 ? `Recent ${recentStats.battles.toLocaleString('en-US')}: ${recentStats.wnx}` : 'with assist'"
-          />
+      <p v-if="!review.count" class="blank">
+        {{ $t('No full reports here yet. Select All to see counters and pending results.') }}
+      </p>
+      <section v-else-if="single" class="single" :aria-label="$t('Battle log')">
+        <div class="spread">
+          <h3 class="section-title">{{ single.tankName }} · {{ normalizeMapName(single.mapName) }}</h3>
+          <b class="uppercase" :class="single.result">{{ $t(battleStatus(single, scan.lastScan || Date.now())) }}</b>
         </div>
-        <div v-else-if="playerStore.loading" class="grid grid-cols-2 gap-3">
-          <div v-for="i in 4" :key="i" class="bg-card border border-line rounded-xl p-4 animate-pulse">
-            <div class="h-3 bg-sub rounded w-1/2 mb-2"></div>
-            <div class="h-8 bg-sub rounded w-3/4"></div>
-          </div>
+        <div class="tools note my-2">
+          <span>{{ clock.format(single.playedAt) }}</span>
+          <span v-if="single.markOfMastery" class="text-gold">{{ $t(masteryLabel(single.markOfMastery)) }}</span>
+          <span v-if="single.source === 'report'">{{ $t('Garage') }}</span>
+          <span v-else-if="single.source === 'replay'">{{ $t('Replay') }}</span>
+          <span v-if="battleTimes(single) !== '—'">{{ $t('Alive / Battle') }} · {{ battleTimes(single) }}</span>
         </div>
-
-        <!-- Session card -->
-        <SessionCard :snapshots="progress" :current-wnx="overallWnx" :syncing="syncing" :refresh-key="sessionRefreshKey" />
-
-        <!-- Progress chart -->
-        <div class="bg-card border border-line rounded-xl" style="box-shadow: 0 4px 20px rgba(0,0,0,0.25)">
-          <div class="px-5 py-4 border-b border-line flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-fg">Progress over time</h3>
-            <div class="flex gap-1 bg-sub border border-line rounded-lg p-0.5">
-              <button
-                v-for="m in (['wn8', 'wnx', 'wr'] as const)"
-                :key="m"
-                @click="selectedMetric = m"
-                class="px-2.5 py-0.5 text-xs rounded-md transition-colors"
-                :class="selectedMetric === m ? 'bg-gold-bg text-gold' : 'text-muted hover:text-fg'"
-              >
-                {{ METRIC_CONFIG[m].label }}
-              </button>
-            </div>
-          </div>
-          <div v-if="chartOption" class="px-2 pt-3 pb-1">
-            <VChart :option="chartOption" :autoresize="true" style="height: 200px" />
-            <div v-if="progressDelta" class="px-3 pt-1 pb-2 flex items-center gap-1.5">
-              <span
-                class="text-sm font-medium"
-                :style="{ color: progressDelta.delta >= 0 ? '#34d399' : '#f87171' }"
-              >{{ progressDelta.label }}</span>
-              <span class="text-xs text-faint">since first sync</span>
-              <span class="text-xs text-faint ml-auto">{{ progress.length }} sync{{ progress.length !== 1 ? 's' : '' }}</span>
-            </div>
-          </div>
-          <div v-else class="px-5 py-8 text-center">
-            <p class="text-sm text-muted">No progress data yet</p>
-            <p class="text-xs text-faint mt-1">Click "Sync WG Data" a few times after playing to see your progress chart.</p>
-          </div>
+        <SessionCard v-if="stats?.battles" :review="review" :filters="filters" />
+        <div class="tools mt-3">
+          <button class="btn stats" @click="openBattle(single, 'stats')">
+            <Icon name="session" />{{ $t(single.result === 'incomplete' ? 'Details' : 'Statistics') }}
+          </button>
+          <button v-if="hasBattleCoach(single)" class="btn primary coach" @click="openBattle(single, 'coach')">
+            <Icon name="coach" />{{ $t('Coach') }}
+          </button>
+          <template v-else>
+            <button class="btn coach-help" aria-haspopup="dialog" @click="explainCoach(single)">
+              <Icon name="info" /> {{ $t('Coach') }}
+            </button>
+            <p class="note">{{ $t(battleCoachHint(single, scan.lastScan || Date.now())) }}</p>
+          </template>
+          <router-link class="action ml-auto" to="/?period=library">{{ $t('All battles') }} <Icon name="next" /></router-link>
         </div>
+      </section>
+      <template v-else>
+        <BattleChart
+          v-if="!hidden && !library && review.chart.some((b) => b.result !== 'incomplete')"
+          :review="review"
+          :highlight="focused?.id ?? null"
+          :evidence="evidence"
+          @focus="highlight = $event"
+          @open="openBattle"
+        />
+        <RecentBattles
+          ref="log"
+          :review="review"
+          :sort="sort"
+          :ascending="ascending"
+          :loading="loading"
+          :limit="limit"
+          :hidden="hidden"
+          :library="library"
+          :early-only="earlyOnly"
+          :highlight="focused?.id ?? null"
+          :evidence="evidence"
+          @filter="toggleEarly"
+          @coach-help="explainCoach"
+          @open="openBattle"
+          @sort="changeSort"
+          @focus="highlight = $event"
+          @toggle="toggle"
+          @page="load($event, undefined, true)"
+        />
+      </template>
+      <p v-if="library && showCoachRecovery" class="note mt-2">{{ $t(libraryNote) }}</p>
+      <p v-if="!library && stats?.wnxFallback" class="note mt-2">* {{ $t('Tomato.gg uses fallback values for some tanks in this sample.') }}</p>
+      <p v-if="!library && stats?.battles && !stats.rated" class="note mt-2">
+        {{ review.expectedAt == null
+          ? $t('WN8 needs XVM values. Choose Sync WG data in the player menu when online.')
+          : $t('WN8 unavailable. No selected results match a tank with known XVM values.') }}
+      </p>
+      <p v-if="!library && stats?.battles && stats.wnxRated < stats.battles" class="note mt-2">
+        {{ $t('WNX covers {0} of {1} results. The remaining battles lack complete data or matching tank values.', stats.wnxRated, stats.battles) }}
+      </p>
+    </template>
+    <section v-else-if="!scan.error" class="blank empty">
+      <img src="../assets/ridge.svg" alt="" />
+      <h3>{{ scan.scanning ? $t('Reading your replays…') : $t('No matching battles') }}</h3>
+      <p>
+        {{
+          narrowed
+            ? $t('Clear your filters or try a longer period.')
+            : otherModes
+              ? $t('The library also includes battles outside Random Battles.')
+              : $t('In World of Tanks, enable recording for all battles and finish a Random Battle.')
+        }}
+      </p>
+      <div class="tools justify-center mt-4">
+        <button v-if="narrowed" class="btn primary" @click="router.push('/')">
+          {{ $t('Last session') }}
+        </button>
+        <button v-else-if="otherModes" class="btn primary" @click="choosePeriod('library')">{{ $t('Browse all modes') }}</button>
+        <router-link v-else class="btn primary" to="/settings">{{ $t('Check replay folder') }}</router-link>
       </div>
-
-      <!-- Right column: Recent Battles -->
-      <RecentBattles ref="recentBattles" @scanned="sessionRefreshKey++" />
-    </div>
+    </section>
+    <PanelDialog
+      v-if="info === 'details' && review && stats"
+      :title="$t('Details · What counts in this selection?')"
+      @close="info = undefined"
+    >
+      <div class="space-y-3">
+        <p><b>{{ $t('When does the coach work?') }}</b> {{ $t('The coach reviews single-vehicle Random Battles with a full result from a replay or the garage.') }}</p>
+        <p v-if="stats.rated && !review.reports.rated">{{ $t('WN8 lab needs a full Random Battle report with matching XVM values. Counter estimates cannot be simulated.') }}</p>
+        <SessionDetails v-if="stats.battles" :stats="stats" :full="review.reports.battles" :estimated="!filters.reportsOnly && review.wnxEstimated" />
+        <p>
+          {{ $t('Random Battles only. A gap of more than 30 minutes between starts separates sessions. Day filters use local time.') }}
+        </p>
+        <p>
+          <b>{{ number(review.reports.battles) }} {{ $noun(review.reports.battles, 'full report') }}</b> {{ $t('from replays or the garage. These power training, comparisons and session credit totals.') }}
+        </p>
+        <p v-if="counters">
+          <b>{{ number(counters) }} {{ $t('recovered') }}</b> {{ $t('from tank counters. Group totals are included only if the entire group fits. Individual results may still show as pending.') }}
+        </p>
+        <p v-if="missing">
+          <b>{{ number(missing) }} {{ $t('unresolved') }}</b> {{ $t('and excluded from totals.') }}
+        </p>
+        <p>
+          <b>{{ number(stats.rated) }} {{ $t('rated.') }}</b> {{ $t('WN8 uses totals for tanks with known expected values. Changes compare the last session with and without the latest battle in the filter when all reports are complete.') }}
+        </p>
+        <p>
+          {{
+            review.expectedAt
+              ? $t('XVM values saved ') + date.format(review.expectedAt)
+              : $t('No XVM table saved yet. Sync public stats when online.')
+          }}
+        </p>
+        <p v-if="review.wnxUpdatedAt">
+          WNX · {{ stats.wnxRated }}/{{ review.count }} · Tomato.gg · {{ date.format(review.wnxUpdatedAt) }}
+        </p>
+        <router-link v-if="missing" to="/settings#diagnostics" class="action">{{ $t('Diagnostics') }} <Icon name="next" /></router-link>
+      </div>
+    </PanelDialog>
+    <PanelDialog v-if="training && review" :title="$t('Tips and training')" @close="training = false">
+      <NextBattle :review="review" @open="openBattle" @select="tank(filters.tankKey === $event ? '' : $event)" />
+    </PanelDialog>
+    <CoachAvailability
+      v-if="info === 'coach'"
+      :battle="selected"
+      @close="closeCoachHelp"
+      @open="info = undefined; openBattle($event, 'coach')"
+    />
+    <BattleDebriefModal v-else-if="selected" :battle="selected" :initial-view="initialView" @close="selected = null" />
   </div>
 </template>
+<style scoped>
+.shortcuts:not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.shortcuts:focus-within {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+}
+.sample {
+  gap: 8px 14px;
+  min-height: 46px;
+}
+.sample .tabs { background: var(--sub); }
+.sample .tabs button { min-height: 36px; }
+.sample .tabs [aria-pressed='true'] { background: var(--gold-bg); }
+.sample .action { min-height: 36px; }
+.coach-recovery, .library-note {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+.coach-recovery {
+  gap: 8px;
+  padding: 2px 6px 2px 10px;
+  border-left: 3px solid var(--gold);
+  background: var(--gold-bg);
+  font-size: 13px;
+  line-height: 18px;
+}
+.coach-recovery span { display: inline-block; }
+.coach-recovery button {
+  min-height: 34px;
+  flex-shrink: 0;
+  padding-inline: 10px;
+  background: var(--card);
+}
+.drill {
+  min-height: 40px;
+  width: 100%;
+  color: var(--gold);
+  background: var(--gold-bg);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.drill b { color: var(--fg); }
+.single {
+  border-top: 3px solid var(--gold);
+  background: var(--card);
+  padding: clamp(14px, 1.3vw, 22px);
+}
+.single .note { gap: 18px; }
+select {
+  max-width: 180px;
+  padding-inline-start: 12px;
+}
+.empty img {
+  max-height: 230px;
+  margin: 0 auto 28px;
+}
+@media (max-width: 1150px) {
+  .filters, .sample { gap: 5px; }
+  .sample .tabs button { padding-inline: 9px; }
+  select { max-width: 165px; }
+  .page-head .note { font-size: 12px; }
+}
+@media (max-height: 650px) {
+  .page { padding-top: 6px; }
+  .page-head { margin-bottom: 6px; }
+  .page-head :is(select, .action) { min-height: 36px; }
+  .sample { min-height: 40px; }
+}
+</style>

@@ -24,11 +24,11 @@ const TYPE_CLASSES: Record<string, string> = {
           role="status"
           :class="['flex items-start gap-3 px-4 py-3 rounded-xl border shadow-xl backdrop-blur text-sm', TYPE_CLASSES[t.type]]"
         >
-          <span class="flex-1 whitespace-pre-line leading-snug">{{ t.message }}</span>
+          <span class="flex-1 whitespace-pre-line leading-snug">{{ $t(t.message) }}</span>
           <button
             @click="toastStore.dismiss(t.id)"
             class="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
-            aria-label="Dismiss notification"
+            :aria-label="$t('Dismiss notification')"
           >
             ✕
           </button>

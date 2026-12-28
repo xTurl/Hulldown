@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+## v1.13.0
+
+**Features**
+
+- Coach now runs on your computer. The shared AI service has shut down. You can read archived reports, remove a previously saved Claude key in Settings and review new battles without an AI account.
+- Switch between English and Polish during setup or from the player menu. News and archived reports keep their original language.
+- Session shows the contribution of the latest battle, rating coverage and a suggested drill. Use the arrow keys to inspect the chart or filter the log to early destructions without changing the session summary.
+- Open Statistics for the figures or Coach for a review of a single-vehicle Random Battle. Supported recordings show your route, firing positions, incoming hits, damage by opponent and key moments.
+- Coach links advice about openings, shooting, maps and strengths in a loss to the relevant battles. Choose your last session, seven days or thirty days.
+- Follow five battles in Monitor, inspect earlier results and start a drill there. Completed sets keep their original scores and comparisons by account and region. History lets you review corrections or repeat a goal. Ending or replacing a drill with attempts asks for confirmation.
+- The WN8 and WNX lab lets you change past results or plan the next 5, 10 or 20 battles. Check coverage and try a damage target in training. WNX uses Tomato.gg values and marks fallback ratings.
+- Tanks keeps your chosen period across details, maps and battle history. Damage drops flags declines against previous reports. Compare WG careers uses lifetime results for both vehicles.
+- Press Ctrl+Shift+M to mark a problem. Preview and save a local diagnostic report in Settings. You choose whether to share it.
+- Run the Linux x64 build directly from its extracted folder or add it to the desktop menu. News now includes regional events and game updates.
+
+**Battle recovery and fixes**
+
+- After an early return to the garage, scans can fill the original entry from a matching garage report or a completed replay. Tank counters can provide estimates. Only full individual Random Battle results unlock Coach and count toward drills.
+- Conflicting vehicles, arena IDs, maps and ambiguous garage matches are rejected. A malformed file no longer blocks nearby replays. Scanning again preserves history, recalculates estimates and withdraws inconsistent ones.
+- All modes combines the vehicles in each Frontline battle. Rescanning with the original replay corrects earlier single-vehicle results. Older battles with an unknown mode remain available in the library.
+- Select a verified player in a shared replay folder. Setup can back up damaged settings and recover existing history. Hulldown checks a replacement folder before saving it.
+- Career assistance rounds the combined average once. Sync WG data can retry XVM immediately. Career ratings and new chart points include coverage. Clearing downloaded stats preserves advice and progress and discards late responses.
+- Session keeps chart markers visible on wide samples. Trends supports keyboard navigation, includes other costs in the credit summary and uses a fixed win-rate scale for maps.
+- The updater selects the Windows x64 installer or the matching Linux ZIP for the new version. If the file is missing, it offers the release page. Windows packaging checks use native paths and Linux ZIP creation no longer requires a system zip executable.
+
+## v1.12.2
+
+**Fixes**
+
+- Windows postinstall no longer fails when rebuilding native modules in CI
+- TypeScript build fixed for packaged module path setup (`Module.globalPaths`)
+
+## v1.12.1
+
+**Fixes**
+
+- Abandoned battles get damage, result, XP, and WN8/WNX stats from the Wargaming API when the replay has no result block
+- Backfill finds the correct pre-battle WG snapshot even after repeated scans
+- Packaged builds load `better-sqlite3` from extraResource; native deps rebuilt before packaging
+
+## v1.12.0
+
 **Features**
 
 - AI features (battle debrief, weekly coach, tank tips) now work out of the box for every user via a free built-in AI proxy — a Cloudflare Worker in front of Groq, rate-limited per anonymous device and globally (see `worker/README.md`). Adding a Claude API key in Settings is now optional and bypasses the proxy for unlimited, higher-quality analysis.

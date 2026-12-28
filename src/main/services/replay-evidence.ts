@@ -1,0 +1,161 @@
+import { z } from 'zod';
+
+// Read only the optional fields in the result JSON. No account IDs, names,
+// chat or raw roster records are retained. The per-battle IDs used to join
+// the two rosters are unrelated to the player's account ID.
+const count = z.int().nonnegative();
+const id = z.int().positive();
+const team = z.union([z.literal(1), z.literal(2)]);
+const tag = z.string().max(100).regex(/^[a-z]+:[A-Za-z0-9_.-]+$/);
+const tank = z.object({ key: tag, tankId: id });
+const duel = tank.extend({ dealt: count, taken: count, hits: count, pens: count, incoming: count });
+const moment = z.object({
+  kind: z.enum(['kill', 'alone', 'death']), time: id, tank: tank.optional(),
+  allies: count.max(15), enemies: count.max(15),
+});
+export const evidenceSchema = z.object({
+  exposure: z.object({ maxHp: id, unseen: count }).optional(),
+  duels: z.array(duel).max(15).optional(),
+  moments: z.array(moment).max(17).optional(),
+});
+export type ReplayEvidence = z.infer<typeof evidenceSchema>;
+
+const personalSchema = z.object({
+  accountDBID: id, team, typeCompDescr: id, health: z.int(), lifeTime: count,
+  kills: count, damageDealt: count, damageReceived: count, directEnemyHits: count, piercings: count,
+});
+type Personal = z.infer<typeof personalSchema>;
+const vehicle = z.object({
+  accountDBID: id, typeCompDescr: id, team, health: z.int(), lifeTime: count, killerID: count,
+});
+const rosterRow = z.object({ team, vehicleType: tag });
+const death = z.object({
+  deathInfo: z.object({ victimID: id, killerID: count }),
+  events: z.object({ deathOrder: id }),
+});
+const detail = z.object({
+  damageDealt: count, damageReceived: count, directHits: count, piercings: count, directHitsReceived: count,
+});
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+type Entry = z.infer<typeof vehicle> & { tank: z.infer<typeof tank>; info: Record<string, unknown> };
+
+function readRoster(results: unknown, roster: unknown, player: Personal) {
+  if (!object(results) || !object(roster) || Object.keys(results).length !== 30 || Object.keys(roster).length !== 30) return;
+  const rows = new Map<number, Entry>();
+  let own: number | undefined;
+  let allies = 0;
+  for (const [key, list] of Object.entries(results)) {
+    const index = Number(key);
+    const info = roster[key];
+    if (!Number.isSafeInteger(index) || index <= 0 || String(index) !== key ||
+        !object(info) || !Array.isArray(list) || list.length !== 1) return;
+    const result = vehicle.safeParse(list[0]).data;
+    const label = rosterRow.safeParse(info).data;
+    if (!result || !label || result.team !== label.team) return;
+    if (result.team === player.team) allies++;
+    if (result.accountDBID === player.accountDBID) {
+      if (own || result.team !== player.team || result.typeCompDescr !== player.typeCompDescr ||
+          result.health !== player.health || result.lifeTime !== player.lifeTime) return;
+      own = index;
+    }
+    rows.set(index, { ...result, info, tank: { key: label.vehicleType, tankId: result.typeCompDescr } });
+  }
+  if (own && allies === 15) return { rows, own };
+}
+
+export type Opponents = Map<number, z.infer<typeof duel>>;
+
+function readDuels(details: unknown, rows: Map<number, Entry>, player: Personal) {
+  if (!object(details) || Object.keys(details).length > 30) return;
+  const duels: Opponents = new Map();
+  for (const [key, value] of Object.entries(details)) {
+    // Random battles use a (vehicle ID, respawn index) pair.
+    const match = /^\(([1-9]\d{0,15}), 0\)$/.exec(key);
+    const target = match && rows.get(Number(match[1]));
+    if (!target) return;
+    if (target.team === player.team) continue;
+    const row = detail.safeParse(value).data;
+    if (!row || row.piercings > row.directHits) return;
+    if (row.damageDealt || row.damageReceived || row.directHits || row.directHitsReceived) {
+      duels.set(Number(match[1]), { ...target.tank, dealt: row.damageDealt, taken: row.damageReceived,
+        hits: row.directHits, pens: row.piercings, incoming: row.directHitsReceived });
+    }
+  }
+  const total = (key: 'dealt' | 'taken' | 'hits' | 'pens') => [...duels.values()].reduce((sum, d) => sum + d[key], 0);
+  if (duels.size && total('dealt') === player.damageDealt && total('taken') === player.damageReceived &&
+      total('hits') === player.directEnemyHits && total('pens') === player.piercings) return duels;
+}
+
+// Only the short-lived recording worker needs battle-local IDs.
+export function recordingOpponents(personal: unknown, owner: number, results: unknown, roster: unknown) {
+  if (!object(personal)) return;
+  const player = personalSchema.safeParse(personal).data;
+  const maxHp = id.safeParse(personal.maxHealth).data;
+  if (!player || player.accountDBID !== owner || !maxHp ||
+      maxHp - player.damageReceived !== Math.max(player.health, 0)) return;
+  const matched = readRoster(results, roster, player);
+  if (matched) return readDuels(personal.details, matched.rows, player);
+}
+
+function readMoments(rows: Map<number, Entry>, own: number, player: Personal, duration: number) {
+  const deaths: { order: number; index: number; victim: Entry }[] = [];
+  for (const [index, victim] of rows) {
+    if (victim.health > 0) {
+      if (victim.info.deathInfo != null) return;
+      continue;
+    }
+    const row = death.safeParse(victim.info).data;
+    if (!row || row.deathInfo.victimID !== index || row.deathInfo.killerID !== victim.killerID ||
+        !victim.lifeTime || victim.lifeTime > duration) return;
+    deaths.push({ order: row.events.deathOrder, index, victim });
+  }
+  // Life times can tie. Use the recorded order, never a roster/ID sort.
+  deaths.sort((a, b) => a.order - b.order);
+  let allies = 15, enemies = 15, alive = true, kills = 0;
+  const moments: z.infer<typeof moment>[] = [];
+  for (const [i, { order, index, victim }] of deaths.entries()) {
+    const time = victim.lifeTime;
+    if (order !== i + 1 || (i && time < deaths[i - 1].victim.lifeTime)) return;
+    const friendly = victim.team === player.team;
+    if (friendly) allies--;
+    else enemies--;
+    if (index === own) {
+      alive = false;
+      const killer = rows.get(victim.killerID);
+      const tank = killer && killer.team !== player.team ? killer.tank : undefined;
+      moments.push({ kind: 'death', tank, time, allies, enemies });
+    } else if (friendly && alive && allies === 1 && enemies > 0) {
+      moments.push({ kind: 'alone', time, allies, enemies });
+    } else if (!friendly && victim.killerID === own) {
+      kills++;
+      moments.push({ kind: 'kill', tank: victim.tank, time, allies, enemies });
+    }
+  }
+  if (kills === player.kills && moments.length) return moments;
+}
+
+export function readReplayEvidence(personal: unknown, owner: number, results: unknown, roster: unknown,
+  duration: number): ReplayEvidence | undefined {
+  if (!object(personal)) return;
+  const player = personalSchema.safeParse(personal).data;
+  if (!player || player.accountDBID !== owner) return;
+  const maxHp = id.safeParse(personal.maxHealth).data;
+  const unseen = count.safeParse(personal.damageReceivedFromInvisibles).data;
+  const evidence: ReplayEvidence = {};
+  if (maxHp && unseen != null && unseen <= player.damageReceived && player.damageReceived <= maxHp &&
+      maxHp - player.damageReceived === Math.max(player.health, 0)) {
+    evidence.exposure = { maxHp, unseen };
+  }
+  const matched = readRoster(results, roster, player);
+  if (matched) {
+    const duels = readDuels(personal.details, matched.rows, player);
+    const moments = readMoments(matched.rows, matched.own, player, duration);
+    if (duels) evidence.duels = [...duels.values()];
+    if (moments) evidence.moments = moments;
+  }
+  if (Object.keys(evidence).length) return evidence;
+}

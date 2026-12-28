@@ -3,13 +3,12 @@ import { useScanStore } from '../stores/scan';
 
 /**
  * Reloads a view's battle-derived data when the central battle database
- * version changes (new battles scanned, battles cleared, player switched).
+ * version changes (scan, public sync, day rollover or player switch).
  *
  * Active views reload immediately; kept-alive (deactivated) views defer the
  * reload until they are activated again, so no work happens in the background.
  *
- * Returns `markSeen` for views that update the version themselves (e.g.
- * RecentBattles after its own scan) so they don't reload twice.
+ * Call markSeen when a route change already triggers a fresh query.
  */
 export function useBattlesInvalidation(reload: () => void) {
   const scanStore = useScanStore();
