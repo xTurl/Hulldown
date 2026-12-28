@@ -1,0 +1,78 @@
+name: Restore documented release descriptions
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/restore-release-notes.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    # One-time migration. Only the push immediately following the 1.13.0 release.
+    if: github.repository == 'xTurl/Hulldown' && github.event.before == '61d422e7b43ed41762f4d43e85d354b9207109da'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Restore only the 27 documented empty or placeholder descriptions
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        shell: python
+        run: |
+          import json, pathlib, re, subprocess, time
+
+          def api(path, payload=None):
+              cmd = ['gh', 'api', 'repos/xTurl/Hulldown-releases/releases' + path]
+              if payload:
+                  cmd += ['--method', 'PATCH', '--input', '-']
+              return json.loads(subprocess.check_output(cmd, text=True, input=json.dumps(payload) if payload else None))
+
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+          tags = """
+            v1.12.2 v1.12.0 v1.11.1 v1.11.0
+            v1.10.7 v1.10.6 v1.10.5 v1.10.4 v1.10.3 v1.10.2 v1.10.1 v1.10.0
+            v1.9.1 v1.9.0 v1.8.3 v1.8.2 v1.8.1 v1.8.0 v1.7.0 v1.6.0 v1.5.1 v1.5.0
+            v1.4.4 v1.4.3 v1.4.2 v1.4.1 v1.4.0
+          """.split()
+          changelog = pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8')
+          sections = re.split(r'^## (.+)$', changelog, flags=re.M)
+          notes = dict(zip(sections[1::2], sections[2::2]))
+          require(api('/latest')['tag_name'] == 'v1.13.0', 'Unexpected latest release')
+          releases = {r['tag_name']:r for r in api('?per_page=100')}
+          plan = []
+          for tag in tags:
+              r = releases[tag]
+              require(not r['draft'] and not r['prerelease'] and not r.get('immutable'), tag)
+              text = notes[tag].strip()
+              require(re.search(r'^- .+', text, re.M), 'Missing notes for ' + tag)
+              body = '### Changes in ' + tag + '\n\n' + text
+              if tag in ('v1.12.0', 'v1.12.2', 'v1.11.0', 'v1.11.1'):
+                  body = ('> Historical release. The shared AI service has closed. '
+                          'Use [the current version](https://github.com/xTurl/Hulldown-releases/releases/latest) '
+                          'for local coaching.\n\n') + body
+              original = (r['body'] or '').replace('\r\n', '\n').strip()
+              if original == body:
+                  continue
+              expected = ''
+              if tag in ('v1.8.2', 'v1.8.3'):
+                  expected = '# Unreleased (2026-04-11)\n\n## ' + tag[1:] + ' (2026-04-11)'
+              require(original == expected, 'Existing description for ' + tag)
+              plan.append((r, body))
+
+          for r, body in plan:
+              path = '/' + str(r['id'])
+              current = api(path)
+              require(all(current[k] == r[k] for k in ('tag_name', 'body', 'updated_at')), 'Concurrent change')
+              updated = api(path, {'body':body, 'make_latest':'false'})
+              require(updated['body'].replace('\r\n', '\n').strip() == body, 'Description mismatch')
+              require(updated['tag_name'] == r['tag_name'], 'Tag mismatch')
+              print('Verified', r['tag_name'], flush=True)
+              time.sleep(1)
+          require(api('/latest')['tag_name'] == 'v1.13.0', 'Unexpected latest release')
