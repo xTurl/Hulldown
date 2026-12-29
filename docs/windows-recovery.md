@@ -1,66 +1,81 @@
-# Test Hulldown na Windowsie
+# Recovering battle results on Windows
 
-## Jeśli coś nie działa
+[Documentation](README.md) · [Save a diagnostic report](diagnostics.md#save-a-report) · [Startup problems](#if-hulldown-will-not-open)
 
-1. W menu Hulldown wybierz **Oznacz problem** na ekranie, na którym wystąpił błąd. W otwartym raporcie możesz użyć **Ctrl+Shift+M**. Zanotuj godzinę i opisz w dwóch zdaniach, co miało się wydarzyć i co było widać.
-2. Wejdź w **Ustawienia → Diagnostyka**, wybierz **Zapisz raport diagnostyczny** i wskaż plik TXT. Możesz to zrobić od razu, nawet kiedy widzisz trwające zadanie. Po zawieszeniu otwórz Hulldown ponownie i spróbuj wyeksportować raport.
-3. Przejrzyj TXT przed ręcznym przekazaniem go osobie prowadzącej test. Dołącz krótki opis. Przy błędzie wizualnym możesz dołączyć sprawdzony zrzut samego problemu. Zachowaj u siebie profil, pliki gry, powtórki i logi systemowe.
-4. Jeśli zabrakło szczegółów, zachowaj pierwszy TXT. Włącz szczegółowe logi na 15 minut dla odpowiedniego obszaru lub całości. Przy problemie ze startem wybierz też następne uruchomienie. Powtórz czynność, oznacz problem i zapisz nowy TXT.
+## Left the battle early?
 
-## Próba wcześniejszego powrotu do garażu
+**Coach needs a full report for that specific single-vehicle Random Battle.** If you returned to the garage early, Hulldown can still recover the result when World of Tanks (WoT) makes it available later. Session totals and counter estimates alone cannot unlock the review.
 
-**Co odblokowuje Trenera?** Hulldown musi podczas skanu odczytać pełny wynik tej konkretnej bitwy losowej rozegranej jednym pojazdem. Nie musisz zostać do końca, jeśli gra udostępni taki wynik później. Najpierw poczekaj na koniec meczu. W zwykłej grze warto wtedy spróbować otworzyć wynik tej bitwy z powiadomienia w garażu WoT. Same sumy sesji nie wystarczą. Nie wiadomo jeszcze, które okno w danej wersji WoT zapisuje plik.
+1. Wait for the match to end. Try opening that battle's result from a notification in the WoT garage.
+2. Wait for the next Hulldown scan or choose **Retry scan**. In **Session**, select **All** if the filter is visible so you can see pending results and estimates.
+3. Find the battle and select **Coach**. If you see help, check your account, region and replay folder. Keep the original `.wotreplay` file and retry once the game has finished writing.
 
-### Krótki test dla gracza na Windowsie
+A missing file, an unsupported layout or several possible matches can prevent recovery. We still need to establish which WoT actions, if any, cause the client to save a report. The test below separates those actions from ordinary background updates.
 
-1. Uruchom Hulldown przed grą. Sprawdź konto, region i folder z datowanymi plikami `.wotreplay` również przy instalacji na innym dysku. Włącz zapis **wszystkich** powtórek w WoT. Zapisz wersje WoT i Hulldown, WGC lub Steam oraz strefę czasową. W Hulldown wybierz **Sesja → Wszystkie**. Włącz automatyczne skany na próby K–D.
-2. Rozegraj kontrolę K do końca. Każdy kolejny wiersz to **osobna bitwa losowa jednym czołgiem**. Po zniszczeniu wróć wcześniej do garażu. Zanotuj godzinę startu i końca meczu. Po końcu obserwuj przez podobny czas przed czynnością i po niej, najlepiej po dwa skany co 30 s. Nie otwieraj dodatkowych okien. Zapisz powrót do Hulldown, bo po dłuższej przerwie może wywołać skan.
-3. Zapisuj stan tego samego wiersza i godzinę zmiany. Użyj oznaczeń **brak wpisu / oczekiwanie / licznik / pełny z powtórki / pełny z garażu**. Jeśli pełny wynik był już wcześniej, powtórz próbę na nowej bitwie. Nie przypisuj zmiany kliknięciu bez porównania z A.
+## If Hulldown will not open
 
-| Próba | Jedyna czynność po końcu meczu | Start / koniec | Przed → po, godziny | Analiza zgodna? |
+- Record where the failure occurred. Distinguish an installer error, a shortcut that does nothing and a blank window. Include the package version, time, error code and a short excerpt with usernames and paths removed.
+- Paste `%APPDATA%\hulldown` into the File Explorer address bar. Check the modification times of `diagnostics.jsonl` and `diagnostics-state.json`. On Linux the corresponding directory is usually `~/.config/hulldown`.
+- Open the files locally in a text editor. If you cannot export a report, the last `stage` value and the final event codes are enough. Review them before sharing. Keep the profile directory, memory dumps and system logs private.
+
+An installer or runtime failure before Hulldown starts can leave no trace. Disabled logging and missing permissions can also explain missing files. If you can reopen the app, [save a diagnostic report](diagnostics.md#save-a-report).
+
+## Test an early return to the garage
+
+### Prepare the test
+
+1. Start Hulldown before launching the game. Confirm the player, region and folder containing dated `.wotreplay` files, especially if the game is on another drive. Enable recording for **All battles** in WoT.
+2. Record the WoT and Hulldown versions, the launcher (Wargaming Game Center or Steam) and your time zone. In Hulldown, select **Session → All**. Enable **Scan every 30 seconds while Hulldown is open** for trials K through D.
+3. Play a **separate single-vehicle Random Battle for each row**. Stay until the end for control K. In the other trials, return to the garage after your tank is destroyed. Record the battle start and end times.
+
+### Record the trials
+
+After the match ends, allow similar observation periods before and after each action, ideally two 30-second scans on each side. Avoid opening other windows. Note when you return to Hulldown because bringing it back into focus can trigger a scan.
+
+Follow the same row in the battle log. Record the time of each change and use one of these descriptions — **no entry**, **pending**, **counter estimate**, **full replay** or **full garage report**. If a full result appeared before the action you wanted to test, repeat that trial with a new battle. Compare with A before attributing a change to a click.
+
+| Trial | Action | Start / end | Before → after with times | Review matches? |
 |---|---|---|---|---|
-| K | Pozostań w bitwie do końca. Sprawdź wynik po skanie. | | | |
-| A | Zostań w garażu bez otwierania statystyk przez co najmniej dwa skany. | | | |
-| B | Otwórz wyłącznie statystyki całej sesji w WoT. | | | |
-| C1 | Z powiadomienia lub historii WoT otwórz wynik tej bitwy. Zostań na pierwszej zakładce. | | | |
-| C2 | W innej bitwie otwórz wynik i przejdź do szczegółów w WoT. Zapisz czasy obu kliknięć. | | | |
-| D | Otwórz tylko Sesję i Statystyki lub Szczegóły w Hulldown. | | | |
-| E | Przed bitwą wyłącz automatyczny skan. Po końcu ponów skan, otwórz wynik tej bitwy w WoT, sprawdź stan i ponów skan. Przywróć ustawienie. | | | |
+| K | Stay in the battle until it ends. Check the result after a scan. | | | |
+| A | Stay in the garage for at least two scans without opening statistics. | | | |
+| B | Open only the overall session statistics in WoT. | | | |
+| C1 | Open this battle's result from WoT notifications or history. Stay on the first tab. | | | |
+| C2 | In a new battle, open the result and switch to the detailed view in WoT. Record both click times. | | | |
+| D | Open only **Session** and **Statistics** or **Details** in Hulldown. | | | |
+| E | Turn off automatic scans **before the battle**. After the match, rescan, open that result in WoT, check the status and rescan again. Restore the original setting. | | | |
 
-4. Kliknij **Trener**. Pomoc z informacją o brakującym raporcie oznacza, że analizy jeszcze nie ma. Porównaj w analizie i statystykach mapę, czołg, godzinę, obrażenia i rezultat z grą. Sprawdź, czy wpis jest tylko jeden. Trasa i strzały wymagają osobno obsługiwanej powtórki. Liczniki i szacunki nie zaliczają treningu.
-5. Nadal brakuje wyniku? Sprawdź konto, region, folder i włączony zapis wszystkich powtórek. Zachowaj plik tej bitwy. Ponów skan, gdy gra skończy zapis. Brak pliku, nieobsługiwany format lub niejednoznaczne dopasowanie mogą uniemożliwić odzyskanie wyniku.
-6. Przy pierwszej rozbieżności naciśnij **Ctrl+Shift+M** w tym oknie. W **Ustawienia → Diagnostyka** przejrzyj raport i zapisz **jeden sprawdzony TXT**. W razie potrzeby przed powtórką próby włącz szczegóły na 15 minut. Dołącz tylko tabelę, wersje, WGC/Steam i godziny ze strefą. Oznacz bitwy literami. Zachowaj nick, ścieżki, pliki gry i profil u siebie.
+### Check the result
 
-## Gdy okno się nie otwiera
+- Open **Coach** and **Statistics**. Compare the map, tank, time, damage and outcome with WoT. Verify that only one entry exists for the battle. Routes and shots also need a [supported recording](replay-evidence.md#movement-and-shot-locations). Counter estimates never count toward a drill.
+- At the first discrepancy, press **Ctrl+Shift+M** in the affected window. Open **Settings → Diagnostics**, preview the report and save it. If needed, repeat the trial with [detailed logging](diagnostics.md#save-a-report) enabled for 15 minutes.
+- Share one reviewed TXT with a short description, the completed table, versions, launcher and time zone. Refer to battles by trial letter. Keep player names, paths, game files and your profile private.
 
-- Zanotuj, na którym kroku zatrzymała się próba. Rozróżnij instalację, uruchomienie ze skrótu i puste okno. Podaj wersję paczki, godzinę, kod błędu i krótki sprawdzony fragment komunikatu bez nazw użytkowników i ścieżek.
-- W Eksploratorze wklej `%APPDATA%\hulldown`. Sprawdź, czy `diagnostics.jsonl` i `diagnostics-state.json` mają aktualną godzinę zapisu. Na Linuksie jest to zwykle `~/.config/hulldown`. Otwórz je lokalnie w edytorze tekstu. Jeśli eksport jest niedostępny, wystarczą ostatni etap `stage` i sprawdzone końcowe kody zdarzeń.
-- Błąd instalatora lub środowiska przed początkiem kodu aplikacji może nie pozostawić żadnego wpisu. Brak pliku może też wynikać z wyłączenia diagnostyki albo braku uprawnień. Nie przesyłaj całego katalogu, zrzutu pamięci ani dzienników systemu.
+## Technical verification
 
-Więcej informacji zawiera [opis diagnostyki](diagnostics.md).
+QA builds with `offline-qa` disable WG downloads. They can test imports, garage reports and local counters. `configured` means the build has a Wargaming application ID. Testing live WG counters requires a successful service response. Keep the ID out of test reports.
 
-## Zakres weryfikacji technicznej
-
-`offline-qa` w kompilacjach gałęzi QA wyłącza pobrania WG. Pozwala sprawdzić import, garaż i lokalne liczniki. Sam stan `configured` potwierdza jedynie konfigurację. Do próby z aktualnymi licznikami WG potrzebna jest odpowiedź usługi. Nie zapisuj ani nie przekazuj klucza.
-
-Na Windowsie lub Linuksie po instalacji zależności w repozytorium wykonaj w obsługiwanej wersji Node następujące polecenie.
+After [setting up the project](development.md#getting-started), run the recovery tests from the repository root on Windows or Linux.
 
 ```sh
 npm test -- recovery-flow.test.ts wot-cache.test.ts replay-upgrade.test.ts replay-retry.test.ts local-results.test.ts abandoned-backfill.test.ts scan-store.test.ts
 ```
 
-| Scenariusz | Oczekiwany ślad lub wynik | Test | Wynik lokalny na Linuksie |
-|---|---|---|---|
-| WGC i Steam, inny dysk i znaki narodowe | Profil roamingowy niezależny od folderu gry | wot-cache | Przeszła symulacja ścieżek Windows i odczyt dodatkowej biblioteki Steam na Linuksie |
-| Brak folderu, pusty, odmowa dostępu, nieznany format | Różne kody `garage-missing`, `garage-empty`, `garage-denied`, `garage-format` | recovery-flow | Przeszedł, odmowa symulowana |
-| Zablokowany plik i niedopisany blok | `replay-busy` lub `replay-incomplete`, ponowny odczyt, `saved-replay` | recovery-flow | Przeszedł, blokada symulowana |
-| Nadpisany plik tymczasowy, ten sam i inny czołg | `temp-unmatched`, brak błędnego przypisania | recovery-flow | Przeszedł |
-| Powrót do garażu, brak WG, spóźniony raport | `saved-setup`, `saved-dossier`, `saved-garage` z tą samą etykietą bitwy | recovery-flow | Przeszedł na syntetycznych plikach i SQLite po ponownym otwarciu bazy |
-| Dwa możliwe starty lub sprzeczny pojazd, mapa lub arena | `garage-ambiguous` lub `garage-mismatch`, brak błędnej analizy | recovery-flow | Przeszedł, również po utracie jednego z plików i przy symulowanej blokadzie |
-| Niedostępne i opóźnione WG | `wg-retry`, `counters-unchanged`, `saved-wg` | recovery-flow, replay-retry | Przeszedł z symulowaną usługą |
-| Brak regionu w dawnym odczycie WG | Brak nowego oszacowania z tej pary | recovery-flow | Przeszedł |
-| Poprzedni mecz trwał przy odczycie bazowym WG | Brak przypisania jego wyniku następnej powtórce | abandoned-backfill | Przeszedł |
-| Dwa starty przed zapisem liczników | Suma tylko dla obu startów łącznie | local-results | Przeszedł |
-| Właściwy plik tymczasowy, inne regiony i tryby | Zachowana tożsamość wiersza i właściwe źródło | replay-upgrade | Przeszedł |
+### Recorded Linux checks
 
-Te wyniki obejmują syntetyczny układ garażu EU 2.4.2.2 i liczników 24/117 opisany w [granicach odczytu danych](replay-evidence.md). Potwierdzenie bieżącej wersji klienta wymaga próby w grze. Nieznany układ, brak dopasowania gracza do serwera lub brak wcześniejszego odczytu warto powtórzyć z logowaniem szczegółowym od początku gry. Automatyczny test instalatora Windows wymaga izolowanego runnera GitHub-hosted Windows. Testy lokalne go nie uruchamiają.
+| Scenario | Expected trace or result | Check and recorded outcome |
+|---|---|---|
+| Wargaming Game Center and Steam, other drives and non-ASCII paths | The roaming profile is independent of the game directory. | `wot-cache` passed with simulated Windows paths and a second Steam library on Linux. |
+| Missing folder, empty folder, access denied or unknown layout | Distinct `garage-missing`, `garage-empty`, `garage-denied` and `garage-format` events. | `recovery-flow` passed with a simulated permission error. |
+| Locked file or incomplete block | `replay-busy` or `replay-incomplete`, a retry, then `saved-replay`. | `recovery-flow` passed with a simulated lock. |
+| Temporary file overwritten with the same or another tank | `temp-unmatched` prevents an incorrect assignment. | `recovery-flow` passed. |
+| Early return, WG unavailable and late report | `saved-setup`, `saved-dossier` and `saved-garage` for the same battle. | `recovery-flow` passed with synthetic files and a reopened SQLite database. |
+| Two possible starts or conflicting vehicle, map or arena | `garage-ambiguous` or `garage-mismatch` prevents an incorrect review. | `recovery-flow` passed, including a missing file and a simulated lock. |
+| WG unavailable or delayed | `wg-retry`, `counters-unchanged` and `saved-wg`. | `recovery-flow` and `replay-retry` passed with a simulated service. |
+| Earlier WG snapshot lacks a region | The pair yields no new estimate. | `recovery-flow` passed. |
+| Previous battle still in progress at the WG baseline | Its result stays out of the next replay. | `abandoned-backfill` passed. |
+| Two starts before the counters update | The total applies only to both starts together. | `local-results` passed. |
+| Matching temporary file, different regions and modes | The original row identity and correct source are preserved. | `replay-upgrade` passed. |
+
+The fixtures cover the [EU 2.4.2.2 garage layout and vehicle counters 24/117](replay-evidence.md#input-boundaries). Verifying the current client requires an in-game trial. For an unknown layout, an account that fails to match the server or a missing baseline, repeat with detailed logging enabled before the battle.
+
+The [Windows installer workflow](../.github/workflows/build-windows.yml) runs separately on isolated GitHub-hosted Windows runners. The local test command above covers recovery logic only.

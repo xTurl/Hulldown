@@ -1,0 +1,118 @@
+# Player guide
+
+[Documentation](README.md) · [Install or update](../README.md#installing-and-updating) · [Missing results](#missing-results) · [Diagnostics](diagnostics.md)
+
+## Setup
+
+In World of Tanks (WoT), turn on replay recording for **All battles**. Hulldown builds your history from dated `.wotreplay` files. A single file that WoT overwrites after each battle cannot preserve a session.
+
+1. Launch Hulldown and confirm the detected replay folder. For a custom Steam library, browse to `steamapps/common/World of Tanks/eu/replays` inside that library.
+2. Check the detected player and region. If several players share a folder, use the player menu to switch accounts. With an empty folder, you can enter a known account ID manually.
+3. Choose English or Polish during setup, in the player menu or in **Settings**. The language changes immediately and stays on this device. Existing profiles start in English. News and archived text keep their original language.
+
+Hulldown scans at startup and when you change the player or folder. In **Settings**, you can turn off the additional 30-second checks. If an import is partial, check the listed files, fix any access problems and retry. A full rescan also revisits older results.
+
+### Updates and Linux installation
+
+The update banner opens the matching download or the [release page](https://github.com/xTurl/Hulldown-releases/releases). Earlier releases may have only a Windows installer. Follow the [installation steps](../README.md#installing-and-updating) after closing the app.
+
+On Linux, `bash install.sh` runs without root privileges. It copies a new build into `${XDG_DATA_HOME:-$HOME/.local/share}/hulldown-desktop` and then switches the `current` link. Extract each new ZIP into a separate folder and run its installer. You can remove the previous build directory after closing the old app.
+
+To uninstall a desktop menu installation, remove the following entries from `$XDG_DATA_HOME` (by default `~/.local/share`). Your profile and replay files remain on disk.
+
+- `hulldown-desktop/`
+- `applications/hulldown.desktop`
+- `icons/hicolor/256x256/apps/hulldown.png`
+
+## Read a session
+
+**Last session** groups Random Battles by start time. A gap of more than 30 minutes begins another session. Choose **Today**, **3 days**, **7 days**, **30 days** or **All random** for a different period. Day filters use the local calendar.
+
+**Session** and **Monitor** show WN8, WNX, damage, assistance and win rate. In the last session, signed changes compare the selection with and without its latest battle. They require at least two full reports and no estimates or missing results in that selection. The map and time above the scores still identify the latest battle when you inspect an older one.
+
+- Open **Details** for net credits, frags, spotting and rating coverage. Select **Full reports** to exclude estimates and pending rows. **All** brings those rows back.
+- The chart shows up to 30 battles in chronological order. Each reference line uses up to 30 earlier full reports in the same tank before the selected period. Outlined bars have no baseline. Use the arrow keys to inspect a battle and **Enter** to open its report.
+- Sorting applies across all pages of the battle log. **Under 2:00** filters the log to verified early destructions without changing the scores or chart.
+- Choose **All battles** for the replay library. **All modes** includes older entries with an unknown mode. A Frontline battle with several vehicles appears once under **Multiple vehicles**. Open it for combined figures and the vehicle count. Rescanning the original replay corrects earlier single-vehicle results.
+- Open **Monitor** for a compact view, with or without a drill. **Previous battles** opens the two earlier reports when available.
+
+### Ratings and coverage
+
+The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. An approximation sign marks a counter estimate. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
+
+| Rating | Reference data |
+|---|---|
+| WN8 | Hulldown caches [XVM expected values](https://static.modxvm.com/wn8-data-exp/json/wg/wn8exp.json) after the first successful download. |
+| WNX | Hulldown compares damage, assistance, frags and spots with the expected totals for your tanks using the [Tomato.gg formula and color scale](https://tomato.gg/wnx). An offline copy of the [reference table](https://api.tomato.gg/api/wnx/wnx-expected-values.json) ships with the app. |
+
+Public stats sync checks for newer values after 24 hours or on manual refresh. If a download fails, the last valid table remains available. New career points include separate coverage for WN8 and WNX. Older career points have no WNX. Session ratings are recalculated from available results.
+
+Open **Lab** beside a score or go to **Coach → WN8 / WNX lab**. The lab uses full reports with matching reference values and shows their date and coverage. Try **Change past** to add 300 average damage. In **Next 5**, set a target and check the damage required with the other assumptions held fixed. WNX also lets you adjust average assistance. See [lab calculations and limits](wn8-lab.md).
+
+## Review a battle
+
+In the battle log, **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. Switch between them without closing the battle or losing your selected shot. Incomplete battles and estimates still show the available details.
+
+**Route and shots** needs a supported original recording and the local WoT installation beside the replay folder. Select a firing point, use the arrows or move the slider. The gold arrow shows the initial shot direction. Zoom in to inspect your approach and the first few seconds after firing. Coach can compare nearby firing positions with different terrain profiles.
+
+**Incoming hits** shows direct hits that cost you HP. A red arrow appears when a recorded enemy position and projectile agree with the hit. Compare that direction with your own recent shot. When the installed map matches the recording and provides a supported collision model, you can zoom in on a nearby rock. The marker identifies part of the rock. It cannot establish where your tank would have been safe. See [supported replay versions and limits](replay-evidence.md#movement-and-shot-locations).
+
+## Following a drill
+
+Open **Coach → Review** for the last session, seven days or thirty days. Use **Explore** to compare findings and **Why this drill?** to see how Coach chose one. A short sample may yield only an observation. See the [rules for selecting evidence](insights.md).
+
+1. **Check the examples.** Use **See why** to inspect the battles behind a suggestion or **Review battle** to open a single example. Choose **Try 5 battles** to preview a drill. From the lab, **Train for 5 battles** saves your assumptions with the drill.
+2. **Check the starting point.** Confirm the tank, Random Battle format and scoring rule. The comparison uses up to 30 matching full reports in the last session. If the tank and format were absent, it uses recent history. This starting point stays fixed.
+3. **Start the drill.** Choose **Start drill** to replace the suggestion beside the battle log with progress. Select **Open Monitor after starting** for a compact view. Closing Monitor keeps the drill active.
+4. **Follow each attempt.** Session and Monitor show the next five matching full reports in battle order. Select a mark to inspect a battle. Surviving or lasting at least two minutes meets an opening target. A destroyed tank with no reliable timer stays unscored. Unscored full reports occupy a slot. Estimates and pending rows do not.
+5. **Review the result.** Late or corrected results can change an unfinished set. The fifth full report saves a snapshot on this device for the current player and region. Four successes pass the drill. Check the change in damage and assistance before repeating. Passing alone cannot establish lasting improvement or guarantee the average or rating you modeled.
+
+**Coach → Drill history** keeps completed sets. A mark opens the latest report even if the saved score predates a correction. Repeat the goal, raise an eligible numeric threshold after passing or choose another focus. Dismissing a finished drill or starting another session removes it from the live display and keeps its history.
+
+An unfinished drill carries over between sessions. If you have attempts, **End drill** or replacing the goal asks for confirmation. Ending it keeps the individual reports and drops the unfinished set. Existing pins migrate on first use.
+
+## Tanks and trends
+
+- **Tanks** lets you compare the Wargaming (WG) career statistics of two vehicles or follow local results for 7, 30 or 60 days or all time. **Damage drops** flags a decline of at least 150 average damage and 20% against up to 30 earlier battles. Each sample needs at least five full reports.
+- **Trends** covers sessions, economy, maps and career progress. Select a session, map or day to view the underlying battles.
+- **News** brings together official WoT news and patch updates.
+
+## Missing results
+
+**Left early?** Wait for the match to end. Try opening that battle's result from a notification in the WoT garage. Wait for the next scan or choose **Retry scan**. Opening **Statistics** in Hulldown shows the data already imported. Session totals alone cannot unlock Coach.
+
+If Coach still shows help, check your account, region and replay folder. Keep the original file. Recovery depends on WoT providing a readable result that can be matched to that battle. The [Windows recovery test](windows-recovery.md) checks which actions may help.
+
+### What counts toward a session
+
+| Source or status | What it contributes |
+|---|---|
+| Full replay or matching garage report | Individual battle stats and net credits. The next scan can pick up a newly available report. |
+| Tank counters | A single missing result can be estimated when the changes match. Open a row to see which additional counters were available for that battle. |
+| Local game files | Scans check the vehicle cache and `game.log` beside the replay folder. The log can show time alive even for a pending battle. Individual gross and net credits may be available when vehicle totals isolate one result. |
+| Pending / No report | The replay has no final result. After 30 minutes the label changes to **No report**. Recovery continues on each scan. |
+| Group only | Open the row to see the combined result. It counts only when the entire group falls inside the selection. Hulldown never divides this total among individual battles. With complete Random history, saved WG counters can supplement the local counters. |
+
+Session credit totals, economy reports, drills and full-report comparisons require full reports. A later garage report or replay result takes priority over estimates. When a full report changes, Hulldown recalculates associated local counter estimates and withdraws any it can no longer reconcile.
+
+**Alive / Battle** shows survival time and total battle time in minutes and seconds. Sorting uses survival time. A tilde (`~`) indicates an estimate. A bound such as `≤7:21` means the battle had already finished by that time. A dash marks an unavailable measurement. A replay ending early cannot establish match duration.
+
+### What counters can recover
+
+Two matching checkpoints around one battle can provide shots, hits, penetrations, damage received and blocked, and the change in tank XP. Tank XP can differ from the final award with bonuses. A matching WG baseline can restore older shooting totals and damage received. The rounded blocking average is insufficient for this calculation.
+
+Leaving Hulldown running gives it more chances to capture vehicle counters between battles. WoT can replace old counters or rotate the log. Hulldown keeps recovered measurements in its local database, skips ambiguous matches and never imports raw log lines into the database.
+
+The local reader supports the tested WoT EU 2.4.2.2 Random Battle garage report format and version 117 vehicle counters on Steam/Proton and in Windows AppData. It ignores unknown layouts. See [replay evidence and recovery limits](replay-evidence.md#recovering-a-partial-random-result).
+
+## Local data and privacy
+
+Replay files and analyses stay on your computer. The app contacts WG for public account and vehicle data and game news, XVM and Tomato.gg for rating values, and GitHub for updates. Coaching runs locally without prompts, AI credentials or usage checks.
+
+Under **Settings → Data & privacy**, you can clear downloaded WG statistics for the active account or rescan all files without erasing battle history. Clearing the cache preserves historical progress, archived advice, both rating tables and local results. A rescan cannot reconstruct files already removed from both the library and disk.
+
+**Upgrading from an older release.** The shared AI service has shut down. Old installations with a personal Claude key may still contact Anthropic directly. Avoid opening Coach in those versions if a key is saved. Install a release with local coaching and remove the old credential in **Data & privacy**. You can still read archived reports. Archived tank advice appears only when the player and region are known.
+
+If the settings file cannot be parsed, Setup offers to save a private copy named `config.json.<id>.bak` before rebuilding settings. That copy may contain a legacy credential. Removing a key changes only the active configuration. Keep backups private.
+
+[Diagnostics](diagnostics.md#storage-and-privacy) explains local event retention and manual exports. For privacy requests, send Krzysztof a private message on the [Hulldown Discord](https://discord.gg/jFCBdcpzgD). See the [privacy policy](https://hulldown.app/privacy/).

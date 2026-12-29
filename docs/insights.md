@@ -1,6 +1,8 @@
 # How the local coach selects evidence
 
-[Session review](../src/main/services/session-review.ts) loads the active account's local reports. [The evaluator](../src/main/coach/insights.ts) is a pure function of the selected games, earlier reports and the time window. It needs no WG career stats, network, model, subscription or API key. Cached encyclopedia entries enable class-specific comparisons. Missing XVM values affect rating coverage only.
+[Documentation](README.md) · [Follow a drill](player-guide.md#following-a-drill) · [Replay evidence](replay-evidence.md) · [Benchmarks](#reproducing-the-measurements)
+
+[Session review](../src/main/services/session-review.ts) loads the active account's local reports. [The evaluator](../src/main/coach/insights.ts) uses the selected games, earlier reports and the time window. It needs no Wargaming career stats, network access, language model, subscription or API key. Cached encyclopedia entries enable class-specific comparisons. A battle without a rating can still contribute to coaching.
 
 ## Reading a recommendation
 
@@ -12,17 +14,17 @@ The evidence list contains one to three previews and IDs for paging through ever
 
 | Data | Eligible use |
 |---|---|
-| Full Random replay or matching garage report, including a result that arrived later | Session totals, training, comparisons and debriefs. An exact record requires a final result, no estimation flag and a replay, garage or legacy unlabelled source. |
+| Full Random replay or matching garage report, including a result that arrived later | Session totals, training, comparisons and debriefs. An exact record requires a final result, no estimation flag and a replay, garage or legacy unlabeled source. |
 | Single reconciled counter difference | Combined figures only for coaching purposes. An estimate never supplies a shot, timer or drill attempt. |
 | Reconciled group of gaps | Combined totals only if every gap fits the selected period, vehicle and map. Individual rows stay pending. |
 | Incomplete result or unsupported result fields | Start time and coverage. Open a garage result and scan again when possible. |
-| XVM expected values | WN8 on covered tanks only. A complete report can be unrated. Stored expected values have a retrieval timestamp. |
+| [XVM and Tomato.gg expected values](wn8-lab.md) | WN8 and WNX each use their own reference table. A complete report can qualify for one rating, both or neither. |
 
 New replay imports with missing health, outcome, damage, spotting, defence, assist, kill or firing counters stay pending for reconciliation. Missing duration or lifetime excludes timing evidence. Earlier releases flattened some absent fields into stored zeroes. The original distinction cannot be inferred from those database rows. See the [replay evidence matrix](replay-evidence.md) for format limits.
 
 The chart and tank summary use up to 30 earlier complete Random Battles on the exact tank key before the selected period. Ranked coaching comparisons additionally require a matching gameplay type and exclude references older than 90 days. The exact replay key preserves vehicle revisions. A recent reference limits drift but cannot rule out balance patches. Class and tier come from the available local vehicle dictionary. A gap of more than 30 minutes separates sessions. Day selections use local calendar boundaries, including daylight-saving transitions.
 
-The latest battle delta subtracts that full report from its tank's totals, recomputes the preceding session and compares the two displayed averages and aggregate WN8 ratings. It ignores log sorting and the 30-bar chart limit. At least two full reports are required. Mixed-source sessions omit the delta unless the player selects full reports only. A missing rating for the last game or the preceding sample suppresses the WN8 delta.
+In **Last session**, Hulldown measures the latest battle's contribution by subtracting that report from its tank's totals and recalculating the averages, WN8 and WNX. Log sorting and the 30-bar chart limit have no effect. The selection must contain at least two full reports and no estimates or pending rows. Choose **Full reports** to exclude those rows. Each rating needs a value for the latest battle, the preceding sample and the current selection to show a change.
 
 ## Heuristics
 
@@ -41,11 +43,11 @@ A debrief can flag one result. The separate weekly and tank summaries describe r
 
 ## Battle and tank feedback
 
-With [reconciled replay details](replay-evidence.md#reading-a-full-random-replay), the coach leads with an observation and one action. It prioritises fighting alone against at least three enemies, then losing the vehicle with a lead of at least four vehicles. It also checks for at least two direct hits received from one opponent who took at least 40% of starting HP with no damage dealt back, unseen damage of at least 40% of starting HP, and two or more direct hits without a penetration against one opponent. Each recommendation is a suggestion for the next engagement. The reader cannot establish that an observed result was avoidable. A favourable exchange can be highlighted when it accounts for at least 20% of damage dealt.
+With [reconciled replay details](replay-evidence.md#reading-a-full-random-replay), the coach leads with an observation and one action. It prioritizes fighting alone against at least three enemies, then losing the vehicle with a lead of at least four vehicles. It also checks for at least two direct hits received from one opponent who took at least 40% of starting HP with no damage dealt back, unseen damage of at least 40% of starting HP, and two or more direct hits without a penetration against one opponent. Each recommendation is a suggestion for the next engagement. The reader cannot establish that an observed result was avoidable. A favorable exchange can be highlighted when it accounts for at least 20% of damage dealt.
 
 Practice looks at the most recent variant within the 20 full reports. At least five measured replays and two-thirds coverage are required. The last ten measured replays supply a frequency. A recurring issue requires at least two cases and at least 25% of that sample. The first check is loss of at least half the initial HP to unseen enemies. The displayed share sums unseen damage and all received damage across the full measured sample. A separate check for repeated high losses to one opponent requires five games with opponent details. These observations never alter drill scoring.
 
-The optional [route and firing position view](replay-evidence.md#movement-and-shot-locations) compares the player's own positions in one completed game. An opening return is highlighted only for a continuous route before the first shot, at least a minute elapsed, at least 400 m travelled and a point at least 250 m from spawn. The shot must be within 150 m of spawn and the route length at least three times that displacement. The suggestion depends on the player’s intended sector. Scouting or reacting to enemy movements could justify the detour. The map observations are separate from session ranking, saved lessons and drill scoring.
+The optional [route and firing position view](replay-evidence.md#movement-and-shot-locations) compares the player's own positions in one completed game. An opening return is highlighted only for a continuous route before the first shot, at least a minute elapsed, at least 400 m traveled and a point at least 250 m from spawn. The shot must be within 150 m of spawn and the route length at least three times that displacement. The suggestion depends on the player’s intended sector. Scouting or reacting to enemy movements could justify the detour. The map observations are separate from session ranking, saved lessons and drill scoring.
 
 The debrief and the tank's Practice panel show direct hits per shot and penetrations per direct hit. Each rate uses the shooting minimums above and needs two thirds of the selected reports to qualify. The count of shots without a direct hit and the count of hits without penetration appear together only when both samples contain exactly the same battles.
 
@@ -57,7 +59,7 @@ Practice uses up to 20 full Random Battle reports for the vehicle. It can compar
 
 Run `TZ=Europe/Warsaw node scripts/benchmark-coach.mjs` from the repository root after installing the project's Electron dependencies. The script creates an isolated SQLite file, blocks fetch and uses the existing native module. The fixture has 50,000 synthetic games, 100 vehicle definitions, five tanks in the latest session, a ten-row log page and no XVM table. Each refresh inserts the same additional result inside a savepoint and rolls it back after reading the review.
 
-Measured on Linux x64 with Electron 41.1.1 in Node mode and better-sqlite3. The starting point was the working tree captured before this change. Times cover the synchronous main-process `getSessionReview` call. Directory scan, insertion, IPC transport and Vue rendering are outside this measurement.
+The historical measurements below compare the original queries with the optimized queries described after the table. They used Linux x64, Electron 41.1.1 in Node mode and better-sqlite3. Times cover the synchronous main-process `getSessionReview` call. Directory scans, insertion, IPC transport and Vue rendering are outside this measurement.
 
 | Selection | Calls | Median before → after, ms | p95 before → after, ms | JSON bytes before → after |
 |---|---:|---:|---:|---:|

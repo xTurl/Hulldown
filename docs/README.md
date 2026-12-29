@@ -1,0 +1,31 @@
+# Hulldown documentation
+
+[Project overview](../README.md) · [Install or update Hulldown](../README.md#installing-and-updating) · [Changelog](../CHANGELOG.md)
+
+## Play and review
+
+| I want to… | Start here |
+|---|---|
+| Set up a replay folder or switch accounts | [Player guide](player-guide.md#setup) |
+| Understand the chart, ratings and battle log | [Read a session](player-guide.md#read-a-session) |
+| Inspect my route, shots and incoming hits | [Review a battle](player-guide.md#review-a-battle) |
+| Choose a goal and track five attempts | [Follow a drill](player-guide.md#following-a-drill) |
+| See how much damage I need for a target rating | [WN8 and WNX lab](wn8-lab.md) |
+
+## Troubleshooting
+
+- [Find a missing result](player-guide.md#missing-results) after leaving early and distinguish estimates from full reports.
+- [Troubleshoot Windows startup](windows-recovery.md#if-hulldown-will-not-open) or [test an early return to the garage](windows-recovery.md#test-an-early-return-to-the-garage).
+- [Mark a problem and save a diagnostic report](diagnostics.md), then follow a battle through the event log.
+- [Manage local data](player-guide.md#local-data-and-privacy), including the cache, configuration backups and credentials from older versions.
+
+## How Hulldown works
+
+- Check [which replay formats Hulldown reads](replay-evidence.md) and what each can establish about a battle.
+- Learn [how Coach chooses a drill](insights.md), from selecting comparable battles to ranking changes.
+- Read [why Coach uses deterministic summaries](local-language-model.md).
+- Compare reference tables, coverage and formulas for [WN8](wn8-lab.md#wn8) and [WNX](wn8-lab.md#wnx).
+
+## Development
+
+[Build from source](development.md#getting-started) · [Explore the code](development.md#architecture) · [Run tests](development.md#tests) · [Package the app](development.md#packaging) · [Rebuild the replay reader](../scripts/replay-reader/README.md)

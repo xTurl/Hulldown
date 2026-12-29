@@ -1,54 +1,91 @@
-# Diagnostyka Hulldown
+# Diagnostics
 
-[Instrukcja dla testerów Windows i próba powrotu do garażu](windows-recovery.md) obejmuje również przypadek, w którym nie można otworzyć aplikacji.
+[Documentation](README.md) · [Windows recovery test](windows-recovery.md) · [Startup problems](windows-recovery.md#if-hulldown-will-not-open)
 
-## Jak odczytać TXT
+Use a problem marker to find out what Hulldown read, what it saved and what appeared on screen. The log stays on your computer. You choose whether to share a report.
 
-1. Sprawdź identyfikator kompilacji, wersję aplikacji, platformę, stan zapisu i przedział czasu. Dwie paczki o tej samej wersji mogą mieć różne identyfikatory. Po aktualizacji sprawdź też wpis `launch` dla badanego uruchomienia. Czas zdarzeń jest w UTC. Pola `day` i `time` przy bitwach odpowiadają czasowi lokalnemu.
-2. Znajdź `>>> PROBLEM`. Pole `lastOp` wskazuje ostatnią operację z pominięciem wykrywania kont po otwarciu menu. `R` oznacza uruchomienie, `O` operację, a `O0` zdarzenie bez przypisanego wywołania. Szukaj powiązanych wpisów z tym samym numerem. `sourceOp` łączy żądania korzystające ze wspólnego skanu. Etykiety B01, B02 obowiązują w danym uruchomieniu, także przy zastąpieniu tymczasowego wyniku pełnym raportem.
-3. Porównaj stan zapisu z tym, co widział gracz. `saved-setup` oznacza wykrycie startu. `saved-wg` i `saved-dossier` oznaczają szacunki z liczników. `saved-garage`, `saved-replay` lub `saved-temp` potwierdzają pełny wynik. `scan-complete` podaje liczbę oczekujących w historii konta. `scan-applied` dotyczy odebrania danych przez interfejs. Szukaj potem `session-view` lub `monitor-view` z tą samą wersją danych. Brak potwierdzenia może oznaczać również, że użytkownik oglądał inny ekran.
-4. `empty` oznacza sprawdzone źródło bez wyniku, `skip` pominięcie, `cancel` wycofanie lub nieaktualny wynik, a `retry` ponowienie. Sukces IPC mówi o wykonaniu wywołania. Przy pustej odpowiedzi sprawdź decyzję usługi. Np. HTTP 200 oraz `wg-tanks-api error` oznaczają odrzucenie zapytania przez WG. Stan `confirmed` potwierdza przynajmniej jedną poprawną odpowiedź WG w tym uruchomieniu.
-5. Przy `unconfirmed-*` poprzedni proces nie potwierdził zamknięcia. Sprawdź ostatni etap i operacje bez zakończenia. To nie rozstrzyga, czy aplikacja uległa awarii, czy komputer został wyłączony.
+## Save a report
 
-### Gdy gracz widzi pomoc zamiast analizy
+1. On the affected screen, choose **Mark problem** in the player menu. In an open report, press **Ctrl+Shift+M**. Note the time, what you expected and what you saw.
+2. Open **Settings → Diagnostics → Preview TXT**. Choose **Save diagnostic report** to save a UTF-8 text file. You can export while a task is running. If the app froze, reopen it and try to export the report.
+3. Review the file before sharing it. Include a short description and your time zone. For a visual issue, you can include a cropped screenshot after checking it for personal details. Keep your profile, replays, game files and system logs private.
 
-Przy znaczniku sprawdź `modal=coach-help` (pomoc), `stats` (szczegóły lub statystyki), `coach` (analiza) lub `training` (trening). Otwarcie pomocy może dać `dialog ok` również przy braku wyniku. Dopiero `report-view ok` z `modal=coach` i `match=true` potwierdza odebranie analizy właściwego wpisu. Brak trasy sprawdź osobno w `map-view`.
+If the report lacks detail, keep the first TXT. Under **Detailed logging**, select the relevant area or **All areas**. For startup issues, check **Also record the first 15 minutes after the next launch**. Then choose **Enable detailed logs for 15 minutes**, reproduce the problem, mark it and save a second report.
 
-| Ślad w TXT | Jak go odczytać |
+Detailed logging adds cache timings, successful matches, migration steps and decisions about older missing results. To capture a baseline for vehicle counters, start logging **before** the battle.
+
+## Read the timeline
+
+The TXT header includes Polish labels and notes even with the English interface. Search for the event codes below. They stay the same across languages.
+
+1. **Identify the build.** Check the app version, build ID, platform, write status and time range. Two builds can share a version. After an update, check the `launch` entry for the run you are investigating. Event timestamps use UTC. Battle fields `day` and `time` use local time.
+2. **Find `>>> PROBLEM`.** The marker's `lastOp` identifies the last operation, excluding account detection when the player menu opens. In `R2/O7`, `R2` is the run and `O7` is the operation. `O0` means there is no associated call. Follow the same run and operation numbers. `sourceOp` links requests that share a scan.
+3. **Follow one battle.** Labels such as `B01` and `B02` last for one run. A battle keeps its label when a full report replaces a provisional result. Compare the saved source with what the player saw.
+4. **Check the screen.** Look for `session-view` or `monitor-view` with the same data `version` as the scan update. The player may have been on another screen if neither appears.
+
+### From replay to screen
+
+| Event | What it tells you |
 |---|---|
-| `garage-missing`, `garage-empty` | Brak katalogu lub sprawdzony katalog bez plików wyników |
-| `garage-denied`, `garage-busy`, `garage-incomplete`, `garage-format` | Odmowa dostępu, blokada, urwany zapis lub nieobsługiwany format |
-| `garage-owner`, `garage-unmatched` | Obcy gracz lub brak dopasowania. Sprawdź też `replay`, `reports` oraz `empty` lub `skip` |
-| `garage-ambiguous`, `garage-mismatch` | Kilka możliwych dopasowań albo odrzucony wynik, np. z powodu innego pojazdu lub areny |
-| `scan-unchanged`, `scan-applied` | Interfejs pozostawił poprzedni widok albo odebrał zmianę. Powiąż numer wersji z `session-view` |
+| `saved-setup` | Hulldown recorded a battle start. |
+| `saved-wg`, `saved-dossier` | The result is an estimate from Wargaming (WG) or local vehicle counters. |
+| `saved-garage`, `saved-replay`, `saved-temp` | A garage report, replay or temporary replay supplied a full result. |
+| `scan-complete` | The scan finished. `pending` counts missing results across the account's history. |
+| `scan-unchanged`, `scan-applied` | The interface kept the previous data or received an update. Check the subsequent view event. |
 
-TXT pozwala ustalić, kiedy skaner odczytał wynik. Nie zawiera informacji, które okno gracz otworzył w WoT ani kiedy klient zapisał plik. Do porównania użyj godzin z [tabeli prób](windows-recovery.md). Starsze braki mogą wymagać włączenia szczegółów i ponownego skanu.
+**Coach shows help instead of a review.** Check the marker's `modal` value. `coach-help` identifies help, `stats` identifies details or statistics, `coach` identifies the review and `training` identifies a drill. A `dialog ok` event can mean that help opened. Look for `report-view ok` with `modal=coach` and `match=true` to confirm that the review for the selected battle arrived. Check `map-view` separately if the route is missing.
 
-## Zakres i prywatność
+### Missing garage results
 
-- Domyślnie działa lokalny dziennik ostatnich 1800 wpisów z maksymalnie 7 dni. Usuwanie starszych wpisów następuje podczas działania aplikacji. Błędy, limity czasu i znaczniki chronią część historii wokół incydentu w ramach tego samego limitu. Długie serie zdarzeń nadal mogą wyprzeć wcześniejsze wpisy. Liczniki luk są w nagłówku.
-- Główna historia w `diagnostics.jsonl` jest zapisywana asynchronicznie. Mały `diagnostics-state.json` zawiera etap startu i ustawienia niezależne od SQLite. Nagłe zakończenie może utracić ostatnią porcję wpisów. Jeżeli katalog jest niedostępny, wyeksportuj bufor przed zamknięciem okna. Aplikacja nie wykona eksportu w trakcie całkowitego zawieszenia głównego procesu.
-- Zmiana gracza lub regionu, wyczyszczenie historii i wyłączenie rejestrowania kasują bufor i lokalną historię. Zapisane przez użytkownika TXT pozostają w wybranym miejscu. Raport zawiera godziny, liczebności prób, kontekst ekranu i kody decyzji. Przejrzyj go przed ręcznym udostępnieniem.
-- Szczegółowe logi włącz na 15 minut, gdy potrzeba czasów odczytu pamięci podręcznej, udanych dopasowań, kolejnych etapów migracji lub decyzji dotyczących starszych braków. Przy problemach ze startem zaznacz opcję objęcia następnego uruchomienia. W razie braku wcześniejszych liczników rozpocznij nową próbę przed bitwą.
-- Politykę IPC utrzymuj w [diagnostic-policy.ts](../src/main/services/diagnostic-policy.ts), a dozwolone ekrany i zdarzenia w [shared/diagnostics.ts](../src/shared/diagnostics.ts). Nowe kanały rejestruj przez wspólną funkcję `handle`. Przekazuj wyłącznie określone z góry kody, liczniki i flagi. Nie przekazuj argumentów wywołań, obiektów wynikowych, tekstów błędów ani danych formularzy.
+| Event | What to check |
+|---|---|
+| `garage-missing`, `garage-empty` | The directory is missing or contains no result files. |
+| `garage-denied`, `garage-busy` | Access was denied or a file was locked. |
+| `garage-incomplete`, `garage-format` | A write was incomplete or the layout is unsupported. |
+| `garage-owner`, `garage-unmatched` | The result belongs to another player or could not be matched. Check `replay`, `reports` and the `empty` or `skip` outcome. |
+| `garage-ambiguous`, `garage-mismatch` | Several matches were possible or the result conflicted with the recorded vehicle or arena. |
 
-## Weryfikacja przed przekazaniem testerom
+The log shows when the scanner read a result. It cannot tell which WoT window the player opened or when the game wrote the file. Compare the timestamps with the [Windows test log](windows-recovery.md#record-the-trials). Older gaps may need another scan with detailed logging enabled.
 
-| Scenariusz | Oczekiwany ślad lub wynik | Test | Wynik na Linuksie |
-|---|---|---|---|
-| IPC i trasy | 49 kanałów, w tym 2 wyłączone z automatycznego logowania, 12 definicji tras | diagnostics, diagnostic-bridge | Zgodne z kodem, rejestracją i preloadem |
-| Import przy wcześniejszym wyjściu | Jedna bitwa, zmiana źródła i odbiór wyniku przez Sesję | recovery-flow, replay-upgrade, Electron offline-qa | Trzy automatyczne skany co 30 s. Oczekiwanie → 1337 z liczników → 1200 z garażu. Zaktualizował się otwarty raport |
-| Przerwane uruchomienie i dwie instancje | `second-instance`, `unconfirmed-vue` | Uruchomienie drugiej kopii i przerwanie własnego procesu testowego | Potwierdzone po restarcie |
-| Brak SQLite i błąd migracji | `sqlite-binding` lub `sqlite-migration` | Osobne kopie paczki z brakującym modułem i syntetycznym konfliktem schematu | Różne przyczyny w TXT |
-| Puste okno i preload | `vue-not-ready` po 12 s, dodatkowo `preload` przy błędzie mostu | Zmienione kopie testowe ASAR | Rozróżnione w lokalnym dzienniku |
-| Brak WASM, teren, awaria, limit, zmiana bitwy | `wasm-read`, `map-missing`, `worker-crash`, `worker-limit` lub `worker-replaced` | Kopia paczki bez WASM, diagnostic-map, battle-map | Potwierdzone. Limit i awarie procesu analizy symulowane |
-| WG i aktualizacje | Rozdzielone HTTP, błędy API, nieprawidłowa odpowiedź, brak aktualizacji i limit | diagnostics, public-sync, updater | Przeszły symulacje. Zwykła paczka uzyskała też potwierdzoną odpowiedź WG |
-| Równoległy skan, zmiana profilu, północ | Numer wspólnej operacji, kolejka, odrzucenie starej odpowiedzi, nowe dane | diagnostics, scan-store, public-sync i przeładowanie okna | Potwierdzone |
-| Uśpienie, wznowienie, brak odpowiedzi, powrót sieci | `suspend`, `resume`, `window-response`, `offline`, `online` | diagnostic-startup, smoke-diagnostics | Symulowane zdarzenia Electron i przeglądarki |
-| Błędne IPC, błąd interfejsu i znacznik | `failure-validation`, `window-error`, `>>> PROBLEM` z kontekstem | smoke-diagnostics, menu i Ctrl+Shift+M w Electronie | Potwierdzone w podglądzie TXT i po restarcie |
-| Zapis, anulowanie, brak miejsca i uprawnień | Brak ścieżek i sekretów, eksport z RAM, zachowanie starego pliku | diagnostics, diagnostic-bridge | Zapis rzeczywistych plików. Wynik okna systemowego i błędy dysku symulowane |
-| Rotacja, przepełnienie, uszkodzony wpis, wyłączenie | Liczniki luk, zachowany incydent, usunięcie danych po wyłączeniu | diagnostics i dwukrotny start paczki | Potwierdzone, także jednorazowe logi po restarcie |
-| Instalacja, start, reinstalacja | Przywrócona historia, działające IPC, baza i UI | test:linux-install | Przeszedł test ZIP i ponownej instalacji w osobnym XDG |
-| Windows x64 | Archiwum ASAR z WG w procesie głównym i właściwy moduł SQLite | Forge package, check-windows-build i porównanie pliku binarnego | Sprawdzono kompilację na Linuksie. Instalator Squirrel, natywny Windows i klient gry wymagają osobnego testu |
+### Other outcomes
 
-Dalsze przypadki plików i liczników opisuje [tabela odzyskiwania](windows-recovery.md#zakres-weryfikacji-technicznej).
+- `empty` means the source was checked and returned nothing. `skip` means it was skipped. `cancel` marks a canceled operation or a stale result. `retry` marks another attempt.
+- A successful interprocess communication (IPC) call means the call completed. For an empty response, check the service events. HTTP 200 followed by `wg-tanks-api error` means WG rejected the request. `confirmed` means at least one valid WG response arrived during this run.
+- `unconfirmed-*` means the previous process did not confirm shutdown. Check the last startup stage and unfinished operations. A crash and a computer shutdown can leave the same trace.
+
+## Storage and privacy
+
+- Logging is on by default. Hulldown keeps up to **1,800 entries for up to seven days** and removes expired events while running. Errors, timeouts and problem markers protect nearby entries within that limit. A burst of activity can still displace older entries. The six gap counters in the header show skipped details, lost writes, grouped entries, rotated entries, corrupt entries and overflow, in that order.
+- Hulldown writes `diagnostics.jsonl` asynchronously. A separate `diagnostics-state.json` holds the startup stage and logging settings independently of SQLite. An abrupt exit can lose the latest batch. If the folder is inaccessible, export from memory before closing the window. Export requires a responsive main process.
+- Switching player or region, clearing the log or turning logging off clears the buffer and local history. TXT files you saved remain where you put them. They include times, sample sizes, screen context and decision codes.
+
+## Developer checks
+
+Register new channels through the shared `handle` function. Maintain the [IPC policy](../src/main/services/diagnostic-policy.ts) and [allowed screens and events](../src/shared/diagnostics.ts). Record only predefined codes, counts and flags. Keep call arguments, result objects, error messages and form contents out of the log.
+
+Run the diagnostic tests after [setting up the project](development.md#getting-started).
+
+```sh
+npm test -- diagnostics.test.ts diagnostic-bridge.test.ts diagnostic-startup.test.ts diagnostic-map.test.ts
+```
+
+### Recorded Linux checks
+
+These results describe earlier Linux checks, including simulations and modified test packages. The [Windows recovery checks](windows-recovery.md#technical-verification) cover more file and counter cases.
+
+| Scenario | Expected trace or result | Check and recorded outcome |
+|---|---|---|
+| IPC and routing | 49 channels, two excluded from automatic logging, and 12 routes | `diagnostics` and `diagnostic-bridge` matched the registrations, preload and router. |
+| Early exit | One battle with a changing source and a refreshed Session view | `recovery-flow`, `replay-upgrade` and Electron in `offline-qa` mode. Three automatic scans 30 seconds apart showed pending → 1,337 damage from counters → 1,200 from the garage. The open report updated. |
+| Two instances and interrupted startup | `second-instance`, `unconfirmed-vue` | Launching a second copy and interrupting the test process left both traces after restart. |
+| Missing SQLite module or failed migration | `sqlite-binding` or `sqlite-migration` | Separate test packages with a missing module and a synthetic schema conflict produced distinct TXT entries. |
+| Blank window and preload failure | `vue-not-ready` after 12 seconds, plus `preload` on bridge failure | Modified ASAR copies produced distinct local events. |
+| Missing WebAssembly or terrain, worker failure, resource limit or battle switch | `wasm-read`, `map-missing`, `worker-crash`, `worker-limit` or `worker-replaced` | A package without WASM, `diagnostic-map` and `battle-map` covered these cases. Worker crashes and limits were simulated. |
+| WG and updates | Distinct HTTP, API, malformed response, no-update and timeout events | `diagnostics`, `public-sync` and `updater` passed with simulations. A regular package also received a confirmed WG response. |
+| Concurrent scans, profile switch and midnight | Shared operation number, queue, stale response rejected and fresh data loaded | Verified with `diagnostics`, `scan-store`, `public-sync` and a window reload. |
+| Sleep, resume, unresponsive window and network recovery | `suspend`, `resume`, `window-response`, `offline`, `online` | `diagnostic-startup` and `smoke-diagnostics` simulated Electron and browser events. |
+| Invalid IPC, interface error and marker | `failure-validation`, `window-error`, `>>> PROBLEM` with context | `smoke-diagnostics`, the menu and **Ctrl+Shift+M** in Electron confirmed the preview and persistence across restart. |
+| Save, cancel, full disk and access denied | No paths or secrets, export from memory and preservation of an existing file | `diagnostics` and `diagnostic-bridge` wrote real files and simulated dialog outcomes and disk errors. |
+| Rotation, overflow, corrupt entry and disabling logging | Gap counters, incident retention and deletion when disabled | `diagnostics` and two package launches also confirmed one-time detailed logging after restart. |
+| Install, launch and reinstall | Restored history, working IPC, database and interface | `test:linux-install` passed with the ZIP in an isolated XDG environment. |
+| Windows x64 build | WG configuration in the ASAR main process and the correct SQLite module | Forge packaging, `check-windows-build` and binary comparison ran on Linux. Testing the Squirrel installer, native Windows behavior and the game client requires separate runs. |

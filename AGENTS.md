@@ -1,10 +1,10 @@
 # Hulldown — project map (for AI agents)
 
-Quick navigation for this repository. User-facing docs: [`README.md`](README.md).
+Quick navigation for this repository. See the [project overview](README.md) and [documentation index](docs/README.md).
 
 ## What this project is
 
-Desktop **Electron + Vue 3** app for World of Tanks. Replays feed local SQLite history. The Wargaming API and XVM supply public statistics and expected values. Coaching uses deterministic rules on the device. The old shared service was removed. There is no provider SDK or token budget.
+Desktop **Electron + Vue 3** app for World of Tanks. Replays feed local SQLite history. Wargaming supplies public statistics, XVM supplies WN8 expected values and Tomato.gg supplies WNX expected values. Coaching uses deterministic rules on the device. The old shared service was removed. There is no provider SDK or token budget.
 
 ## Tech stack
 
@@ -38,13 +38,16 @@ Hulldown/
 │   │       ├── replay-scan.ts   # Incremental replay folder scan
 │   │       ├── abandoned-backfill.ts  # Fill abandoned battle stats from WG API
 │   │       ├── wargaming.ts     # WG API client (player, stats)
-│   │       ├── public-stats.ts  # WG/XVM sync, cached fallback and progress snapshots
-│   │       ├── wg-data.ts       # Encyclopedia / expected values (WN8 and WN8 + assist)
+│   │       ├── public-stats.ts  # Public sync, cached fallback and progress snapshots
+│   │       ├── wg-data.ts       # Vehicle encyclopedia and XVM expected values for WN8
+│   │       ├── wnx-data.ts      # Bundled and refreshed Tomato.gg values for WNX
+│   │       ├── diagnostics.ts   # Local event journal and TXT reports
+│   │       ├── diagnostic-policy.ts # IPC tracing policy and allowed fields
 │   │       ├── battle-totals.ts # Shared counters and validation for WG and local gaps
 │   │       ├── review-window.ts # Session boundaries and report filters
 │   │       ├── session-review.ts # Aggregates, history and training examples
 │   │       ├── drills.ts         # Frozen starting points and completed sets
-│   │       ├── wn8-lab.ts        # Full Random report totals and saved XVM rows
+│   │       ├── wn8-lab.ts       # Full Random report totals and WN8 / WNX references
 │   │       ├── dossier.ts       # Resolve missing reports from tank counters
 │   │       ├── wot-cache.ts     # Local dossier and garage report reader
 │   │       ├── app-state.ts     # lastSeenVersion ("What's new" modal)
@@ -84,12 +87,12 @@ Hulldown/
     → replay-scan.ts → replay-parser.ts → battles-repo → SQLite
     → abandoned-backfill.ts (WG API when stats are missing)
 
-Public sync → public-stats.ts → wargaming.ts / wg-data.ts → cache (memory + api-cache-repo)
+Public sync → public-stats.ts → wargaming.ts / wg-data.ts / wnx-data.ts → memory and SQLite
 
 UI (Vue) ──window.api──► preload ──IPC──► handlers.ts ──► services/
 Session → session:review → session-review.ts → coach/insights.ts → coach:evidence
 Training → composables/useGoal.ts → training:* → drills.ts → training_drills
-WN8 lab → coach:wn8-lab → services/wn8-lab.ts → shared/utils/wn8-lab.ts
+WN8 / WNX lab → coach:wn8-lab → services/wn8-lab.ts → shared/utils/wn8-lab.ts
 Coach → coach/local-coach.ts → account-scoped SQLite queries
 scripts/local-coach-only.ts blocks online analysis clients in all desktop builds.
 ```
@@ -108,6 +111,7 @@ Everything in `src/main/ipc/handlers.ts`, exposed in `src/preload/index.ts`, typ
 | `battle:` | local-debrief, saved-debrief | coach/local-coach, coach/report-history |
 | `coach:` | local-report, historical-report, report-history, evidence, wn8-lab | coach/local-coach, coach/report-history, battles-repo, wn8-lab |
 | `training:` | preview, current, history | drills |
+| `diagnostics:` | event, control | diagnostics, diagnostic-policy |
 | `cache:` | clear, clearMem, stats | cache.ts |
 | `app:` | version, whats-new, mark-version-seen | app-state, release-notes |
 | `shell:` | openExternal | URL validation in handlers |
@@ -152,7 +156,8 @@ npm run make         # Linux ZIP via yazl
 | DB schema / migration | `src/main/services/db.ts` |
 | Evidence and comparisons | `src/main/coach/insights.ts`, `src/main/coach/local-coach.ts`, `docs/insights.md`, `docs/replay-evidence.md` |
 | Five-battle drill | `src/main/services/drills.ts`, `src/shared/utils/training.ts`, `src/renderer/utils/drill.ts`, `src/renderer/composables/useGoal.ts` |
-| WN8 lab | `src/shared/utils/wn8.ts`, `src/shared/utils/wn8-lab.ts`, `src/renderer/components/Wn8Lab.vue`, `docs/wn8-lab.md` |
+| WN8 / WNX lab | `src/shared/utils/wn8.ts`, `src/shared/utils/wnx.ts`, `src/shared/utils/wn8-lab.ts`, `src/renderer/components/Wn8Lab.vue`, [lab guide](docs/wn8-lab.md) |
+| Diagnostics and recovery | `src/main/services/diagnostics.ts`, `src/main/services/diagnostic-policy.ts`, [diagnostics](docs/diagnostics.md), [Windows recovery](docs/windows-recovery.md) |
 | Provider isolation | `scripts/local-coach-only.ts`, `scripts/check-windows-build.mjs` |
 | What's new modal | `release-notes.ts`, `WhatsNewModal.vue`, `app-state.ts`, `handlers.ts` (app:whats-new) |
 | New release version | `package.json` version, entry in `release-notes.ts`, `CHANGELOG.md` — run `npm run check:release-docs`; see `.cursor/skills/hulldown-release-notes/SKILL.md` |
@@ -171,5 +176,6 @@ npm run make         # Linux ZIP via yazl
 
 ## Related docs
 
-- [`README.md`](README.md) — setup, API keys, architecture for humans
+- [Player guide](docs/player-guide.md) — setup, session review and drills
+- [Development guide](docs/development.md) — build configuration, architecture, tests and packaging
 - [`CHANGELOG.md`](CHANGELOG.md) — change history

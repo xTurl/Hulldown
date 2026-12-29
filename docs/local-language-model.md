@@ -1,5 +1,7 @@
 # Should the coach use a local language model?
 
+[Documentation](README.md) · [Coaching rules](insights.md) · [Development guide](development.md)
+
 **Decision — retain the deterministic summary.** A model could vary sentence structure. The measurable value for a player is being able to identify a pattern, check a relevant game and choose the next action. Rewriting a sentence adds no new evidence and may delay that decision. There is no measured improvement in reading time, factual recall or return rate to offset the additional resource cost.
 
 ## What would the player gain?
