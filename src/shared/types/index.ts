@@ -134,9 +134,10 @@ export interface PlayerStats {
 export interface PlayerInfo {
   accountId: number;
   username: string;
-  createdAt: number;
-  lastBattle: number;
+  createdAt?: number;
+  lastBattle?: number;
   statistics: PlayerStats;
+  tankStatsPartial?: boolean;
   wn8RatedBattles?: number;
   xvmStale?: boolean;
   wnxRatedBattles?: number;
@@ -163,11 +164,11 @@ export interface Tank {
   /** XVM coverage applies only to classic WN8. */
   hasExpectedValues: boolean;
   avgDamage: number;
-  avgDamageAssisted: number;
-  avgDamageAssistedTrack: number;
+  avgDamageAssisted: number | null;
+  avgDamageAssistedTrack: number | null;
   /** Rounded once across both components. Absent from older cached details. */
-  avgAssist?: number;
-  avgDamageBlocked: number;
+  avgAssist?: number | null;
+  avgDamageBlocked: number | null;
   avgFrags: number;
   avgSpots: number;
   survivalRate: number;

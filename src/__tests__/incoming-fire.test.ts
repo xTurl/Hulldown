@@ -22,6 +22,13 @@ function analyse(data = example(), rivals = opponents, unseen = 0, rocks?: MapFi
 }
 
 describe('damaging direct hits', () => {
+  it('keeps only the layers supported by complete events', () => {
+    const data = example();
+    Object.assign(data[5]![0], { 3: null });
+    expect(analyse(data).incoming).toEqual([{ name: 'CS-63', tankId: 7, time: 2, lost: 400, x: .5, y: .5 }]);
+    Object.assign(data[4]!, { 0: null });
+    expect(analyse(data)).toMatchObject({ status: 'ready', incoming: [], shotsVerified: true });
+  });
   it('uses the independent launch observation, even without own shots, and omits secondary losses', () => {
     const data = analyse();
     expect(data.incoming).toEqual([{ name: 'CS-63', tankId: 7, time: 2, lost: 400, x: .5, y: .5, from: { x: .701, y: .5 } }]);

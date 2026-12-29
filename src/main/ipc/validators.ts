@@ -78,7 +78,11 @@ export const goalSchema = z.object({
   if (g.kind === 'accuracy' || g.kind === 'penetration') return g.target <= 100;
   return true;
 });
-const reference = z.object({
+// Older assist goals could use a zero average. Keep those pins readable after migration.
+export const storedGoalSchema = goalSchema.safeExtend({
+  target: z.number().nonnegative().max(100000),
+}).refine(g => g.kind === 'assist' || g.target > 0);
+export const referenceSchema = z.object({
   basis: z.enum(['session', 'recent']).optional(),
   previous: z.object({ finished: count, met: count.max(5), known: count.max(5) }).optional(),
   first: count, last: count, count: count.min(1).max(30),
@@ -86,11 +90,8 @@ const reference = z.object({
 });
 const confirmation = z.object({ id: z.int().positive(), attempts: count.max(5) }).strict();
 export const drillActionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('start'), goal: goalSchema, reference: reference.nullable(), confirmed: confirmation.optional() }).strict(),
+  z.object({ type: z.literal('start'), goal: goalSchema, reference: referenceSchema.nullable(), confirmed: confirmation.optional() }).strict(),
   z.object({ type: z.literal('clear'), confirmed: confirmation }).strict(),
-  // An old pin could use a zero assist average. Preserve it only during migration.
-  z.object({ type: z.literal('status'), legacy: goalSchema.safeExtend({
-    since: count, target: z.number().nonnegative().max(100000),
-  }).refine(g => g.kind === 'assist' || g.target > 0).optional() }).strict(),
+  z.object({ type: z.literal('status'), legacy: storedGoalSchema.safeExtend({ since: count }).optional() }).strict(),
 ]);
 export const historyOffsetSchema = count;

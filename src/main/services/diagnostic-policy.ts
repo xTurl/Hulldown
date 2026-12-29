@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { areas, diagnosticModals, outcomes, routes, uiCodes, type Area } from '../../shared/diagnostics';
+import { areas, diagnosticModals, outcomes, routes, syncErrors, uiCodes, type Area } from '../../shared/diagnostics';
 
 // Every channel has one owner. Diagnostic commands deliberately do not trace themselves.
 export const policy = {
@@ -75,6 +75,7 @@ export const eventSchema = z.tuple([
     language: z.enum(['pl', 'en']).optional(),
     theme: z.enum(['dark', 'light']).optional(),
     modal: z.enum(diagnosticModals).optional(),
+    syncError: z.enum(syncErrors).optional(),
   }),
 ]);
 export const commandSchema = z.union([
@@ -90,7 +91,7 @@ const metrics = new Set(
     'from to changed skipped errors unverified countersChanged duplicates missing complete before after ' +
     'owner region tank baseline delta retry found updated valid busy reason timeout saved corrected ' +
     'files eligible resolved candidates partial ambiguous estimated inspected unsupported grouped stale ' +
-    'reports wins games garage dossier log replay temp shots hits incoming rows ready code'
+    'reports wins games garage dossier log replay temp shots hits incoming rows ready code mainLine mainColumn'
   ).split(' '),
 );
 const labels = new Set<string>([
@@ -100,6 +101,11 @@ const labels = new Set<string>([
   'en',
   'dark',
   'light',
+]);
+// Computed property names can contain arbitrary values, including player data.
+const knownProperties = new Set([
+  'name', 'tag', 'tank_id', 'type', 'tier', 'statistics', 'all', 'battles', 'data', 'length', 'map', 'filter',
+  'account_id', 'nickname', 'wins', 'damage_dealt', 'frags', 'survived_battles', 'spotted', 'xp', 'dropped_capture_points',
 ]);
 export type Fields = Record<string, number | boolean | string | undefined>;
 export function clean(fields: Fields) {
@@ -116,6 +122,9 @@ export function clean(fields: Fields) {
     if (v.length > 24) continue;
     if (
       (['route', 'modal', 'language', 'theme'].includes(k) && labels.has(v)) ||
+      (k === 'syncError' && syncErrors.some(channel => channel === v)) ||
+      (k === 'read' && (v === 'null' || v === 'undefined')) ||
+      (k === 'property' && knownProperties.has(v)) ||
       (k === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ||
       (k === 'time' && /^\d\d:\d\d$/.test(v)) ||
       (k === 'game' && /^\d+(\.\d+){1,4}$/.test(v))
@@ -124,6 +133,28 @@ export function clean(fields: Fields) {
   }
   return result;
 }
+
+// Keep only known JS failure patterns and numeric positions in our own bundle.
+// Never persist the exception message, filename, function name or stack.
+export function failureFields(error: unknown): Fields {
+  const fields: Fields = {};
+  if (!(error instanceof Error)) return fields;
+  if (error.name === 'TypeError') {
+    const match = /^Cannot read properties of (null|undefined) \(reading '([^']*)'\)$/.exec(error.message);
+    if (match) {
+      fields.read = match[1];
+      if (knownProperties.has(match[2])) fields.property = match[2];
+    }
+  }
+  const frame = typeof error.stack === 'string' &&
+    /^\s*at [^\r\n]*[\\/]\.vite[\\/]build[\\/]main\.js:(\d+):(\d+)\)?$/m.exec(error.stack);
+  if (frame) {
+    fields.mainLine = Number(frame[1]);
+    fields.mainColumn = Number(frame[2]);
+  }
+  return fields;
+}
+
 export function reason(error: unknown) {
   const e = error as NodeJS.ErrnoException;
   const code = e?.code;
@@ -150,5 +181,9 @@ export function reason(error: unknown) {
   if (e?.name === 'TimeoutError') return 'timeout';
   if (e?.name === 'AbortError') return 'aborted';
   if (e?.name === 'ZodError' || /^IPC param |^Invalid |^Expected /.test(e?.message ?? '')) return 'validation';
+  if (e?.name === 'TypeError') return 'type-error';
+  if (e?.name === 'ReferenceError') return 'reference-error';
+  if (e?.name === 'RangeError') return 'range-error';
+  if (e?.name === 'SyntaxError') return 'syntax-error';
   return 'unknown';
 }

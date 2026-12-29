@@ -68,6 +68,7 @@ export const uiCodes = [
 ] as const;
 export type UiCode = (typeof uiCodes)[number];
 export const diagnosticModals = ['none', 'dialog', 'coach-help', 'coach', 'stats', 'map', 'lab', 'training'] as const;
+export const syncErrors = ['player:info', 'tanks:list'] as const;
 export interface UiFields {
   count?: number;
   total?: number;
@@ -83,6 +84,7 @@ export interface UiFields {
   language?: 'pl' | 'en';
   theme?: 'light' | 'dark';
   modal?: (typeof diagnosticModals)[number];
+  syncError?: (typeof syncErrors)[number];
 }
 export type DiagnosticCommand =
   | { action: 'status' | 'preview' | 'export' | 'clear' | 'off' | 'on' | 'stop' }

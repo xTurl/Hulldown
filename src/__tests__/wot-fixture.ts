@@ -31,12 +31,12 @@ export function stream(value: unknown) {
 }
 
 export const arena = 2345678901234567891n;
-export function report(schema = -1321852567, start = 100, accountId = 42) {
+export function report(schema = -1321852567, start: number | null = 100, accountId = 42, winner: number | null = 1) {
   const personal = Array(253).fill(null);
   Object.assign(personal, { 0: schema, 3: 15000, 19: 1200, 23: 130, 24: 10, 65: accountId, 66: 7,
     70: 1, 224: 3000, 225: [2000, 0], 226: [500, 0, 0] });
   const common = Array(21).fill(null);
-  Object.assign(common, { 0: 70470436, 2: start, 3: 1, 6: 210, 7: 1 });
+  Object.assign(common, { 0: 70470436, 2: start, 3: winner, 6: 210, 7: 1 });
   const players = new Map(Array.from({ length: 30 }, (_, i) => [accountId + i, Array(7).fill(null)]));
   const teams = new Map(Array.from({ length: 30 }, (_, i) => [100 + i, []]));
   return stream([1, [arena, null, deflateSync(stream(new Map([[7, personal]]))),

@@ -153,15 +153,18 @@ export interface LocalReport {
 }
 
 function numberOf(value: unknown): number {
-  if (value === null) return 0;
   requireData(typeof value === 'number' && Number.isSafeInteger(value));
   return value;
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 function numbers(value: unknown): number[] {
   if (value === null) return [];
   requireData(Array.isArray(value) && value.length < 256);
-  return value.map(numberOf);
+  return value.filter(n => n !== null).map(numberOf);
 }
 
 function section(value: unknown) {
@@ -183,20 +186,24 @@ export function parseReport(data: Buffer, arenaId: string): LocalReport {
   requireData(players instanceof Map && teams instanceof Map && teams.size === 30 && players.size === 30);
   const [tankId, p] = mine.entries().next().value!;
   requireData(Array.isArray(p) && p.length === 253 && p[0] === -1321852567 && tankId === p[66]);
-  const accountId = numberOf(p[65]);
-  requireData(players.has(accountId) && players.get(accountId)?.[6] === p[69]);
-  const n = (i: number) => numberOf(p[i]);
+  const accountId = p[65], start = common[2];
+  requireData(positiveInteger(accountId) && positiveInteger(tankId) && positiveInteger(start) && Number.isSafeInteger(start * 1000));
+  const player = players.get(accountId);
+  requireData(Array.isArray(player) && player[6] === p[69]);
+  // This layout omits default personal counters and team 1 as None.
+  const n = (i: number) => numberOf(p[i] ?? 0);
   const team = p[69] ?? 1, winner = numberOf(common[3]);
   requireData([1, 2].includes(team) && [0, 1, 2].includes(winner));
   const costs = [...numbers(p[225]), ...numbers(p[226])].reduce((a, b) => a + b, 0);
-  const ids = [...teams.keys()].map(numberOf).map(String).sort();
+  const ids = [...teams.keys()];
+  requireData(ids.every(positiveInteger));
   return {
-    accountId, vehicleIds: ids, start: numberOf(common[2]) * 1000,
+    accountId, vehicleIds: ids.map(String).sort(), start: start * 1000,
     stats: {
-      arenaId, tankId: numberOf(tankId), result: winner === 0 ? 'draw' : winner === team ? 'win' : 'loss',
+      arenaId, tankId, result: winner === 0 ? 'draw' : winner === team ? 'win' : 'loss',
       damage: n(19), assist: n(23) + n(24), kills: n(70), shots: n(12), hits: n(14),
       pens: n(17), spotted: n(71), xp: n(4), credits: n(3), survived: n(1) > 0,
-      duration: numberOf(common[6]), droppedCapture: n(43), damageReceived: n(30),
+      duration: numberOf(common[6] ?? 0), droppedCapture: n(43), damageReceived: n(30),
       damageBlocked: n(32), repairCost: n(224), netCredits: n(3) - n(224) - costs,
       markOfMastery: n(229), marksOnGun: n(75), lifeTime: n(45), achievements: numbers(p[47]),
     },
@@ -254,9 +261,10 @@ export function parseDossiers(data: Buffer, unknownLayout?: () => void): Dossier
   requireData(Array.isArray(root) && root[0] === 24 && root[1] instanceof Map);
   const results: Dossier[] = [];
   for (const [key, value] of root[1]) {
-    if (!Array.isArray(key) || key[0] !== 2 || !Array.isArray(value)) continue;
-    const [ts, b] = value;
-    if (!Buffer.isBuffer(b) || b.length < 240 || b.readUInt16LE() !== 117 ||
+    if (!Array.isArray(key) || key[0] !== 2) continue;
+    const [ts, b] = Array.isArray(value) ? value : [];
+    if (!positiveInteger(key[1]) || !positiveInteger(ts) || !Number.isSafeInteger(ts * 1000) ||
+        !Buffer.isBuffer(b) || b.length < 240 || b.readUInt16LE() !== 117 ||
         b.readUInt16LE(2) !== 72 || b.readUInt16LE(4) !== 56) {
       unknownLayout?.();
       continue;
@@ -264,9 +272,9 @@ export function parseDossiers(data: Buffer, unknownLayout?: () => void): Dossier
     const u = (offset: number) => b.readUInt32LE(offset);
     const battles = u(128), wins = u(132), losses = u(136);
     if (!battles || wins + losses > battles || u(140) > battles) continue;
-    const capturedAt = numberOf(ts) * 1000;
+    const capturedAt = ts * 1000;
     results.push({
-      tankId: numberOf(key[1]), capturedAt, timing: vehicleClock(b, capturedAt, battles),
+      tankId: key[1], capturedAt, timing: vehicleClock(b, capturedAt, battles),
       battles, wins, losses, draws: battles - wins - losses, survivedBattles: u(140),
       damageDealt: u(160), frags: u(144), spotted: u(156), droppedCapturePoints: u(172),
       xp: u(124), assistedDamage: u(200) + u(204),

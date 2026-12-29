@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readBattleLog } from '../main/services/battle-log';
-import { closeDb } from '../main/services/db';
+import { closeDb, getDb } from '../main/services/db';
 import { getBattles, insertBattles, resolvePartialBattle } from '../main/services/repos/battles-repo';
 import { scanReplayDirectory } from '../main/services/replay-scan';
 import { getSessionReview } from '../main/services/session-review';
@@ -84,6 +84,43 @@ const before = { tankId: 71, capturedAt: start - 5000, battles: 10, wins: 3, los
 const after = { ...before, capturedAt: start + 580000, battles: 11, losses: 8, damageDealt: 9000, assistedDamage: 150 };
 const scan = () => scanReplayDirectory(config);
 const review = () => getSessionReview(42, { period: 'all' }, new Date(start + 86400000), 'EU');
+
+it.each(['damageDealt', 'xp', 'battles', 'survivedBattles'])('does not subtract a missing %s from a later dossier', async field => {
+  insertBattles([game(0, { result: 'incomplete', source: undefined, statsEstimated: false })]);
+  saveDossiers(42, [before, after], 'EU');
+  getDb().prepare('UPDATE dossier_snapshots SET counters=json_set(counters, ?, NULL) WHERE captured_at=?')
+    .run('$.' + field, before.capturedAt);
+  await scan();
+  expect(review().rows[0].result).toBe('incomplete');
+});
+
+it('keeps core counters while rejecting a partial combat baseline and clock', async () => {
+  insertBattles([game(0, { result: 'incomplete', source: undefined, statsEstimated: false })]);
+  const combat = { shots: 21, hits: 17, pens: 12, damageReceived: 4500, damageBlocked: 600 };
+  saveDossiers(42, [
+    { ...before, combat, timing: { lastBattleAt: start - 500000, totalLifeTime: 50 } },
+    { ...after, combat, timing: { lastBattleAt: start + 300000, totalLifeTime: 170 } },
+  ], 'EU');
+  getDb().prepare(`UPDATE dossier_snapshots SET counters=json_set(counters, '$.combat.shots', NULL,
+    '$.timing.totalLifeTime', NULL) WHERE captured_at=?`).run(before.capturedAt);
+  await scan();
+  const row = review().rows[0];
+  expect(row).toMatchObject({ result: 'loss', damage: 1000, assist: 50 });
+  expect(row.counterDetails).toEqual({ xp: 0 });
+  expect(row.localDetails?.lifeTime).toBeUndefined();
+});
+
+it('keeps usable achievements, timing and signed credit pairs independently', () => {
+  insertBattles([game(0), game(10)]);
+  const update = getDb().prepare('UPDATE battles SET achievements=?, local_details=? WHERE arena_id=?');
+  update.run('[null,17,{},0]', '{"lifeTime":80,"lifeSource":"log","credits":null,"netCredits":100}', 'partial_0');
+  update.run('{"length":1}', '{"lifeTime":null,"lifeSource":"log","credits":0,"netCredits":-250}', 'partial_10');
+  const [later, first] = getBattles(42);
+  expect(first.achievements).toEqual([17, 0]);
+  expect(first.localDetails).toEqual({ lifeTime: 80, lifeSource: 'log' });
+  expect(later.achievements).toEqual([]);
+  expect(later.localDetails).toEqual({ credits: 0, netCredits: -250 });
+});
 
 it('prefers a single tank delta, uses the last battle timestamp and keeps reports and scores isolated', async () => {
   insertBattles([game(0, { result: 'incomplete', source: undefined, statsEstimated: false })]);

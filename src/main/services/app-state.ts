@@ -16,8 +16,9 @@ function getStatePath(): string {
 function readState(): AppState {
   try {
     const raw = fs.readFileSync(getStatePath(), 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<AppState>;
-    return { ...DEFAULT_STATE, ...parsed };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_STATE };
+    return { ...parsed, lastSeenVersion: typeof parsed.lastSeenVersion === 'string' ? parsed.lastSeenVersion : '' };
   } catch {
     return { ...DEFAULT_STATE };
   }

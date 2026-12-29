@@ -1,6 +1,8 @@
 import { diag } from './diagnostics';
 import https from 'https';
 import { app } from 'electron';
+import { z } from 'zod';
+import { parseRows } from './external-rows';
 
 import type { UpdateInfo } from '../../shared/types';
 
@@ -13,6 +15,15 @@ export function matchesBuild(name: string, platform = process.platform, arch = p
 }
 
 const GITHUB_REPO = 'xTurl/Hulldown-releases';
+const releaseInfo = z.object({
+  tag_name: z.string().regex(/^v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/),
+  html_url: z.httpUrl(),
+  assets: z.unknown().optional(),
+});
+const download = z.object({
+  name: z.string().trim().min(1),
+  browser_download_url: z.httpUrl(),
+});
 
 /**
  * Fetches the latest GitHub release and returns update info if a newer version is available.
@@ -56,16 +67,17 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
         res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
         res.on('end', () => {
           try {
-            const release = JSON.parse(body) as {
-              tag_name: string;
-              html_url: string;
-              assets?: { name: string; browser_download_url: string }[];
-            };
-            const latest = (release.tag_name ?? '').replace(/^v/, '');
+            const release = releaseInfo.parse(JSON.parse(body));
+            const latest = release.tag_name.replace(/^v/, '');
             const current = app.getVersion();
-            if (!/^\d+\.\d+\.\d+/.test(latest) || !release.html_url) { finish('invalid'); return; }
             if (isNewer(latest, current)) {
-              const asset = release.assets?.find(a => matchesBuild(a.name, process.platform, process.arch, latest));
+              const assets = parseRows(release.assets, download);
+              if (!assets && release.assets !== undefined) diag('network', 'update-assets-invalid', 'warn');
+              if (assets && (assets.missing || assets.invalid)) {
+                const { missing, invalid, total } = assets;
+                diag('network', 'update-assets-partial', 'warn', { missing, invalid, total });
+              }
+              const asset = assets?.rows.find(a => matchesBuild(a.name, process.platform, process.arch, latest));
               finish('available',res.statusCode,{
                 version: latest,
                 releaseUrl: release.html_url,

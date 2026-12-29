@@ -24,7 +24,7 @@ async function ratedTankData(config: AppConfig, force: boolean, freshVehicles = 
 export async function readPlayerInfo(config: AppConfig, force: boolean) {
   const verify = wgData.beginWgRead(config.accountId, config.region);
   const cached = cacheService.getPlayerInfo();
-  const player = cached?.data as PlayerInfo | undefined;
+  const player = cached?.data;
   if (!force && cached && player?.accountId === config.accountId && Date.now() - cached.updatedAt < HOUR) {
     diag('network','player-cache','ok',{ageSec:Math.floor((Date.now()-cached.updatedAt)/1000)});
     await Promise.all([prepareReplayRatings(config), refreshWnx()]);
@@ -32,15 +32,15 @@ export async function readPlayerInfo(config: AppConfig, force: boolean) {
     if (player.wnxUpdatedAt === wnxUpdatedAt()) return player;
     // Do not reuse the former assisted rating after upgrading or changing the table.
     const saved = cacheService.getWgDataCache(config.accountId, config.region);
-    const previous = Array.isArray(saved?.tankStats) ? wgData.computeOverallWn8AndWnx(saved.tankStats) : null;
-    return { ...player, wnx: previous?.wnx ?? undefined, wnxRatedBattles: previous?.wnxRated ?? 0,
+    const previous = saved ? wgData.computeOverallWn8AndWnx(saved.tankStats) : null;
+    return { ...player, tankStatsPartial: saved?.partial, wnx: previous?.wnx ?? undefined, wnxRatedBattles: previous?.wnxRated ?? 0,
       wnxFallback: previous?.wnxFallback, wnxUpdatedAt: wnxUpdatedAt() };
   }
 
   // Fetch all three data sources in parallel.
   // The account and vehicle endpoints advance independently. A fresh account
   // request must not be paired with the previous hour's vehicle cache.
-  const [playerInfo, { tankStats, fetchedAt }] = await Promise.all([
+  const [playerInfo, { tankStats, fetchedAt, partial }] = await Promise.all([
     wgService.getPlayerInfo(config.accountId, wgData.WG_API_KEY, config.region),
     ratedTankData(config, force, true),
   ]);
@@ -54,16 +54,18 @@ export async function readPlayerInfo(config: AppConfig, force: boolean) {
     createdAt: playerInfo.created_at,
     lastBattle: playerInfo.last_battle_time,
     statistics: stats,
+    tankStatsPartial: partial,
     wn8RatedBattles: overall.rated,
     wnxRatedBattles: overall.wnxRated, wnxFallback: overall.wnxFallback, wnxUpdatedAt: wnxUpdatedAt(),
     xvmStale: Date.now() - (wgData.getExpectedStatus() ?? 0) >= DAY,
     wn8: wn8 ?? undefined, wnx: overall.wnx ?? undefined,
   };
   const mismatch = overall.rated > stats.battles || overall.wnxRated > stats.battles;
-  diag('data', 'career-coverage', mismatch ? 'warn' : 'ok', {
+  diag('data', 'career-coverage', mismatch || partial ? 'warn' : 'ok', {
     total: stats.battles, rated: overall.rated, wnxRated: overall.wnxRated, fallback: overall.wnxFallback,
-    ageSec: Math.floor((Date.now() - fetchedAt) / 1000),
+    ageSec: Math.floor((Date.now() - fetchedAt) / 1000), partial,
   });
+  if (partial) return result;
   // Keep the measurements visible, but do not freeze a contradictory pair
   // into the hour cache or history. The next sync can repair it.
   if (mismatch) {
@@ -108,19 +110,14 @@ export async function readTankList(config: AppConfig, force: boolean) {
     .sort((a, b) => b.battles - a.battles);
 }
 
-function isValidTankDetails(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false;
-  const d = data as Record<string, unknown>;
+function isValidTankDetails(d: Partial<TankDetails>, id: number): boolean {
   return (
-    typeof d.tankId === 'number' &&
-    (d.wnx == null || typeof d.wnx === 'number') &&
-    typeof d.avgDamageAssisted === 'number' &&
-    typeof d.avgDamageAssistedTrack === 'number' &&
-    typeof d.avgDamageBlocked === 'number' &&
-    typeof d.survivalRate === 'number' &&
-    typeof d.avgFrags === 'number' &&
-    typeof d.avgSpots === 'number' &&
-    typeof d.avgXp === 'number'
+    d.tankId === id &&
+    [d.name, d.nation, d.type].every(value => typeof value === 'string' && value.trim()) &&
+    [d.tier, d.battles, d.wins, d.winRate, d.wn8, d.avgDamage, d.survivalRate,
+      d.avgFrags, d.avgSpots, d.avgXp].every(Number.isFinite) &&
+    [d.avgDamageAssisted, d.avgDamageAssistedTrack, d.avgDamageBlocked].every(v => v === null || Number.isFinite(v)) &&
+    [d.wnx, d.avgAssist].every(v => v == null || Number.isFinite(v))
   );
 }
 
@@ -132,27 +129,28 @@ export async function readTankDetails(config: AppConfig, id: number, force: bool
   const saved = cached?.data as Partial<TankDetails> | undefined;
   const recommendations = parseSavedAdvice(saved?.recommendations);
   let data: wgData.WgData;
+  let tankStat: wgService.WgTankStat | undefined;
   try {
     data = await ratedTankData(config, force);
+    tankStat = data.tankStats.find(t => t.tank_id === id);
+    if (!tankStat && data.partial) throw new Error('Invalid vehicle statistics');
   } catch (error) {
     verify();
-    if (!force && saved && isValidTankDetails(saved)) {
+    if (!force && saved && isValidTankDetails(saved, id)) {
       diag('network','tank-fallback','warn',{ageSec:Math.floor((Date.now()-(cached?.updatedAt??0))/1000)});
       return { ...saved, wnx: saved.wnxUpdatedAt === wnxUpdatedAt() ? saved.wnx : null, recommendations, stale: true, updatedAt: saved.updatedAt ?? cached?.updatedAt };
     }
     throw error;
   }
   verify();
-  const { tankStats, encyclopedia } = data;
-  const tankStat = tankStats.find(t => t.tank_id === id);
   if (!tankStat) throw new Error(`Tank ${id} not found`);
 
   const details: TankDetails = {
-    ...wgData.buildTank(tankStat, encyclopedia[id]),
+    ...wgData.buildTank(tankStat, data.encyclopedia[id]),
     mapStats: [],
     updatedAt: data.fetchedAt,
     recommendations,
-    rawStats: { ...tankStat.all } as Record<string, number>,
+    rawStats: Object.fromEntries(Object.entries(tankStat.all).filter((entry): entry is [string, number] => entry[1] != null)),
   };
 
   cacheService.saveTankDetails(id, details, config);

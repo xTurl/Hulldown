@@ -24,6 +24,21 @@ describe('WoT binary files', () => {
     expect(() => parseReport(report(), '1')).toThrow();
     expect(() => parseReport(report(12), String(arena))).toThrow();
   });
+  it('distinguishes a draw from a missing winner and requires a real start and account', () => {
+    expect(parseReport(report(undefined, 100, 42, 0), String(arena)).stats.result).toBe('draw');
+    for (const data of [report(undefined, 100, 42, null), report(undefined, null), report(undefined, 100, 0)])
+      expect(() => parseReport(data, String(arena))).toThrow();
+  });
+  it('skips empty tank identifiers and timestamps without losing the next tank', () => {
+    const raw = Buffer.alloc(256);
+    raw.set([117, 0, 72, 0, 56, 0]);
+    raw.writeUInt32LE(6, 128);
+    const rows = new Map<unknown, unknown>([
+      [[2, null], [555, raw]], [[2, 8], [null, raw]], [[2, 9], null],
+      [[2, 10], [Buffer.from('bad'), raw]], [[2, 7], [555, raw]],
+    ]);
+    expect(parseDossiers(stream([24, rows]))).toEqual([expect.objectContaining({ tankId: 7, capturedAt: 555000 })]);
+  });
   it('refuses object constructors, truncated data, excess bytes and invalid memo references', () => {
     for (const opcodes of ['cos\nsystem\n.', 'R.', 'J.', 'NN.', 'N..', 'hA.', 't.']) {
       expect(() => readWotData(Buffer.concat([Buffer.from([128, 2]), Buffer.from(opcodes)]))).toThrow();

@@ -36,6 +36,15 @@ export function nationName(nation: string) {
   return nation.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
+// Older career details stored only the two components. An explicit null means
+// the total is unknown, for example when artillery stun assistance is missing.
+function averageAssist(t: Tank | ReplayTankStat) {
+  if (t.avgAssist !== undefined) return t.avgAssist;
+  if ('name' in t && t.avgDamageAssisted != null && t.avgDamageAssistedTrack != null)
+    return t.avgDamageAssisted + t.avgDamageAssistedTrack;
+  return null;
+}
+
 // Keep missing values distinct from measured zero, including unrated vehicles.
 export function tankMetrics(t: Tank | ReplayTankStat) {
   const career = 'name' in t;
@@ -44,7 +53,7 @@ export function tankMetrics(t: Tank | ReplayTankStat) {
     wn8: t.hasExpectedValues ? t.wn8 : null,
     wnx: t.wnx ?? null,
     avgDamage: t.avgDamage,
-    avgAssist: career ? t.avgAssist ?? (t.avgDamageAssisted + t.avgDamageAssistedTrack) : t.avgAssist,
+    avgAssist: averageAssist(t),
     radio: career ? t.avgDamageAssisted : null,
     tracking: career ? t.avgDamageAssistedTrack : null,
     avgBlocked: career ? t.avgDamageBlocked : t.avgBlocked,

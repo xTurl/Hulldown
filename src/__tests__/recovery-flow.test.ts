@@ -226,8 +226,9 @@ it('retries unavailable and stale WG responses, then records exactly one confirm
   saveSnapshot(42, 7, { capturedAt: started - 10000, battles: 10, wins: 3, losses: 7, draws: 0,
     damageDealt: 21000, survivedBattles: 1, frags: 5, spotted: 10, droppedCapturePoints: 0, xp: 800, assistedDamage: 150 }, 'EU');
   const api = vi.mocked(getPlayerTankStats);
-  api.mockRejectedValueOnce(new Error('private-url?key=fake-private-key')).mockResolvedValueOnce([stats])
-    .mockResolvedValueOnce([{ ...stats, all: { ...stats.all, battles: 11, losses: 8, damage_dealt: 22001 } }]);
+  api.mockRejectedValueOnce(new Error('private-url?key=fake-private-key'))
+    .mockResolvedValueOnce({ tankStats: [stats], partial: false })
+    .mockResolvedValueOnce({ tankStats: [{ ...stats, all: { ...stats.all, battles: 11, losses: 8, damage_dealt: 22001 } }], partial: false });
   fs.writeFileSync(file, replay());
   expect(await poll()).toMatchObject({ added: 1, pending: 1 });
   expect(await poll()).toMatchObject({ added: 0, backfilled: 0 });
@@ -254,7 +255,7 @@ it('does not use a legacy WG baseline whose region was never recorded', async ()
   saveWgDataCache(42, [stats], { 7: { tank_id: 7, name: 'Tank', tag: 'T7' } }, 'EU');
   saveSnapshot(42, 7, { capturedAt: started - 10000, battles: 19, wins: 9, losses: 10, draws: 0,
     damageDealt: 34000, survivedBattles: 2, frags: 5, spotted: 10, droppedCapturePoints: 0, xp: 800, assistedDamage: 150 });
-  vi.mocked(getPlayerTankStats).mockResolvedValueOnce([stats]);
+  vi.mocked(getPlayerTankStats).mockResolvedValueOnce({ tankStats: [stats], partial: false });
   fs.writeFileSync(file, replay());
   expect(await poll()).toMatchObject({ added: 1, pending: 1, backfilled: 0 });
   expect(review().rows).toMatchObject([{ result: 'incomplete', statsEstimated: false }]);
@@ -334,16 +335,21 @@ it('does not give a garage result to a different known vehicle with the same ros
   expect(log.report()).toContain('garage-mismatch');
 });
 
-it('checks a known arena ID even when incomplete personal counters prevent scoring', async () => {
-  const personal = { 7: { ...BLOCK1_WIN.personal['112233'], accountDBID: 42, typeCompDescr: 7, damageDealt: undefined } };
+it.each([
+  { 7: { ...BLOCK1_WIN.personal['112233'], accountDBID: 42, typeCompDescr: 7, damageDealt: undefined } },
+  { 7: null }, null,
+])('checks the arena ID before recovering an incomplete personal result (%#)', async personal => {
   fs.writeFileSync(file, replay(0, true, 7, { personal, arenaUniqueID: String(arena + 1n) }));
   garage(25);
   fs.writeFileSync(join(config.replaysDir, 'temp.wotreplay'), replay(0, true));
   expect(await poll()).toMatchObject({ added: 1, pending: 1, backfilled: 0 });
+  const id = review().rows[0].id;
   checkCoach(false);
   fs.writeFileSync(file, replay(0, true, 7, { personal, arenaUniqueID: String(arena) }));
   expect(await poll()).toMatchObject({ added: 0, pending: 0, backfilled: 1 });
-  expect(review().rows).toMatchObject([{ source: 'report', damage: 1200 }]);
+  expect(review().rows).toMatchObject([{ id, source: 'report', damage: 1200 }]);
+  expect(log.report()).toContain('replay-incomplete');
+  checkCoach(true);
 });
 
 it('requires a matching header and a scan, then keeps the analysis without the files', async () => {

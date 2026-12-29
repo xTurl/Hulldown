@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { uiEvent } from '../diagnostics';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { columns, rows, sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } from '../../shared/utils/firing-position';
@@ -60,18 +60,25 @@ function compare() {
 }
 const zoom = ref(false);
 function switchView(inbound: boolean, index?: number) {
+  if (inbound === receiving.value && index == null) return;
   receiving.value = inbound;
   if (index != null) active.value = index;
   zoom.value = false;
 }
-function showEvent(inbound: boolean) {
+async function showEvent(inbound: boolean) {
   if (inbound && !incoming.length) return;
   switchView(inbound, inbound ? undefined : 0);
+  await nextTick();
   const control = canvas.value?.closest('section')?.querySelector<HTMLElement>('.tabs [aria-pressed=true], .controls input');
   control?.focus({ preventScroll: true });
   canvas.value?.scrollIntoView({ block: 'center' });
 }
-defineExpose({ showOpening: () => showEvent(false), showIncoming: () => showEvent(true) });
+defineExpose({
+  receiving,
+  showingOpening: computed(() => !receiving.value && selected.value === 0),
+  showOpening: () => showEvent(false),
+  showIncoming: () => showEvent(true),
+});
 const scale = computed(() => zoom.value ? (hit.value ? props.map.size / 100 : 5) : 1);
 const origin = computed(() => {
   const start = (value: number) => clamp(value * scale.value - .5, scale.value - 1);

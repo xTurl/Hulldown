@@ -42,6 +42,7 @@ const dialog = ref<InstanceType<typeof PanelDialog>>();
 const view = ref<BattleView>(eligible.value ? props.initialView ?? 'coach' : 'stats');
 const coaching = computed(() => eligible.value && view.value === 'coach');
 function switchView(next: BattleView) {
+  if (next === view.value) return;
   view.value = next;
   dialog.value?.scrollToTop();
 }
@@ -273,14 +274,14 @@ const lines = computed(() => {
       <p v-if="error" class="negative">{{ $t(error) }}</p>
       <template v-else-if="report">
         <CoachLesson v-if="report.lesson" :lesson="report.lesson">
-          <div v-if="incomingLesson && map?.status === 'ready' && map.incoming.length">
-            <button class="action chosen !px-0" @click="replayMap?.showIncoming()">
+          <template v-if="incomingLesson && map?.status === 'ready' && map.incoming.length">
+            <button v-if="replayMap && !replayMap.receiving" class="action chosen !px-0 justify-self-start" @click="replayMap.showIncoming()">
               <Icon name="coach" />{{ $t('Show incoming hits') }} <Icon name="next" />
             </button>
             <p class="note" v-if="report.lesson.topic === 'unseen'">
               {{ $t('The replay cannot identify which hits came from unseen enemies.') }}
             </p>
-          </div>
+          </template>
         </CoachLesson>
         <template v-else>
           <p v-if="baseline" class="comparison">{{ baseline }}</p>
@@ -293,7 +294,9 @@ const lines = computed(() => {
           <summary>{{ $t('Your opening route') }}</summary>
           <p>{{ $t('You drove about {0} m before your first shot at {1}. You fired just {2} m from your starting point.', number(opening.distance), duration(opening.time), opening.offset) }}</p>
           <p class="mt-1">{{ $t('If you plan to defend {0} again, try taking up position there right away so you can support your team sooner.', opening.sector) }}</p>
-          <button class="action !px-0" @click="replayMap?.showOpening()">{{ $t('Show first shot on map') }} <Icon name="next" /></button>
+          <button v-if="replayMap && !replayMap.showingOpening" class="action !px-0" @click="replayMap.showOpening()">
+            {{ $t('Show first shot on map') }} <Icon name="next" />
+          </button>
         </details>
         <ReplayContext v-if="report.context" :context="report.context" :hide-unseen="report.lesson?.topic === 'unseen'" />
         <details v-if="report.shooting?.length || extra.length" class="more comparisons">

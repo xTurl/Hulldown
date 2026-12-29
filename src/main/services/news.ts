@@ -30,9 +30,9 @@ export async function fetchNews(region: string): Promise<NewsItem[]> {
 
 function extractTag(xml: string, tag: string): string {
   const cdata = new RegExp(`<${tag}[^>]*><!\\[CDATA\\[([\\s\\S]*?)\\]\\]><\\/${tag}>`, 'i').exec(xml);
-  if (cdata) return cdata[1].trim();
-  const plain = new RegExp(`<${tag}[^>]*>([^<]*)<\\/${tag}>`, 'i').exec(xml);
-  return plain ? plain[1].trim() : '';
+  const found = cdata ?? new RegExp(`<${tag}[^>]*>([^<]*)<\\/${tag}>`, 'i').exec(xml);
+  const value = found?.[1].trim() ?? '';
+  return /^(null|undefined)$/i.test(value) ? '' : value;
 }
 
 function stripHtml(html: string): string {
@@ -44,21 +44,36 @@ function stripHtml(html: string): string {
 }
 
 function parseRss(xml: string): NewsItem[] {
+  if (!/<rss\b[^>]*>[\s\S]*<\/rss\s*>/i.test(xml)) {
+    diag('network', 'news-invalid', 'error');
+    throw new Error('Invalid news feed');
+  }
   const items: NewsItem[] = [];
-  const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+  const itemRegex = /<item\b[^>]*?(?:\/>|>([\s\S]*?)<\/item>)/gi;
+  let total = 0;
   let match;
   while ((match = itemRegex.exec(xml)) !== null) {
+    total++;
     const content = match[1];
+    if (!content) continue;
     const title = stripHtml(extractTag(content, 'title'));
-    const link = extractTag(content, 'link') || extractTag(content, 'guid');
-    const pubDate = extractTag(content, 'pubDate');
-    const pubTimestamp = pubDate ? new Date(pubDate).getTime() : 0;
+    const link = [extractTag(content, 'link'), extractTag(content, 'guid')]
+      .find(url => /^https?:\/\//i.test(url) && URL.canParse(url));
+    if (!title || !link) continue;
+    const date = extractTag(content, 'pubDate');
+    const timestamp = Date.parse(date);
+    const pubDate = Number.isFinite(timestamp) ? date : '';
+    const pubTimestamp = pubDate ? timestamp : 0;
     const description = stripHtml(extractTag(content, 'description')).slice(0, 220);
-    if (!title || !/^https?:\/\//i.test(link)) continue;
     const type = patchType(title);
     const version = type ? title.match(/\b\d+\.\d+(?:\.\d+)*\b/)?.[0] ?? null : null;
     items.push({ title, link, pubDate, pubTimestamp, description,
       isEvent: !type && EVENT.test(title), patchType: type, version });
   }
+  if (total && !items.length) {
+    diag('network', 'news-invalid', 'error', { invalid: total, total });
+    throw new Error('Invalid news feed');
+  }
+  if (items.length < total) diag('network', 'news-partial', 'warn', { invalid: total - items.length, total });
   return items;
 }

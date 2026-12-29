@@ -52,6 +52,7 @@ export function ridgeAt(ground: Elevation, position: Position, shot: Tracer): Fi
 }
 
 function healthMatches(hp: Health[], match: Match) {
+  if (!Array.isArray(hp) || hp.some(h => !Array.isArray(h))) return false;
   let total = 0;
   for (const [i, [t, before, after]] of hp.entries()) {
     if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before < after || after < 0 ||
@@ -64,7 +65,9 @@ function healthMatches(hp: Health[], match: Match) {
 
 export function analyseRecording(recording: Recording, match: Match, map: MapFiles, olderMap: boolean,
   opponents?: Opponents, unseen?: number): BattleMap | undefined {
+  if (!Array.isArray(recording)) return;
   const [positions, tracers, fired, hp] = recording;
+  if (!Array.isArray(positions) || positions.some(p => !Array.isArray(p) || p.length !== 4 || !p.every(Number.isFinite))) return;
   const { bounds: { left, top, size }, background, elevation } = map;
   const point = (p: Position): MapPoint => ({ x: (p[1] - left) / size, y: (top - p[3]) / size });
   const samples = positions.filter(p => p[0] >= 0 && p[0] <= match.lifeTime + 1);
@@ -73,7 +76,7 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   let previous: Position | undefined;
   let last: Position | undefined;
   for (const p of samples) {
-    if (!p.every(Number.isFinite) || (previous && p[0] < previous[0])) return;
+    if (previous && p[0] < previous[0]) return;
     const { x, y } = point(p);
     if (x < -.015 || y < -.015 || x > 1.015 || y > 1.015) return;
     if (!previous || p[0] - previous[0] > 1 ||
@@ -94,10 +97,12 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   const base: BattleMap = { status: 'ready', size, background, route, shots: [], incoming, shotsVerified: false, olderMap };
   // No partial lists or invented locations. Some rapid-fire guns do not emit
   // a separate shooting notification, so require a tracer for every shot.
-  if (tracers.length !== match.shots || (fired.length && fired.length !== match.shots)) return base;
+  if (!Array.isArray(tracers) || tracers.length !== match.shots ||
+      !Array.isArray(fired) || (fired.length && (fired.length !== match.shots || !fired.every(Number.isFinite)))) return base;
   const shots: FiringPosition[] = [];
   let cursor = 0;
   for (const [i, tracer] of tracers.entries()) {
+    if (!Array.isArray(tracer) || tracer.length !== 7) return base;
     const [time, x, , z, vx, , vz] = tracer;
     if (!tracer.every(Number.isFinite) || time < 0 || time > match.lifeTime + 1 ||
         (i && time < tracers[i - 1][0]) || Math.hypot(vx, vz) < 1 ||

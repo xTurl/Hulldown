@@ -4,6 +4,7 @@ import { fetchNews } from '../main/services/news';
 import { fetchPatches } from '../main/services/patches';
 import { matchesBuild } from '../main/services/updater';
 import { getPlayerInfo } from '../main/services/wargaming';
+import type { TankDetails } from '../shared/types';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
 vi.mock('electron', () => ({
@@ -45,6 +46,168 @@ describe('public sync through IPC', () => {
   });
   afterEach(() => cache.closeDb());
 
+  it('only returns identifiable players from a mixed search response', async () => {
+    vi.stubGlobal('fetch', () => response([null, { account_id: 1, nickname: null },
+      { account_id: null, nickname: 'One' }, { account_id: 2, nickname: '  ' }, { account_id: 3, nickname: 'Three' }]));
+    expect(await call('player:search', 'Thr', 'EU')).toEqual([{ account_id: 3, nickname: 'Three' }]);
+    vi.stubGlobal('fetch', () => response({ 1: null }));
+    await expect(call('player:search', 'Thr', 'EU')).rejects.toThrow(/Invalid/);
+  });
+
+  it('keeps the previous profile and progress when WG omits a required field', async () => {
+    await call('player:info');
+    const saved = cache.getPlayerInfo();
+    const base = { account_id: 1, nickname: 'One', statistics: { all: { ...stats, battles: 1100 } } };
+    for (const player of [{ ...base, nickname: null }, { ...base, statistics: null },
+      { ...base, statistics: { all: null } }, { ...base, statistics: { all: { ...base.statistics.all, xp: null } } }]) {
+      vi.stubGlobal('fetch', (url: string) => url.includes('/account/info/') ? response({ 1: player }) : fixtures(url));
+      await expect(call('player:info', true)).rejects.toThrow(/profile|statistics/i);
+      expect(cache.getPlayerInfo()).toEqual(saved);
+      expect(await call('progress:list')).toMatchObject([{ battles: 1000 }]);
+    }
+  });
+
+  it('shows only usable tank rows, skips incomplete career snapshots and retries on the next read', async () => {
+    const ids: (string | null)[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.includes('/tanks/stats/')) return response({ 1: [
+        null, { tank_id: null, all: stats }, { tank_id: 2, all: null },
+        { tank_id: 3, all: { ...stats, damage_dealt: null } },
+        { tank_id: 71, all: { ...stats, radio_assisted_damage: null, avg_damage_blocked: null } },
+      ] });
+      if (url.includes('/encyclopedia/vehicles/')) ids.push(new URL(url).searchParams.get('tank_id'));
+      return fixtures(url);
+    });
+    const [player, list] = await Promise.all([call('player:info'), call('tanks:list')]);
+    expect(ids).toEqual(['71']);
+    expect(player).toMatchObject({ tankStatsPartial: true, wn8RatedBattles: 100, wnxRatedBattles: 0 });
+    expect(list).toMatchObject([{ tankId: 71, battles: 100, avgDamage: 1500, avgDamageBlocked: null,
+      avgAssist: null, avgDamageAssisted: null, avgDamageAssistedTrack: 0 }]);
+    expect(cache.getWgDataCache(1, 'EU')).toBeNull();
+    expect(cache.getPlayerInfo()).toBeNull();
+    expect(await call('progress:list')).toEqual([]);
+    vi.stubGlobal('fetch', fixtures);
+    await call('player:info');
+    expect(await call('progress:list')).toMatchObject([{ battles: 1000, wn8RatedBattles: 100 }]);
+  });
+
+  it('distinguishes an empty garage from missing, unusable or foreign tank statistics', async () => {
+    await call('tanks:list');
+    const saved = cache.getWgDataCache(1, 'EU');
+    const vehicles = vi.fn();
+    for (const data of [{}, { 1: null }, { 1: [null] }, { 1: [{ tank_id: 71, all: { ...stats, battles: null } }] },
+      { 1: [{ tank_id: 71, all: stats }, { account_id: 2, tank_id: 72, all: stats }] }]) {
+      vi.stubGlobal('fetch', (url: string) => url.includes('/tanks/stats/') ? response(data) : fixtures(url));
+      await expect(call('tanks:list', true)).rejects.toThrow('Invalid vehicle statistics');
+      expect(cache.getWgDataCache(1, 'EU')).toEqual(saved);
+    }
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.includes('/tanks/stats/')) return response({ 1: [] });
+      if (url.includes('/encyclopedia/vehicles/')) vehicles();
+      return fixtures(url);
+    });
+    expect(await call('tanks:list', true)).toEqual([]);
+    expect(vehicles).not.toHaveBeenCalled();
+  });
+
+  it('rejects unusable cached profiles and ignores null cached tanks on both read paths', async () => {
+    cache.savePlayerInfo({ accountId: 1, username: 'One', statistics: null });
+    const player = await call('player:info');
+    expect(player).toMatchObject({ statistics: { battles: 1000 } });
+    await call('cache:clearMem');
+    cache.saveWgDataCache(1, [null, { tank_id: 71, all: stats }, { tank_id: 3, all: null }], {}, 'EU');
+    cache.savePlayerInfo({ ...player as object, wnxUpdatedAt: 0 });
+    expect(await call('player:info')).toMatchObject({ statistics: { battles: 1000 }, tankStatsPartial: true });
+    expect(await call('tanks:list')).toMatchObject([{ tankId: 71, battles: 100 }]);
+  });
+
+  it('distinguishes missing assistance from zero in ratings, comparisons and recovery', async () => {
+    const { getPreviousSnapshot } = await import('../main/services/repos/tank-snapshots-repo');
+    const { formatMetric, tankMetrics } = await import('../renderer/utils/tankMetrics');
+    vi.stubGlobal('fetch', (url: string) => url.includes('/tanks/stats/') ? response({ 1: [
+      { tank_id: 1, all: { ...stats, radio_assisted_damage: null, avg_damage_blocked: null } },
+      { account_id: null, tank_id: 33, all: { ...stats, avg_damage_blocked: 0 } },
+      { tank_id: 49, all: { ...stats, radio_assisted_damage: null, track_assisted_damage: null, avg_damage_assisted: 125 } },
+      { tank_id: 273, all: { ...stats, stun_assisted_damage: null } },
+      { tank_id: 833, all: { ...stats, stun_assisted_damage: 0 } },
+    ] }) : fixtures(url));
+    const player = await call('player:info');
+    expect(player).toMatchObject({ wnxRatedBattles: 300 });
+    const details = await call('tanks:details', 1) as TankDetails;
+    expect(details.rawStats).not.toHaveProperty('radio_assisted_damage');
+    expect(tankMetrics(details)).toMatchObject({ avgAssist: null, radio: null, tracking: 0, avgBlocked: null, wnx: null });
+    expect(formatMetric('avgAssist', tankMetrics(details).avgAssist)).toBe('—');
+    expect(await call('tanks:details', 33)).toMatchObject({ avgAssist: 0, avgDamageBlocked: 0, wnx: expect.any(Number) });
+    expect(await call('tanks:details', 49)).toMatchObject({ avgAssist: 125, avgDamageAssisted: null, avgDamageAssistedTrack: null });
+    expect(await call('tanks:details', 273)).toMatchObject({ avgAssist: null, wnx: null });
+    expect(await call('tanks:details', 833)).toMatchObject({ avgAssist: 0, wnx: expect.any(Number) });
+    expect(getPreviousSnapshot(1, 1, Date.now() + 1, 'EU')).toBeNull();
+    expect(getPreviousSnapshot(1, 33, Date.now() + 1, 'EU')?.assistedDamage).toBe(0);
+  });
+
+  it('keeps WN8 coverage when the accompanying XVM table has a null entry', async () => {
+    vi.stubGlobal('fetch', (url: string) => url.includes('/wn8exp.json')
+      ? response([null, { IDNum: 71, expDamage: 1500, expSpot: 1, expDef: .5, expFrag: 1, expWinRate: 50 }])
+      : fixtures(url));
+    expect(await call('player:info')).toMatchObject({ wn8RatedBattles: 100, xvmStale: false });
+  });
+
+  it('preserves a full garage and uses safe saved details when a partial refresh skips the selected tank', async () => {
+    const saved = await call('tanks:details', 71);
+    const garage = cache.getWgDataCache(1, 'EU');
+    vi.stubGlobal('fetch', (url: string) => url.includes('/tanks/stats/')
+      ? response({ 1: [null, { tank_id: 72, all: stats }] }) : fixtures(url));
+    expect(await call('tanks:list', true)).toMatchObject([{ tankId: 72 }]);
+    expect(cache.getWgDataCache(1, 'EU')).toEqual(garage);
+    await call('cache:clearMem');
+    expect(await call('tanks:details', 71)).toEqual({ ...saved as object, stale: true });
+    cache.saveTankDetails(71, { ...saved as object, nation: null }, owner);
+    await expect(call('tanks:details', 71)).rejects.toThrow('Invalid vehicle statistics');
+  });
+
+  it('keeps the profile and all tank stats when one of five encyclopedia batches contains a null entry', async () => {
+    const { getVehicle, resolveTankId } = await import('../main/services/wg-data');
+    const tanks = Array.from({ length: 401 }, (_, i) => ({ tank_id: i + 1, all: stats }));
+    let batches = 0;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.includes('/account/info/'))
+        return response({ 1: { account_id: 1, nickname: 'One', statistics: { all: { ...stats, battles: 40100 } } } });
+      if (url.includes('/tanks/stats/')) return response({ 1: tanks });
+      if (url.includes('/encyclopedia/vehicles/')) {
+        batches++;
+        const ids = new URL(url).searchParams.get('tank_id')!.split(',').map(Number);
+        return response(Object.fromEntries(ids.map(id => [id, id === 71 ? null :
+          { tank_id: id, tag: 'Tag' + id, name: 'Vehicle ' + id }])));
+      }
+      return fixtures(url);
+    });
+
+    const [player, list] = await Promise.all([call('player:info', true), call('tanks:list', true)]);
+    expect(batches).toBe(5);
+    expect(player).toMatchObject({ accountId: 1, wn8RatedBattles: 100 });
+    expect(list).toHaveLength(401);
+    expect(list).toContainEqual(expect.objectContaining({ tankId: 71, name: 'Tank #71', battles: 100 }));
+    expect(getVehicle(71)).toBeUndefined();
+    expect(resolveTankId('test:Tag401', '')).toBe(401);
+    expect(cache.getWgDataCache(1, 'EU')?.encyclopedia).not.toHaveProperty('71');
+    expect(await call('tanks:details', 71)).toMatchObject({ name: 'Tank #71', avgDamage: 1500 });
+    expect(batches).toBe(5);
+  });
+
+  it('filters invalid saved vehicle metadata consistently for offline replays and cached tank lists', async () => {
+    const { getVehicle, resolveTankId, restoreVehicleLookups } = await import('../main/services/wg-data');
+    cache.saveWgDataCache(1, [{ tank_id: 71, all: stats }], {
+      70: null, 71: { tank_id: 72, tag: 'Other', name: 'Other' },
+      73: { tank_id: 73, name: 'Missing tag' }, 74: { tank_id: 74, tag: 'Known', name: 'Known' },
+    }, 'EU');
+    restoreVehicleLookups(1, 'EU');
+    expect(resolveTankId('test:Known', '')).toBe(74);
+    expect(await call('tanks:list')).toMatchObject([{ tankId: 71, name: 'Tank #71' }]);
+    expect(getVehicle(70)).toBeUndefined();
+    expect(resolveTankId('test:Other', 'Missing tag')).toBeUndefined();
+    expect(resolveTankId('test:Known', '')).toBe(74);
+  });
+
   it('does not assign an already observed WG increment to a later replay', async () => {
     const config = { ...owner, username: 'One', replaysDir: '/replays', autoRefresh: true };
     const { getWgData } = await import('../main/services/wg-data');
@@ -61,7 +224,7 @@ describe('public sync through IPC', () => {
     expect((await backfillAbandonedBattles(config, [71])).resolved).toBe(0);
     expect(cache.getBattleByArenaId(1, 'partial_latest')?.result).toBe('incomplete');
     clock.mockReturnValue(5000);
-    vi.stubGlobal('fetch', () => response({ 1: [{ tank_id: 71, all: {
+    vi.stubGlobal('fetch', () => response({ 1: [null, { tank_id: 71, all: {
       ...stats, battles: 101, losses: 51, damage_dealt: 151361,
     } }] }));
     expect((await backfillAbandonedBattles(config, [71])).resolved).toBe(1);
@@ -208,6 +371,23 @@ it('explains unavailable WG profiles and recognizes Electron errors', async () =
   expect(friendlyWgError(new Error('TypeError: fetch failed'), 'Error')).toContain('Local reports');
   const wrapped = new Error("Error invoking remote method 'player:info': Error: INVALID_APPLICATION_ID");
   expect(friendlyWgError(wrapped, 'Error')).toContain('API key');
+  const invalid = new Error("Error invoking remote method 'player:info': Error: Invalid player statistics");
+  expect(friendlyWgError(invalid, 'Error')).toContain('incomplete data');
+});
+
+it('retries null WG responses and reports a controlled error after the last attempt', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(null))
+      .mockResolvedValueOnce(response(null)).mockResolvedValueOnce(response(null));
+    vi.stubGlobal('fetch', fetch);
+    const failure = expect(getPlayerInfo(1, 'test', 'EU')).rejects.toThrow('Invalid WG response');
+    await vi.runAllTimersAsync();
+    await failure;
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('matches only available installers for this platform and architecture', () => {

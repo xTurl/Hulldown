@@ -118,7 +118,7 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     if (!block0Buf) return reject(block0Buf === null ? 'incomplete' : 'format');
     const block0 = JSON.parse(block0Buf.toString('utf-8'));
 
-    if (typeof block0.dateTime !== 'string' || typeof block0.playerVehicle !== 'string' || !block0.playerVehicle) return reject('format');
+    if (typeof block0?.dateTime !== 'string' || typeof block0.playerVehicle !== 'string' || !block0.playerVehicle.trim()) return reject('format');
     const playedAt = replayDate(block0.dateTime);
     if (playedAt == null) return reject('format');
     const gameplayID = typeof block0.gameplayID === 'string' ? block0.gameplayID : '';
@@ -143,7 +143,8 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     function incomplete(playerAccountId?: number, bonusType?: number): ParsedBattle {
       return {
         ...setup, playerAccountId, bonusType,
-        vehicleIds: Object.keys(block0.vehicles ?? {}).sort(),
+        vehicleIds: block0.vehicles && typeof block0.vehicles === 'object' && !Array.isArray(block0.vehicles)
+          ? Object.keys(block0.vehicles).sort() : [],
         arenaId: `partial_${path.basename(filePath, path.extname(filePath))}`,
         result: 'incomplete',
         damage: 0, assist: 0, kills: 0, shots: 0, hits: 0, pens: 0,
@@ -175,23 +176,29 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     fd = -1;
 
     const result = Array.isArray(block1) ? block1[0] : block1;
-    if (!result?.personal || !result?.common) return reject('format');
-
-    const vehicles = Object.keys(result.personal).filter(key => key !== 'avatar').map(key => result.personal[key]);
-    if (!vehicles.length || vehicles.some(v => !v || typeof v !== 'object' || Array.isArray(v))) return reject('format');
-    const common = result.common;
-    const playerAccountId = replayOwner(block0.playerID, vehicles[0].accountDBID);
+    if ([result, result?.personal, result?.common].some(v => v != null && (typeof v !== 'object' || Array.isArray(v))))
+      return reject('format');
+    const vehicles = Object.keys(result?.personal ?? {}).filter(key => key !== 'avatar').map(key => result.personal[key]);
+    if (vehicles.some(v => v != null && (typeof v !== 'object' || Array.isArray(v)))) return reject('format');
+    const common = result?.common ?? {};
+    const playerAccountId = replayOwner(block0.playerID, vehicles.find(v => v?.accountDBID != null)?.accountDBID);
     const bonusType = count(common.bonusType) ? common.bonusType : mode;
     // A conflicting or unrecognized marker cannot confirm a Random result.
     if (bonusType === 1 && ((block0.battleType != null && mode !== 1) ||
         (common.bonusType != null && common.bonusType !== 1))) return reject('format');
     if (bonusType === 27) setup.battleType = 'Frontline';
     const multi = vehicles.length > 1;
-    if (multi) {
-      if (!playerAccountId || vehicles.some(v => replayOwner(playerAccountId, v.accountDBID) !== playerAccountId))
-        return incomplete();
-      if (bonusType !== 27 || vehicles.some(v => v.team !== vehicles[0].team)) return reject('format');
+    if (multi && (!playerAccountId || vehicles.some(v => replayOwner(playerAccountId, v?.accountDBID) !== playerAccountId)))
+      return incomplete();
+    if (multi && bonusType !== 27) return reject('format');
+    const arenaId = Number.isSafeInteger(result?.arenaUniqueID) || (typeof result?.arenaUniqueID === 'string' && result.arenaUniqueID)
+      ? String(result.arenaUniqueID) : undefined;
+    // A missing vehicle must not turn a multi-vehicle game into a single-tank score.
+    if (!vehicles.length || vehicles.some(v => v == null || (multi && v.team == null))) {
+      issue?.('incomplete');
+      return { ...incomplete(playerAccountId, bonusType), resultArenaId: arenaId };
     }
+    if (multi && vehicles.some(v => v.team !== vehicles[0].team)) return reject('format');
     const personal = multi ? frontlineTotals(vehicles) : vehicles[0];
     const counters = [
       personal.damageDealt, personal.damageAssistedRadio, personal.damageAssistedTrack,
@@ -213,11 +220,10 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     const netCredits = (personal.credits ?? 0) - (personal.autoRepairCost ?? 0) - loadCost - equipCost;
     if (!Number.isSafeInteger(netCredits)) return reject('format');
     const tankId = count(personal.typeCompDescr) && personal.typeCompDescr > 0 ? personal.typeCompDescr : undefined;
-    const arenaId = Number.isSafeInteger(result.arenaUniqueID) || (typeof result.arenaUniqueID === 'string' && result.arenaUniqueID)
-      ? String(result.arenaUniqueID) : undefined;
     if (!Number.isSafeInteger(personal.health) || personal.team == null || common.winnerTeam == null ||
         !counters.every(count) || !count(personal.damageAssistedRadio + personal.damageAssistedTrack) ||
         !arenaId) {
+      issue?.('incomplete');
       return { ...incomplete(playerAccountId, bonusType), tankId, resultArenaId: arenaId };
     }
     const positiveSeconds = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;

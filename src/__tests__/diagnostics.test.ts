@@ -7,13 +7,16 @@ import { diag, diagnostics, saveReport, startDiagnostics, trace } from '../main/
 import { eventSchema, policy, commandSchema } from '../main/services/diagnostic-policy';
 import { routes } from '../shared/diagnostics';
 import { markProblem } from '../renderer/diagnostics';
-import { getPlayerInfo } from '../main/services/wargaming';
+import { getPlayerInfo, getPlayerTankStats, getVehicleEncyclopedia, getWn8ExpectedValues, searchPlayer } from '../main/services/wargaming';
+import { fetchNews } from '../main/services/news';
 import { wgMode } from '../main/services/wg-mode';
+import { safeJsonParse } from '../main/services/repos/json';
 
 vi.mock('node:fs/promises', async (importOriginal) => ({ ...(await importOriginal<typeof fs>()) }));
 let dir: string;
 const start = () => startDiagnostics(dir, '1.2.3', 'package');
 const secret = 'NICK_secret999';
+const zeroStats = { battles: 0, wins: 0, damage_dealt: 0, frags: 0, survived_battles: 0, spotted: 0, xp: 0, dropped_capture_points: 0 };
 const local = () =>
   readdirSync(dir)
     .map((name) => readFileSync(join(dir, name), 'utf8'))
@@ -101,6 +104,87 @@ it('rejects free text and output paths at the bridge, drops private fields both 
   expect(await saveReport(join(dir, 'report.txt'), report)).toBe('saved');
   expect(readFileSync(join(dir, 'report.txt'), 'utf8')).toBe(report);
   expect(local()).not.toMatch(/NICK_|wotreplay|45678|Users/);
+});
+
+it('links a player menu error to the failed sync after later scans and keeps only safe exception details', async () => {
+  const log = start();
+  const error = new TypeError("Cannot read properties of null (reading 'name')");
+  error.stack = 'TypeError: ' + error.message + '\n    at ' + secret +
+    ' (C:\\Users\\' + secret + '\\app.asar\\.vite\\build\\main.js:42:135)';
+  await expect(trace('player:info', () => { throw error; })).rejects.toBe(error);
+  diag('ui', 'player-loaded', 'error');
+  await trace('replays:scan', () => ({}));
+  vi.stubGlobal('document', { documentElement: { lang: 'pl', dataset: {} }, querySelectorAll: () => [] });
+  vi.stubGlobal('innerWidth', 960);
+  vi.stubGlobal('innerHeight', 540);
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.stubGlobal('window', { api: { diagnosticEvent: async (...args: unknown[]) => {
+    const [code, outcome, fields] = eventSchema.parse(args);
+    return log.record('ui', code, outcome, { ...fields, lastOp: log.significant });
+  } } });
+  await markProblem('/settings', 'player:info');
+  expect(log.report()).toMatch(/Ostatni błąd IPC · player:info · .*R1\/O1 .*failure-type-error error read=null property=name mainLine=42 mainColumn=135/);
+  expect(log.report()).toMatch(/>>> PROBLEM .*route=\/settings .*syncError=player:info .*lastOp=2 sourceOp=1/);
+  expect(eventSchema.safeParse(['problem', 'warn', { syncError: secret }]).success).toBe(false);
+  const other = new TypeError("Cannot read properties of undefined (reading '" + secret + "')");
+  await expect(trace('tanks:list', () => { throw other; })).rejects.toBe(other);
+  expect(log.report()).toContain('failure-type-error error read=undefined');
+  await log.flush();
+  const restored = start().report();
+  expect(restored).toContain('read=null property=name mainLine=42 mainColumn=135');
+  expect(restored + local()).not.toMatch(/NICK_|Users|main\.js|Cannot read properties/);
+});
+
+it('reports missing and invalid vehicle counts without logging vehicle labels or credentials', async () => {
+  const log = start();
+  vi.stubGlobal('fetch', async () => Response.json({ status: 'ok', data: {
+    1: null, 2: { tank_id: 3, name: secret, tag: secret }, 3: { tank_id: 3, name: secret, tag: secret },
+  } }));
+  const vehicles = await getVehicleEncyclopedia(secret, 'EU', [1, 2, 3]);
+  expect(Object.keys(vehicles)).toEqual(['3']);
+  expect(log.report()).toContain('wg-vehicles-partial warn missing=1 invalid=1 total=3');
+  await log.flush();
+  expect(log.report() + local()).not.toContain(secret);
+});
+
+it('identifies incomplete WG data without recording nicknames, search terms or IDs', async () => {
+  const log = start();
+  const account_id = 123456789;
+  const player = { account_id, nickname: secret };
+  const ok = (data: unknown) => Response.json({ status: 'ok', data });
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(ok({ [account_id]: { ...player, statistics: { all: { ...zeroStats, xp: null } } } }))
+    .mockResolvedValueOnce(ok({ [account_id]: null }))
+    .mockResolvedValueOnce(ok({ [account_id]: [null, { tank_id: 1, all: null }, { tank_id: 2, all: zeroStats }] }))
+    .mockResolvedValueOnce(ok([null, { ...player, nickname: null }, player])));
+  await expect(getPlayerInfo(account_id, secret, 'EU')).rejects.toThrow('Invalid player statistics');
+  await expect(getPlayerTankStats(account_id, secret, 'EU')).rejects.toThrow('Invalid vehicle statistics');
+  expect(log.report()).not.toContain('wg-confirmed');
+  await getPlayerTankStats(account_id, secret, 'EU');
+  await searchPlayer(secret, secret, 'EU');
+  expect(log.report()).toContain('wg-profile-invalid error missing=false property=xp');
+  expect(log.report()).toContain('wg-tanks-invalid error missing=true');
+  for (const service of ['wg-search', 'wg-tanks'])
+    expect(log.report()).toContain(service + '-partial warn missing=1 invalid=1 total=3');
+  await log.flush();
+  expect(log.report() + local()).not.toMatch(/NICK_|123456789/);
+});
+
+it('summarizes feed validation after HTTP success without saving response content', async () => {
+  const log = start();
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: [null, { IDNum: 42, expFrag: secret },
+      { IDNum: 1, expDamage: 900, expSpot: 1, expDef: 1, expFrag: 1, expWinRate: 50 }] }))
+    .mockResolvedValueOnce(new Response('<rss><item><title>' + secret + '</title><link>null</link></item></rss>')));
+  await getWn8ExpectedValues();
+  await expect(fetchNews('EU')).rejects.toThrow('Invalid news feed');
+  diag('network', 'tomato-http', 'ok', { status: 200 });
+  diag('network', 'tomato-fallback', 'warn', { cached: true });
+  const txt = log.report();
+  expect(txt).toContain('xvm-partial warn missing=1 invalid=1 total=3');
+  expect(txt).toMatch(/Ostatnie odczyty: .*xvm-partial warn .*tomato-fallback warn .*news-invalid error/);
+  await log.flush();
+  expect(txt + local()).not.toContain(secret);
 });
 
 it('captures slow operations before they finish and emits a single resolution after timeout', async () => {
@@ -217,7 +301,7 @@ it('separates offline QA, a missing key, HTTP status, WG rejection and a confirm
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ status: 'error', error: { code: 402, message: secret } }))
-    .mockResolvedValueOnce(Response.json({ status: 'ok', data: { 1: { account_id: 1, statistics: { all: {} } } } }));
+    .mockResolvedValueOnce(Response.json({ status: 'ok', data: { 1: { account_id: 1, nickname: secret, statistics: { all: zeroStats } } } }));
   vi.stubGlobal('fetch', fetch);
   for (const key of ['', 'offline-qa']) await expect(getPlayerInfo(1, key, 'EU')).rejects.toThrow();
   expect(wgMode('')).toBe('missing');
@@ -231,6 +315,18 @@ it('separates offline QA, a missing key, HTTP status, WG rejection and a confirm
   await getPlayerInfo(1, secret, 'EU');
   expect(log.report()).toContain('wg-confirmed');
   await log.flush();
+  expect(log.report() + local()).not.toContain(secret);
+});
+
+it('keeps events after a null header and reports invalid SQLite JSON without disclosing it', async () => {
+  const at = Date.now();
+  const event = { at, last: at, run: 1, times: 1, op: 1, area: 'scan', code: 'replay-incomplete', result: 'warn', data: null };
+  writeFileSync(join(dir, 'diagnostics.jsonl'), ['null', 'null', JSON.stringify(event)].join('\n'));
+  const log = start();
+  expect(safeJsonParse('{"name":' + secret, 'drill-goal')).toBeNull();
+  await log.flush();
+  expect(log.report()).toContain('replay-incomplete');
+  expect(log.report()).toContain('drill-goal-json-invalid');
   expect(log.report() + local()).not.toContain(secret);
 });
 

@@ -32,7 +32,7 @@ vi.mock('../main/services/config', () => ({
 }));
 
 vi.mock('../main/services/wargaming', () => ({
-  getPlayerTankStats: vi.fn(async () => []),
+  getPlayerTankStats: vi.fn(async () => ({ tankStats: [], partial: false })),
   getVehicleEncyclopedia: vi.fn(async () => ({})),
   getWn8ExpectedValues: vi.fn(async () => new Map()),
   searchPlayer: vi.fn(async () => []),
@@ -106,6 +106,11 @@ describe('app:whats-new handler', () => {
     expect(result.show).toBe(true);
     expect(result.currentVersion).toBe('1.12.0');
     expect(result.notes.some(n => n.version === '1.12.0')).toBe(true);
+  });
+
+  it('treats a null last seen version as unacknowledged', async () => {
+    readFileSync.mockReturnValue(JSON.stringify({ lastSeenVersion: null }));
+    expect(await invoke('app:whats-new')).toMatchObject({ show: true, currentVersion: '1.12.0' });
   });
 
   it('hides release notes when replays folder is not configured yet', async () => {

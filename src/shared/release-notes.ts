@@ -10,6 +10,16 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.13.1',
+    title: 'More reliable player sync and battle recovery',
+    highlights: [
+      'A missing tank name no longer stops your stats from loading. You may see the tank ID until the name is available.',
+      'Hulldown can recover a missing replay result from a matching garage report without counting missing stats as zero.',
+      'Battle reviews hide shortcuts to incoming hits and the first shot when the map already shows them.',
+      'If a sync fails, the diagnostic report in Settings helps identify which data was missing.',
+    ],
+  },
+  {
     version: '1.13.0',
     title: 'A local coach for your replays',
     highlights: [

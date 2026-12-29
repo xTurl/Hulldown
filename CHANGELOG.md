@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.13.1
+
+**Fixes**
+
+- **Player and tank sync** continues when Wargaming omits a vehicle name. Hulldown shows the tank ID when needed. A partial garage response leaves the last complete list and progress chart intact.
+- **WN8 and WNX** keep the previous rating tables if an incomplete XVM or Tomato.gg update would drop vehicles. News skips unreadable articles, and the updater links to the release page if it cannot find a suitable download.
+- **Battle recovery** keeps a readable replay start when the result is missing. A matching garage report can complete the original entry. Missing tank counters no longer count as zero when estimating results.
+- **Battle reviews** keep a verified route when shot data is incomplete. Shortcuts to incoming hits and the first shot disappear when the map already shows the requested view.
+- **Training history** skips damaged sets and keeps the original scores of completed drills. Starting a drill from an older page brings the new set into view.
+- **Diagnostics** show which data source or field caused a failed sync and flag unreadable local records. The report omits player names, file paths and raw responses.
+
 ## v1.13.0
 
 Hulldown now reviews battles on your PC, in English or Polish. You can set a five-battle goal, follow it in Monitor and compare your results in the WN8 and WNX lab.

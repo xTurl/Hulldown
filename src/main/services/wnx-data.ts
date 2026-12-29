@@ -4,31 +4,42 @@ import snapshot from '../data/wnx.json';
 import { validWnx, type WnxExpected } from '../../shared/utils/wnx';
 import { DAY, MINUTE } from '../../shared/utils/time';
 import { getDb } from './db';
+import { losesCoverage, parseRows } from './external-rows';
 
 const endpoint = 'https://api.tomato.gg/api/wnx/wnx-expected-values.json';
 const feed = z.object({
   meta: z.object({ status: z.literal('good'), updated: z.iso.datetime() }),
-  data: z.array(z.object({
-    tank_id: z.number().int().positive(),
-    expected_damage: z.number().positive(),
-    expected_frags: z.number().positive(),
-    expected_spots: z.number().positive(),
-    expected_assistance: z.number().nonnegative(),
-    is_fallback: z.boolean(),
-  })).min(Math.floor(snapshot.rows.length * 0.95)).max(10000),
+  data: z.array(z.unknown()).max(10000),
+});
+const vehicle = z.object({
+  tank_id: z.int().positive(),
+  expected_damage: z.number().positive(),
+  expected_frags: z.number().positive(),
+  expected_spots: z.number().positive(),
+  expected_assistance: z.number().nonnegative(),
+  is_fallback: z.boolean(),
 });
 
-function parseTable(input: unknown) {
-  const { meta, data } = feed.parse(input);
+function parseTable(input: unknown, previous: ReadonlyMap<number, WnxExpected>, cached = false) {
+  const parsed = feed.safeParse(input);
+  if (!parsed.success) {
+    diag('network', 'tomato-invalid', 'warn', { cached });
+    throw new Error('Invalid WNX table');
+  }
+  const { meta, data } = parsed.data;
+  const { rows, missing, invalid, total } = parseRows(data, vehicle)!;
+  if (missing || invalid) diag('network', 'tomato-partial', 'warn', { missing, invalid, total, cached });
+  if (rows.length < Math.floor(snapshot.rows.length * 0.95)) throw new Error('Truncated WNX table');
   const values = new Map<number, WnxExpected>();
-  for (const row of data) {
+  for (const row of rows) {
     if (values.has(row.tank_id)) throw new Error('Duplicate tank in WNX table');
     values.set(row.tank_id, {
       expDmg: row.expected_damage, expFrag: row.expected_frags, expSpot: row.expected_spots,
       expAssist: row.expected_assistance, fallback: row.is_fallback,
     });
   }
-  return { values, updated: Date.parse(meta.updated) };
+  if ((missing || invalid) && losesCoverage(previous, values)) throw new Error('Incomplete WNX table');
+  return { next: { values, updated: Date.parse(meta.updated) }, clean: { meta, data: rows } };
 }
 
 // Ship the same unrounded reference for first use offline. The JSON tuple
@@ -53,12 +64,14 @@ export function wnxUpdatedAt() {
     restored = true;
     if (cached) {
       try {
-        const saved = parseTable(JSON.parse(cached.data));
+        const { next: saved } = parseTable(JSON.parse(cached.data), bundled, true);
         if (saved.updated >= table.updated && saved.updated <= Date.now()) {
           table = saved;
           checkedAt = Math.min(Date.now(), cached.updated_at);
         }
-      } catch { /* Corrupt cache: keep the bundled table and refresh on sync. */ }
+      } catch {
+        diag('network', 'tomato-fallback', 'warn', { cached: false });
+      }
     }
   }
   return table.updated;
@@ -82,13 +95,12 @@ export async function refreshWnx(force = false) {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(6000), redirect: 'error' });
     diag('network','tomato-http',response.ok?'ok':'warn',{status:response.status,durationMs:Date.now()-start});
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    const raw = await response.json();
-    const next = parseTable(raw);
+    const { next, clean } = parseTable(await response.json(), table.values);
     if (next.updated < table.updated || next.updated > Date.now() + 5 * MINUTE ||
         next.values.size < table.values.size * 0.95) throw new Error('Unexpected WNX revision');
     const now = Date.now();
     getDb().prepare('INSERT OR REPLACE INTO expected_values (id, updated_at, data) VALUES (2, ?, ?)')
-      .run(now, JSON.stringify(raw));
+      .run(now, JSON.stringify(clean));
     table = next;
     checkedAt = now;
     retryAfter = 0;

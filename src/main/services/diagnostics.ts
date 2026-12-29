@@ -12,7 +12,7 @@ import {
   type DiagnosticStatus,
   type Outcome,
 } from '../../shared/diagnostics';
-import { clean, policy, reason, type Fields } from './diagnostic-policy';
+import { clean, failureFields, policy, reason, type Fields } from './diagnostic-policy';
 import { wgConfiguration } from './wg-mode';
 
 declare const __HULLDOWN_BUILD__: string;
@@ -82,7 +82,7 @@ export async function trace<T>(channel: keyof typeof policy, fn: (operation: num
       });
       return value;
     } catch (error) {
-      log.record(area, 'failure-' + reason(error).toLowerCase().replaceAll('_', '-'), 'error');
+      log.record(area, 'failure-' + reason(error).toLowerCase().replaceAll('_', '-'), 'error', failureFields(error));
       log.record(area, channel, 'error', { durationMs: Date.now() - started });
       throw error;
     } finally {
@@ -137,6 +137,7 @@ export class Journal {
     try {
       if (statSync(this.state).size > 1024) throw Error();
       const s = JSON.parse(readFileSync(this.state, 'utf8'));
+      if (!s || typeof s !== 'object' || Array.isArray(s)) throw Error();
       if (validInt(s.run) && s.run < 1e9) this.run = s.run + 1;
       this.settings.enabled = s.enabled !== false;
       if (!this.settings.enabled) return;
@@ -149,16 +150,22 @@ export class Journal {
     try {
       if (statSync(this.history).size > 2_000_000) throw Error();
       const raw = readFileSync(this.history, 'utf8').trimEnd().split('\n');
-      const header = JSON.parse(raw.shift()!);
-      for (const key of Object.keys(this.counts) as (keyof ReturnType<typeof gaps>)[]) {
-        if (validInt(header[key])) this.counts[key] += header[key];
+      // The summary and each subsequent event are independent JSON lines.
+      try {
+        const header = JSON.parse(raw.shift()!);
+        if (!header || typeof header !== 'object' || Array.isArray(header)) throw Error();
+        for (const key of Object.keys(this.counts) as (keyof ReturnType<typeof gaps>)[]) {
+          if (validInt(header[key])) this.counts[key] += header[key];
+        }
+        if (validInt(header.written) && header.written <= Date.now()) this.written = header.written;
+      } catch {
+        this.counts.corrupt++;
       }
-      if (validInt(header.written) && header.written <= Date.now()) this.written = header.written;
       for (const row of raw.slice(-limit)) {
         try {
           const e = JSON.parse(row);
           if (
-            ![e.at, e.last, e.times, e.run, e.op].every(validInt) ||
+            !e || ![e.at, e.last, e.times, e.run, e.op].every(validInt) ||
             e.at > e.last ||
             e.last > Date.now() + 60000 ||
             !validCode(e.code) ||
@@ -167,7 +174,7 @@ export class Journal {
           )
             throw Error();
           const { at, last, times, run, op, area, code, result } = e;
-          const entry = { at, last, times, run, op, area, code, result, data: clean(e.data) };
+          const entry = { at, last, times, run, op, area, code, result, data: clean(e.data ?? {}) };
           this.lines.push(entry);
           if (e.pin === true) this.pinned.add(entry);
         } catch {
@@ -290,6 +297,11 @@ export class Journal {
     const op = ctx?.op ?? (typeof fields.op === 'number' ? fields.op : 0);
     const data = clean(ctx?.scan ? { scan: ctx.scan, ...fields } : fields);
     delete data.op;
+    // The player menu can still show a sync failure several scans later.
+    if (code === 'problem' && data.syncError) {
+      const sync = this.lines.findLast(e => e.run === this.run && e.code === data.syncError);
+      if (sync?.result === 'error') data.sourceOp = sync.op;
+    }
     if (code === 'wg-confirmed') this.confirmed = true;
     if (code === 'sqlite-ready') this.schema = Number(data.schema);
     if (code === 'configuration') this.automatic = !!data.auto;
@@ -468,10 +480,19 @@ export class Journal {
           e.result !== 'cancel',
       );
     const issue = rows.findLast((e) => e.result === 'error' || e.result === 'timeout');
+    const failedIpc = rows.findLast(e => e.result === 'error' && Object.hasOwn(policy, e.code));
+    const cause = failedIpc && rows.findLast(e =>
+      e.run === failedIpc.run && e.op === failedIpc.op && e.code.startsWith('failure-'));
     const beforeIssue = issue && rows.findLast((e) => e.at < issue.at && e.run === issue.run && e.result === 'ok');
     const game = rows.findLast((e) => e.data.game)?.data.game;
-    const sources = ['replay-blocks', 'garage-read', 'dossier-read', 'wg-observation', 'xvm-http', 'tomato-http']
-      .map((code) => rows.findLast((e) => e.code === code))
+    // An HTTP 200 can still end in a rejected table or a malformed feed.
+    const sources = [
+      ['replay-blocks'], ['garage-read'], ['dossier-read'], ['wg-observation'],
+      ['xvm-http', 'xvm-table', 'xvm-fallback', 'xvm-invalid', 'xvm-partial'],
+      ['tomato-http', 'tomato-table', 'tomato-fallback', 'tomato-invalid', 'tomato-partial'],
+      ['news-http', 'news-invalid', 'news-partial'],
+    ]
+      .map((codes) => rows.findLast((e) => codes.includes(e.code)))
       .filter((e) => e != null)
       .map((e) => e.code + ' ' + e.result + ' ' + stamp(e.last));
     const wg = this.confirmed ? 'confirmed' : wgConfiguration;
@@ -548,6 +569,7 @@ export class Journal {
       'Problemy: ' +
         ([...byArea].map(([a, s]) => a + ' ×' + s.count + ' ' + stamp(s.last)).join(' | ') ||
           'brak w zapisanym zakresie'),
+      ...(failedIpc && cause ? ['Ostatni błąd IPC · ' + failedIpc.code + ' · ' + fmt(cause)] : []),
       ...(issue
         ? [
             'Ostatni błąd lub limit: ' + fmt(issue),

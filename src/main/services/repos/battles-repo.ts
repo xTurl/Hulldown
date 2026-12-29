@@ -5,6 +5,7 @@
  */
 import type { BattleRecord, LocalBattleDetails, SessionQuery, SessionSort } from '../../../shared/types';
 import { getDb } from '../db';
+import { diag } from '../diagnostics';
 import { safeJsonParse } from './json';
 import { evidenceSchema, type ReplayEvidence } from '../replay-evidence';
 import { EARLY_DEATH, EXACT, REGION_MATCH, VALID_LIFETIME, matchWindow, type ReviewWindow } from '../review-window';
@@ -21,6 +22,34 @@ const BATTLE_SELECT = `
   tank_id as tankId, bonus_type as bonusType, source, vehicle_count as vehicleCount, local_details as localDetails
 `;
 
+function localDetails(json: string): LocalBattleDetails | undefined {
+  const raw = safeJsonParse<LocalBattleDetails>(json, 'local-details');
+  const details: LocalBattleDetails = {};
+  const seconds = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 900;
+  if (seconds(raw?.lifeTime)) {
+    details.lifeTime = raw.lifeTime;
+    if (raw.lifeSource === 'log' || raw.lifeSource === 'dossier') details.lifeSource = raw.lifeSource;
+  }
+  if (seconds(raw?.duration) && raw.duration >= (details.lifeTime ?? 0)) details.duration = raw.duration;
+  else if (seconds(raw?.durationLimit) && raw.durationLimit > (details.lifeTime ?? 0)) details.durationLimit = raw.durationLimit;
+  if (raw?.credits != null && raw.netCredits != null && Number.isSafeInteger(raw.credits) &&
+      Number.isSafeInteger(raw.netCredits) && raw.credits >= 0 && raw.netCredits <= raw.credits) {
+    details.credits = raw.credits;
+    details.netCredits = raw.netCredits;
+  }
+  const fields = Object.keys(details).length;
+  if (!raw || fields !== Object.keys(raw).length) diag('data', 'local-details-invalid', 'warn');
+  return fields ? details : undefined;
+}
+
+function readAchievements(json: unknown): number[] {
+  const raw = typeof json === 'string' ? safeJsonParse<unknown>(json, 'achievements') : null;
+  const ids = Array.isArray(raw) ? raw.filter(n => Number.isSafeInteger(n) && n >= 0) : [];
+  if (!Array.isArray(raw) || ids.length !== raw.length) diag('data', 'achievements-invalid', 'warn');
+  return ids;
+}
+
 function mapBattle(r: Record<string, unknown>): BattleRecord {
   return {
     ...r,
@@ -28,10 +57,8 @@ function mapBattle(r: Record<string, unknown>): BattleRecord {
     abandoned: r.abandoned === 1,
     statsEstimated: r.statsEstimated === 1,
     localDetails: typeof r.localDetails === 'string' && (r.result === 'incomplete' || r.statsEstimated === 1)
-      ? safeJsonParse<BattleRecord['localDetails']>(r.localDetails, 'local battle details') ?? undefined : undefined,
-    achievements: typeof r.achievements === 'string'
-      ? safeJsonParse<number[]>(r.achievements, `battles #${r.id} achievements`) ?? []
-      : [],
+      ? localDetails(r.localDetails) : undefined,
+    achievements: readAchievements(r.achievements),
   } as BattleRecord;
 }
 
@@ -195,7 +222,7 @@ export function getReplayEvidence(accountId: number, rows: BattleRecord[], regio
       AND replay_evidence IS NOT NULL AND length(replay_evidence) <= 16384
   `).all(accountId, region ?? null, ...ids) as { id: number; json: string }[];
   for (const { id, json } of matches) {
-    const parsed = evidenceSchema.safeParse(safeJsonParse(json, 'replay evidence')).data;
+    const parsed = evidenceSchema.safeParse(safeJsonParse(json, 'replay-evidence')).data;
     if (parsed) evidence.set(id, parsed);
   }
   return evidence;
@@ -381,7 +408,9 @@ const ORDER_COLUMN: Record<SessionSort, string> = {
   result: "CASE result WHEN 'win' THEN 3 WHEN 'draw' THEN 2 WHEN 'loss' THEN 1 END",
   lifeTime: `CASE WHEN ${EXACT} AND ${VALID_LIFETIME} THEN life_time
     WHEN (result = 'incomplete' OR stats_estimated = 1) AND json_valid(local_details)
-      THEN json_extract(local_details, '$.lifeTime') END`,
+      THEN CASE WHEN json_type(local_details, '$.lifeTime') = 'integer'
+        AND json_extract(local_details, '$.lifeTime') BETWEEN 1 AND 900
+        THEN json_extract(local_details, '$.lifeTime') END END`,
   damage: "CASE WHEN result != 'incomplete' THEN damage END",
   assist: "CASE WHEN result != 'incomplete' THEN assist END",
   kills: "CASE WHEN result != 'incomplete' THEN kills END",

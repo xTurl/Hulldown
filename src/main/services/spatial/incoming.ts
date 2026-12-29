@@ -4,13 +4,20 @@ import type { Opponents } from '../replay-evidence';
 import type { Launch, Position, Recording } from './analysis';
 import type { MapFiles } from './map-files';
 
+function validLaunch(row: Launch) {
+  if (!Array.isArray(row) || row.length !== 6) return false;
+  const [attacker, id, bounce, ray, gravity, observed] = row;
+  return [attacker, id, bounce].every(Number.isSafeInteger) && Number.isFinite(gravity) &&
+    Array.isArray(ray) && ray.length === 7 && ray.every(Number.isFinite) &&
+    (observed === null || (Array.isArray(observed) && observed.length === 4 && observed.every(Number.isFinite)));
+}
+
 // A projectile can be recorded with a displaced start when the shooter isn't
 // visible. Require an independent, recent vehicle sample at the launch point.
 function origin(launch: Launch, at: Position, time: number, point: (p: Position) => MapPoint) {
   const [, id, bounce, ray, gravity, observed] = launch;
   const [t, x, y, z, vx, vy, vz] = ray;
-  if (!id || bounce || !observed || !observed.every(Number.isFinite) || !ray.every(Number.isFinite) ||
-      !Number.isFinite(gravity) || gravity <= 0 || gravity > 1000 || t < 0 || t > time || time - t > 4 ||
+  if (!id || bounce || !observed || gravity <= 0 || gravity > 1000 || t < 0 || t > time || time - t > 4 ||
       observed[0] > t || t - observed[0] > .25 || Math.hypot(x - observed[1], z - observed[3]) > 8 ||
       y - observed[2] < -.5 || y - observed[2] > 5) return;
   const from = point(observed);
@@ -29,8 +36,11 @@ function origin(launch: Launch, at: Position, time: number, point: (p: Position)
 
 export function incomingHits(recording: Recording, samples: Position[], opponents: Opponents,
   received: number, unseen: number | undefined, point: (p: Position) => MapPoint, rocks?: MapFiles['rocks']) {
-  const [, , , hp, impacts = [], launches = []] = recording;
-  if (!impacts.length || hp.length > 256) return [];
+  const [, , , hp, impacts, raysFromReplay] = recording;
+  if (!Array.isArray(impacts) || !impacts.length || hp.length > 256 ||
+      impacts.some(i => !Array.isArray(i) || i.length !== 2 || !i.every(Number.isFinite))) return [];
+  // An incomplete list cannot establish a unique origin, but the hit can still be placed.
+  const launches = Array.isArray(raysFromReplay) && raysFromReplay.every(validLaunch) ? raysFromReplay : [];
   const totals = new Map<number, number>();
   for (const [, before, after, attacker] of hp) {
     if (before === after) continue;

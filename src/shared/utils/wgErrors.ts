@@ -14,6 +14,9 @@ export function friendlyWgError(e: unknown, fallback: string): string {
   const detail = msg.split('\n')[0].replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
   if (/fetch failed|failed to fetch|ENOTFOUND|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|timed out|TimeoutError/i.test(detail))
     return 'Wargaming is unreachable. Local reports are available. Check your connection and sync again.';
+  if (/^(?:SyntaxError: )?Invalid (?:WG response|player statistics|player search results|vehicle statistics|vehicle encyclopedia)$/.test(detail))
+    return 'Wargaming returned incomplete data. Please try again in a moment.';
+  if (detail === 'Player profile unavailable. Check your account and region in Settings.') return detail;
   const code = detail.match(/\b[A-Z][A-Z_]{2,}\b/g)?.find(key => Object.hasOwn(WG_ERROR_MAP, key));
   return code ? WG_ERROR_MAP[code] : `${fallback}: ${detail}`;
 }

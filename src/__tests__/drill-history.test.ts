@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDb } from '../main/services/db';
+import { closeDb, getDb } from '../main/services/db';
 import { drillHistory, previewDrill, training } from '../main/services/drills';
 import { getEvidence, insertBattles, getBattleByArenaId } from '../main/services/repos/battles-repo';
 import { registerHandlers } from '../main/ipc/handlers';
@@ -86,6 +86,32 @@ afterEach(() => {
 });
 
 describe('five-battle history', () => {
+  it('skips corrupt sets in both history and comparisons without changing the saved attempts', () => {
+    start();
+    insertBattles([1, 2, 3, 4, 5].map(i => battle(i)));
+    const done = status()!;
+    const db = getDb();
+    const copy = db.prepare(`INSERT INTO training_drills(account_id, region, since, goal, baseline, active, finished, attempts)
+      SELECT account_id, region, since, ?, baseline, 0, finished, ? FROM training_drills WHERE id=?`);
+    const attempts = JSON.stringify(done.battles);
+    for (const bad of ['{', 'null', '[null]', JSON.stringify([null, ...done.battles.slice(1)]),
+      JSON.stringify(done.battles.map(b => ({ ...b, damage: null })))]) {
+      copy.run(JSON.stringify(goal), bad, done.id);
+      copy.run(bad, attempts, done.id);
+    }
+    db.prepare(`UPDATE training_drills SET baseline='{"count":null}' WHERE id=?`).run(done.id);
+    expect(drillHistory(owner, 0)).toEqual({ runs: [done], more: false });
+    expect(drillHistory(owner, 1).runs).toEqual([]);
+    expect(previewDrill(owner, goal, now + DAY)?.previous?.finished).toBe(battle(5).playedAt);
+    expect(db.prepare('SELECT count(*) AS n FROM training_drills').get()).toMatchObject({ n: 11 });
+  });
+  it('leaves a corrupt pin untouched on status and allows a new drill', () => {
+    const old = start()!;
+    getDb().prepare("UPDATE training_drills SET goal='null' WHERE id=?").run(old.id);
+    expect(status()).toBeNull();
+    expect(start()!.id).not.toBe(old.id);
+  });
+
   it('does not let a combined result consume a drill slot or enter its starting sample', () => {
     insertBattles([battle(-1, { vehicleCount: 2 }), battle(-2)]);
     expect(start()!.reference?.count).toBe(1);

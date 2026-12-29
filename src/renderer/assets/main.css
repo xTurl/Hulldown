@@ -293,6 +293,7 @@ select.field {
 .tabs > .router-link-active {
   color: var(--gold);
   border-color: var(--gold);
+  cursor: default;
 }
 .data-table {
   width: 100%;

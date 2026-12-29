@@ -59,7 +59,7 @@ describe('local battle coverage', () => {
     expect(dossierGaps([a], [one, two])[0].details?.combat?.shots).toBe(0);
   });
   it('counts gaps only if all their unresolved battles fall within the selection', () => {
-    const all = vi.fn(() => [before,after].map(s => ({ counters: JSON.stringify(s) })));
+    const all = vi.fn(() => [before,after].map(s => ({ capturedAt: s.capturedAt, counters: JSON.stringify(s) })));
     vi.mocked(getDb).mockReturnValue({ prepare: () => ({ all, get: () => undefined }) } as any);
     vi.mocked(getBattlesForTankKey).mockReturnValue([win, a, b]);
     vi.mocked(getBattlesInWindow).mockReturnValueOnce([b]).mockReturnValueOnce([win, a, b]);

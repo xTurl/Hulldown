@@ -45,6 +45,7 @@ let memTagToTankId: Map<string, number> | null = null;
 export interface WgData {
   fetchedAt: number;
   tankStats: wgService.WgTankStat[];
+  partial?: boolean;
   encyclopedia: Record<number, wgService.WgVehicle>;
 }
 
@@ -96,9 +97,14 @@ export function restoreVehicleLookups(accountId: number, region?: string): void 
 function rememberStats(config: AppConfig, data: WgData, persist = false) {
   const { accountId, region } = config;
   const { tankStats, encyclopedia, fetchedAt } = data;
-  buildLookups(encyclopedia);
-  memWgData = data;
-  if (persist) cacheService.saveWgDataCache(accountId, tankStats, encyclopedia, region, fetchedAt);
+  // An incomplete list can supply individual checkpoints without replacing the full garage.
+  if (data.partial) {
+    buildLookups({ ...(memEncyclopedia ?? cacheService.getCachedEncyclopedia(accountId, region)), ...encyclopedia });
+  } else {
+    buildLookups(encyclopedia);
+    memWgData = data;
+    if (persist) cacheService.saveWgDataCache(accountId, tankStats, encyclopedia, region, fetchedAt);
+  }
   tankSnapshotsRepo.recordTankStatSnapshots(accountId, tankStats, fetchedAt, region);
   return data;
 }
@@ -114,10 +120,11 @@ export async function getWgData(config: AppConfig, force = false): Promise<WgDat
   if (!force && !memWgData) {
     const saved = cacheService.getWgDataCache(config.accountId, config.region);
     if (saved && Date.now() - saved.updatedAt < HOUR) {
-      diag('network','wg-disk','ok',{ageSec:Math.floor((Date.now()-saved.updatedAt)/1000)});
+      diag('network','wg-disk',saved.partial ? 'warn' : 'ok',{ageSec:Math.floor((Date.now()-saved.updatedAt)/1000), partial:saved.partial});
       return rememberStats(config, {
-        tankStats: saved.tankStats as WgData['tankStats'],
-        encyclopedia: saved.encyclopedia as WgData['encyclopedia'],
+        tankStats: saved.tankStats,
+        partial: saved.partial,
+        encyclopedia: saved.encyclopedia,
         fetchedAt: saved.updatedAt,
       });
     }
@@ -132,13 +139,13 @@ export async function getWgData(config: AppConfig, force = false): Promise<WgDat
 
   pendingWgData = (async () => {
     try {
-      const tankStats = await wgService.getPlayerTankStats(config.accountId, WG_API_KEY, config.region);
+      const { tankStats, partial } = await wgService.getPlayerTankStats(config.accountId, WG_API_KEY, config.region);
       // Only fetch encyclopedia entries for tanks the player actually owns —
       // the full encyclopedia is ~1000 vehicles, the player typically has far fewer.
       const fetchedAt = Date.now();
       const tankIds = tankStats.map(t => t.tank_id);
       const encyclopedia = await wgService.getVehicleEncyclopedia(WG_API_KEY, config.region, tankIds);
-      const data = { tankStats, encyclopedia, fetchedAt };
+      const data = { tankStats, encyclopedia, fetchedAt, partial };
       if (request !== generation) return data;
       return rememberStats(config, data, true);
     } finally {
@@ -171,19 +178,19 @@ export async function getWn8Exp(force = false): Promise<Map<number, wgService.Wn
     diag('network','xvm-cache','detail',{ageSec:Math.floor((Date.now()-memWn8ExpFetchedAt)/1000)});
     return memWn8Exp;
   }
-  loadingExpected ??= wgService.getWn8ExpectedValues().then(values => {
-    for (const [id, row] of values) {
-      if (!Number.isSafeInteger(id) || id <= 0 || !validExpected(row)) values.delete(id);
-    }
+  loadingExpected ??= wgService.getWn8ExpectedValues(memWn8Exp).then(values => {
     if (!values.size) throw new Error('Empty XVM table');
+    const fetchedAt = Date.now();
+    cacheService.saveExpectedValues(values, fetchedAt);
     retryAfter = 0;
     memWn8Exp = values;
-    memWn8ExpFetchedAt = Date.now();
-    cacheService.saveExpectedValues(values, memWn8ExpFetchedAt);
-  }).catch((e) => {
-    diag('network','xvm-fallback','warn',{cached:!!memWn8Exp,ageSec:memWn8Exp ? Math.floor((Date.now()-memWn8ExpFetchedAt)/1000) : undefined});
+    memWn8ExpFetchedAt = fetchedAt;
+    diag('network', 'xvm-table', 'ok', { count: values.size });
+  }).catch((error) => {
+    diag('network', 'xvm-fallback', error?.name === 'TimeoutError' ? 'timeout' : 'warn',
+      { cached: !!memWn8Exp, ageSec: memWn8Exp ? Math.floor((Date.now() - memWn8ExpFetchedAt) / 1000) : undefined });
     retryAfter = Date.now() + 60_000;
-    console.warn('[WN8] Expected values unavailable:', e instanceof Error ? e.message : e);
+    console.warn('[WN8] Could not update XVM values.');
   }).finally(() => { loadingExpected = undefined; });
   await loadingExpected;
   return memWn8Exp;
@@ -218,28 +225,27 @@ export function getMemWgData(): WgData | null {
 
 // Prefer WG's unrounded totals. An absent assistance field is not a measured zero.
 function wgRatingGroup({ tank_id, all }: wgService.WgTankStat) {
-  const hasTotals = all.radio_assisted_damage != null && all.track_assisted_damage != null;
-  const hasAverages = all.avg_damage_assisted_radio != null && all.avg_damage_assisted_track != null;
-  const hasStun = all.stun_assisted_damage != null || all.avg_damage_assisted_stun != null;
-  const spg = needsStun(tank_id);
-  const stun = spg ? all.stun_assisted_damage ?? (all.avg_damage_assisted_stun ?? 0) * all.battles : 0;
-  const assist = hasTotals || hasAverages ? assistanceTotals(all).total + stun
+  const { radio, track, total } = assistanceTotals(all);
+  const stun = !needsStun(tank_id) ? 0 : all.stun_assisted_damage ??
+    (all.avg_damage_assisted_stun != null ? all.avg_damage_assisted_stun * all.battles : null);
+  const assist = total != null && stun != null ? total + stun
     : all.avg_damage_assisted != null ? all.avg_damage_assisted * all.battles : undefined;
   return {
+    radio, track, assist,
     totals: {
       battles: all.battles, wins: all.wins, damage: all.damage_dealt, kills: all.frags, spotted: all.spotted,
       dropped: all.dropped_capture_points, assist: assist ?? 0,
     },
     expected: expForTank(tank_id),
-    wnxExpected: assist == null || (spg && !hasStun) ? undefined : wnxForTank(tank_id),
+    wnxExpected: assist == null || stun == null ? undefined : wnxForTank(tank_id),
   };
 }
 
 export function buildTank(t: wgService.WgTankStat, vehicle: wgService.WgVehicle | undefined): Tank {
   const stats = t.all;
   const battles = stats.battles;
-  const assist = assistanceTotals(stats);
-  const { totals, expected: exp, wnxExpected } = wgRatingGroup(t);
+  const { radio, track, assist, totals, expected: exp, wnxExpected } = wgRatingGroup(t);
+  const perBattle = (value: number | null | undefined) => battles && value != null ? Math.round(value / battles) : null;
   return {
     tankId: t.tank_id,
     name: vehicle?.name || `Tank #${t.tank_id}`,
@@ -255,10 +261,10 @@ export function buildTank(t: wgService.WgTankStat, vehicle: wgService.WgVehicle 
     wnxUpdatedAt: wnxUpdatedAt(), wnxFallback: wnxExpected?.fallback,
     hasExpectedValues: !!exp,
     avgDamage: battles > 0 ? Math.round(stats.damage_dealt / battles) : 0,
-    avgDamageAssisted: battles ? Math.round(assist.radio / battles) : 0,
-    avgDamageAssistedTrack: battles ? Math.round(assist.track / battles) : 0,
-    avgAssist: battles ? Math.round(totals.assist / battles) : 0,
-    avgDamageBlocked: Math.round(stats.avg_damage_blocked ?? 0),
+    avgDamageAssisted: perBattle(radio),
+    avgDamageAssistedTrack: perBattle(track),
+    avgAssist: perBattle(assist),
+    avgDamageBlocked: stats.avg_damage_blocked != null ? Math.round(stats.avg_damage_blocked) : null,
     avgFrags: battles > 0 ? Math.round((stats.frags / battles) * 100) / 100 : 0,
     avgSpots: battles > 0 ? Math.round((stats.spotted / battles) * 100) / 100 : 0,
     survivalRate: battles > 0 ? Math.round((stats.survived_battles / battles) * 1000) / 10 : 0,

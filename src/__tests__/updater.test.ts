@@ -68,6 +68,28 @@ it('ignores malformed JSON and unsuccessful HTTP responses', async () => {
   expect(diag.mock.calls.map(([,code])=>code)).toEqual(['update-invalid','update-http']);
 });
 
+it('skips broken assets before a matching installer and falls back to the release page', async () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }));
+  const broken = [null, { ...windows, name: null }, { ...windows, browser_download_url: null },
+    { ...windows, browser_download_url: 'invalid' }];
+  respond(JSON.stringify({ ...release, assets: [...broken, windows] }));
+  expect(await checkForUpdates()).toEqual({ version: '1.12.10', releaseUrl, downloadUrl: windows.browser_download_url });
+  expect(diag).toHaveBeenCalledWith('network', 'update-assets-partial', 'warn', { missing: 1, invalid: 3, total: 5 });
+  for (const assets of [broken, null, {}]) {
+    respond(JSON.stringify({ ...release, assets }));
+    expect(await checkForUpdates()).toEqual({ version: '1.12.10', releaseUrl, downloadUrl: null });
+  }
+});
+
+it('rejects unusable release metadata before showing the update banner', async () => {
+  for (const body of [null, { ...release, tag_name: null }, { ...release, html_url: null },
+    { ...release, html_url: {} }, { ...release, html_url: 'null' }]) {
+    respond(JSON.stringify(body));
+    expect(await checkForUpdates()).toBeNull();
+    expect(diag.mock.calls.at(-1)?.[1]).toBe('update-invalid');
+  }
+});
+
 it('finishes offline and destroys a stalled request on timeout', async () => {
   const destroy = vi.fn();
   const request = Object.assign(new EventEmitter(), { setTimeout: vi.fn(), destroy });

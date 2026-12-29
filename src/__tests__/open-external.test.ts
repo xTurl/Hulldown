@@ -31,7 +31,7 @@ vi.mock('../main/services/config', () => ({
 }));
 
 vi.mock('../main/services/wargaming', () => ({
-  getPlayerTankStats: vi.fn(async () => []),
+  getPlayerTankStats: vi.fn(async () => ({ tankStats: [], partial: false })),
   getVehicleEncyclopedia: vi.fn(async () => ({})),
   getWn8ExpectedValues: vi.fn(async () => new Map()),
   searchPlayer: vi.fn(async () => []),

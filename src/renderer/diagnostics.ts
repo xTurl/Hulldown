@@ -22,11 +22,12 @@ function activeModal(): UiFields['modal'] {
   return 'dialog';
 }
 
-export function markProblem(path?: string) {
+export function markProblem(path?: string, syncError?: UiFields['syncError']) {
   const root = document.documentElement;
   return uiEvent('problem', 'warn', {
     route: screenRoute(path),
     modal: activeModal(),
+    syncError,
     width: innerWidth,
     height: innerHeight,
     scale: Math.round(devicePixelRatio * 100),

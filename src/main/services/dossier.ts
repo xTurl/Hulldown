@@ -13,6 +13,40 @@ import { sameCounters, validWgSnapshot, snapshotFromWgAll, tankHistory, type Tan
 import type { WgTankStat } from './wargaming';
 import { safeJsonParse } from './repos/json';
 
+interface SavedDossier { capturedAt: number; counters: string }
+
+function validCount(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readDossier(saved: SavedDossier, tankId: number, region?: string): Dossier | undefined {
+  const row = safeJsonParse<Dossier & { region?: string }>(saved.counters, 'dossier');
+  if (!row || row.tankId !== tankId || row.capturedAt !== saved.capturedAt ||
+      !Number.isSafeInteger(row.capturedAt) || row.capturedAt <= 0 ||
+      !validRemainder(snapshotTotals(row), row.battles) || !validCount(row.xp)) {
+    diag('recovery', 'dossier-invalid', 'warn');
+    return;
+  }
+  if (region && row.region !== region) return;
+  // Old snapshots can lack these sections. Never subtract a missing value as zero.
+  const { combat, timing } = row;
+  if (combat != null) {
+    const wg = typeof combat === 'object' && 'wgBaseline' in combat && combat.wgBaseline === true;
+    if (![combat.shots, combat.hits, combat.pens, combat.damageReceived].every(validCount) ||
+        (wg ? combat.damageBlocked !== undefined : !validCount(combat.damageBlocked)) ||
+        combat.pens > combat.hits || combat.hits > combat.shots) {
+      delete row.combat;
+      diag('recovery', 'dossier-combat-invalid', 'warn');
+    }
+  }
+  if (timing != null && (!Number.isSafeInteger(timing.lastBattleAt) || timing.lastBattleAt <= 0 ||
+      timing.lastBattleAt > row.capturedAt || !validCount(timing.totalLifeTime) || timing.totalLifeTime > row.battles * 900)) {
+    delete row.timing;
+    diag('recovery', 'dossier-clock-invalid', 'warn');
+  }
+  return row;
+}
+
 export function saveDossiers(accountId: number, rows: Dossier[], region?: string): number {
   const db = getDb();
   // Enrich an older snapshot only when its original counters and owner still match.
@@ -38,15 +72,15 @@ export function saveDossiers(accountId: number, rows: Dossier[], region?: string
 // WG response only at a matching local checkpoint for this account and region.
 export function restoreCombatBaselines(accountId: number, region: string, cached: { tankStats: unknown; updatedAt: number }) {
   if (!Array.isArray(cached.tankStats)) return 0;
-  const prior = getDb().prepare(`SELECT counters FROM dossier_snapshots
+  const prior = getDb().prepare(`SELECT captured_at AS capturedAt, counters FROM dossier_snapshots
     WHERE account_id = ? AND tank_id = ? AND captured_at <= ? ORDER BY captured_at DESC LIMIT 1`);
   const updates: Dossier[] = [];
   for (const stat of cached.tankStats as WgTankStat[]) {
     if (stat?.account_id !== accountId || !validWgSnapshot(stat, accountId)) continue;
-    const saved = prior.get(accountId, stat.tank_id, cached.updatedAt) as { counters: string } | undefined;
+    const saved = prior.get(accountId, stat.tank_id, cached.updatedAt) as SavedDossier | undefined;
     if (!saved) continue;
-    const row = safeJsonParse<Dossier & { region?: string }>(saved.counters, 'dossier');
-    if (!row || row.combat || row.region !== region || row.tankId !== stat.tank_id ||
+    const row = readDossier(saved, stat.tank_id, region);
+    if (!row || row.combat ||
         !sameCounters(row, snapshotFromWgAll(cached.updatedAt, stat.all))) continue;
     const { shots, hits, piercings: pens, damage_received: damageReceived } = stat.all;
     if (shots == null || hits == null || pens == null || damageReceived == null ||
@@ -58,12 +92,12 @@ export function restoreCombatBaselines(accountId: number, region: string, cached
 }
 
 function loadDossiers(accountId: number, tankId: number, region?: string): Dossier[] {
-  const rows = getDb().prepare(`SELECT counters FROM dossier_snapshots
-    WHERE account_id = ? AND tank_id = ? ORDER BY captured_at`).all(accountId, tankId) as { counters: string }[];
+  const rows = getDb().prepare(`SELECT captured_at AS capturedAt, counters FROM dossier_snapshots
+    WHERE account_id = ? AND tank_id = ? ORDER BY captured_at`).all(accountId, tankId) as SavedDossier[];
   const snapshots: Dossier[] = [];
   for (const r of rows) {
-    const row = safeJsonParse<Dossier & { region?: string }>(r.counters, 'dossier');
-    if (!row || row.tankId !== tankId || (region && row.region !== region)) continue;
+    const row = readDossier(r, tankId, region);
+    if (!row) continue;
     const prior = snapshots.at(-1);
     if (prior?.timing && !row.timing && sameCounters(prior, row)) row.timing = prior.timing;
     if (prior?.combat && (!row.combat || (row.combat.damageBlocked == null && prior.combat.damageBlocked != null))

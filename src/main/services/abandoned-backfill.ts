@@ -82,7 +82,7 @@ export function prevFromWgDataCache(
   const cache = cacheService.getWgDataCache(accountId, region);
   if (!cache || cache.updatedAt >= beforeMs || !Array.isArray(cache.tankStats)) return null;
 
-  const stat = (cache.tankStats as wgService.WgTankStat[]).find(t => t?.tank_id === tankId);
+  const stat = cache.tankStats.find(t => t?.tank_id === tankId);
   if (!stat || !tankSnapshotsRepo.validWgSnapshot(stat, accountId)) return null;
 
   return tankSnapshotsRepo.snapshotFromWgAll(cache.updatedAt, stat.all);
@@ -137,9 +137,9 @@ export async function backfillAbandonedBattles(config: AppConfig, tankIds: numbe
   try {
     // Limit tank_id independently of how many historical gaps were found.
     for (let i = 0; i < tankIds.length; i += 100) {
-      const rows = await wgService.getPlayerTankStats(accountId, wgData.WG_API_KEY, region, tankIds.slice(i, i + 100));
+      const { tankStats } = await wgService.getPlayerTankStats(accountId, wgData.WG_API_KEY, region, tankIds.slice(i, i + 100));
       verify();
-      stats.push(...rows);
+      stats.push(...tankStats);
     }
   } catch {
     try { verify(); }

@@ -34,6 +34,7 @@ const switching = ref(false);
 const accounts = ref<DetectedPlayer[]>([]);
 const menuOpen = ref(false);
 const syncing = ref(false);
+const partialStats = 'WG returned incomplete tank statistics. Sync again to update the ratings.';
 const returnPath = ref('/');
 const monitor = computed(() => route.path === '/monitor');
 const status = computed(() =>
@@ -82,7 +83,8 @@ async function manualScan() {
   if (result && !result.errors) toast.scan(result);
 }
 async function mark() {
-  const saved = await markProblem(route.matched.at(-1)?.path);
+  const syncError = player.error ? 'player:info' : tanks.error ? 'tanks:list' : undefined;
+  const saved = await markProblem(route.matched.at(-1)?.path, menu.value?.open ? syncError : undefined);
   close();
   markNotice.value = tr(saved ? 'Problem marked. Save the TXT in Settings → Diagnostics.'
     : 'Could not mark the problem. Check Diagnostics in Settings.');
@@ -103,6 +105,7 @@ async function sync() {
     if (owner?.accountId !== config.config?.accountId || owner?.region !== config.config?.region) return;
     const err = player.error || tanks.error;
     if (err) toast.error(err);
+    else if (player.playerInfo?.tankStatsPartial) toast.show(partialStats);
     else if (player.playerInfo?.xvmStale) toast.show('WG synced. XVM unavailable, ratings may be missing or out of date.');
     else toast.success('Wargaming stats updated');
   } catch (e) {
@@ -197,6 +200,7 @@ onUnmounted(() => {
             {{ ratedBattles(player.playerInfo.wnxRatedBattles, player.playerInfo.statistics.battles) }}
           </p>
           <p v-if="player.error || tanks.error" class="negative">{{ $error(player.error || tanks.error) }}</p>
+          <p v-else-if="player.playerInfo?.tankStatsPartial" class="note">{{ $t(partialStats) }}</p>
           <button :disabled="syncing" @click="sync">{{ syncing ? $t('Syncing…') : $t('Sync WG data') }}</button>
           <template v-if="accounts.some(a => !isCurrent(a))">
             <hr />

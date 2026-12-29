@@ -43,18 +43,23 @@ function source(request: MapRequest) {
       const end = offset + 4 + file.readUInt32LE(offset);
       if (end + 8 >= file.length) continue;
       const header = JSON.parse(file.toString('utf8', 12, offset));
-      if ((header.playerID !== match.accountId && header.playerID !== 0) || regionFromServer(header.serverName) !== match.region ||
+      if (typeof header?.serverName !== 'string' || typeof header.dateTime !== 'string' ||
+          (header.playerID !== match.accountId && header.playerID !== 0) || regionFromServer(header.serverName) !== match.region ||
           replayDate(header.dateTime) !== match.playedAt || header.playerVehicle !== match.tankKey ||
           header.battleType !== 1 || typeof header.mapName !== 'string') continue;
-      const [result, roster] = JSON.parse(file.toString('utf8', offset + 4, end).replace(
+      const block = JSON.parse(file.toString('utf8', offset + 4, end).replace(
         /("arenaUniqueID"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"',
       ));
+      if (!Array.isArray(block)) continue;
+      const [result, roster] = block;
+      if (result?.arenaUniqueID == null || !result.common || !result.personal || !result.vehicles) continue;
       const arena = String(result.arenaUniqueID);
       if ((arena !== match.arenaId && (!/^\d+$/.test(arena) || String(Number(arena)) !== match.arenaId)) ||
           result.common.bonusType !== 1 || result.common.duration !== match.duration) continue;
       const personal = Object.keys(result.personal).filter(k => k !== 'avatar');
-      if (personal.length !== 1 || result.personal[personal[0]].accountDBID !== match.accountId) continue;
-      const keys = Object.keys(result.vehicles).filter(k => result.vehicles[k][0]?.accountDBID === match.accountId);
+      if (personal.length !== 1 || result.personal[personal[0]]?.accountDBID !== match.accountId) continue;
+      const keys = Object.keys(result.vehicles).filter(k => Array.isArray(result.vehicles[k]) &&
+        result.vehicles[k][0]?.accountDBID === match.accountId);
       const id = Number(keys[0]);
       if (keys.length !== 1 || !Number.isSafeInteger(id) || id < 1 || id > 0xffffffff) continue;
       const [player] = result.vehicles[keys[0]];

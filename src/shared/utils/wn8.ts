@@ -115,17 +115,17 @@ interface Assistance {
   radio_assisted_damage?: number;
   track_assisted_damage?: number;
   avg_damage_assisted_radio?: number;
-  avg_damage_assisted?: number;
   avg_damage_assisted_track?: number;
 }
 
 // WG also returns rounded per-battle averages. Prefer the actual totals
 // and round only after combining the two forms of assistance.
 export function assistanceTotals(stats: Assistance) {
-  const radio = stats.radio_assisted_damage ??
-    stats.battles * (stats.avg_damage_assisted_radio ?? stats.avg_damage_assisted ?? 0);
-  const track = stats.track_assisted_damage ?? stats.battles * (stats.avg_damage_assisted_track ?? 0);
-  return { radio, track, total: radio + track };
+  const measured = (total?: number, average?: number) =>
+    total ?? (average != null ? stats.battles * average : null);
+  const radio = measured(stats.radio_assisted_damage, stats.avg_damage_assisted_radio);
+  const track = measured(stats.track_assisted_damage, stats.avg_damage_assisted_track);
+  return { radio, track, total: radio != null && track != null ? radio + track : null };
 }
 
 export interface RatingGroup {

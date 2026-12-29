@@ -27,6 +27,16 @@ const analyse = (record = recording(), changes: Partial<Match> = {}) =>
   analyseRecording(record, { ...match, ...changes }, files, false);
 
 describe('post-battle map', () => {
+  it('rejects a broken path but keeps a verified path when optional events are null', () => {
+    const broken = (layer: number) => {
+      const input = recording();
+      Object.assign(input[layer]!, { 0: null });
+      return input;
+    };
+    expect(analyse(broken(0))).toBeUndefined();
+    for (const layer of [1, 2]) expect(analyse(broken(layer))).toMatchObject({ status: 'ready', shotsVerified: false });
+    expect(analyse(broken(3))?.shots[0].lost).toBeUndefined();
+  });
   it('uses the arena offset, inverts the north axis and places shots at the tank, not the muzzle', () => {
     const data = analyse()!;
     expect(data.route[0][0]).toEqual({ x: .4, y: .3, time: 0 });
@@ -130,7 +140,7 @@ describe('local recording boundaries', () => {
       const player = { ...BLOCK1_WIN.personal['112233'], accountDBID: match.accountId, shots: match.shots,
         damageReceived: match.damageReceived, lifeTime: match.lifeTime };
       const result = { ...BLOCK1_WIN, common: { winnerTeam: 1, bonusType: 1, duration: match.duration },
-        vehicles: { 100: [player] }, personal: { 100: player }, arenaUniqueID: match.arenaId };
+        vehicles: { 100: [player], 101: null }, personal: { 100: player }, arenaUniqueID: match.arenaId };
       writeFileSync(join(dir, filename), Buffer.concat([buildReplayBuffer(setup, [result]), Buffer.alloc(20)]));
       await scanReplays(dir, match.accountId, new Set(), () => {}, undefined, 'EU');
       expect(indexedReplay(dir, match.accountId, 'EU', match.arenaId)).toBe(filename);

@@ -35,6 +35,34 @@ The TXT header includes Polish labels and notes even with the English interface.
 
 **Coach shows help instead of a review.** Check the marker's `modal` value. `coach-help` identifies help, `stats` identifies details or statistics, `coach` identifies the review and `training` identifies a drill. A `dialog ok` event can mean that help opened. Look for `report-view ok` with `modal=coach` and `match=true` to confirm that the review for the selected battle arrived. Check `map-view` separately if the route is missing.
 
+### Player and tank synchronization
+
+If the player menu shows an error, choose **Mark problem** while the message is visible. The marker records `syncError=player:info` or `syncError=tanks:list`. When the matching failure is still in the log, follow `sourceOp` in the same run. A later automatic scan may have changed `lastOp`.
+
+The **Ostatni błąd IPC** line shows the latest failed call and its recorded cause. For example, `failure-type-error read=null property=name` means the app tried to read a name from a null value. Only recognized property names appear. When available, `mainLine` and `mainColumn` refer to the compiled main process for that build. The report omits raw exception messages, stack traces and paths.
+
+For partial responses, `missing` counts null entries, `invalid` counts unusable entries and `total` counts all entries in the batch.
+
+| Event | What it tells you |
+|---|---|
+| `wg-vehicles-partial` | Some vehicle descriptions were unavailable. Hulldown keeps the statistics and displays the tank ID when the name is missing. |
+| `wg-search-partial` | The search skipped entries without a usable account ID or nickname. |
+| `wg-tanks-partial` | Ratings cover the usable vehicles. This reading does not replace the saved garage or add a point to the progress chart. Sync again for a complete reading. |
+| `wg-tanks-invalid` | The account's list was missing, contained a foreign account or had no usable entries. An actual empty list is valid. |
+| `wg-profile-invalid` | Check the account and region if `missing=true`. When available, `property` names the first invalid field. The log omits its value. |
+
+### Rating tables, news and updates
+
+The **Ostatnie odczyty** line shows the latest result for each source, including validation after HTTP 200.
+
+| Event | What it tells you |
+|---|---|
+| `tomato-partial`, `xvm-partial` | The WNX or WN8 table contained empty or unusable rows. The counts exclude any response text. `cached=true` identifies a local read. |
+| `tomato-table`, `xvm-table` | The app saved the validated entries. A partial response can replace a table only if the existing vehicles remain covered. |
+| `tomato-fallback`, `xvm-fallback` | The refresh failed or the app rejected the table. The previous revision keeps its original date. WNX also has a bundled copy. |
+| `news-partial`, `news-invalid` | The app skipped unusable articles or rejected the feed. A failed refresh keeps the previous articles on screen. |
+| `update-assets-partial`, `update-assets-invalid` | GitHub supplied incomplete build information. If no suitable download remains, the banner links to the release page. |
+
 ### Missing garage results
 
 | Event | What to check |
@@ -46,6 +74,18 @@ The TXT header includes Polish labels and notes even with the English interface.
 | `garage-ambiguous`, `garage-mismatch` | Several matches were possible or the result conflicted with the recorded vehicle or arena. |
 
 The log shows when the scanner read a result. It cannot tell which WoT window the player opened or when the game wrote the file. Compare the timestamps with the [Windows test log](windows-recovery.md#record-the-trials). Older gaps may need another scan with detailed logging enabled.
+
+### Incomplete local data
+
+| Event | What it tells you |
+|---|---|
+| `replay-incomplete` | Part of the replay was missing. A readable start can still be matched to a garage report. |
+| `dossier-format` | A WoT file or a vehicle entry could not be read. Other recognized vehicles in the file remain available. |
+| `dossier-invalid` | Hulldown skipped a saved snapshot because its identity, timestamp or core counters were inconsistent. |
+| `dossier-combat-invalid`, `dossier-clock-invalid` | The snapshot can still supply core counters. The affected section cannot establish combat totals or time alive. |
+| `local-details-invalid`, `achievements-invalid` | The battle remains available with the valid timing, credit pairs and achievement IDs. |
+| `drill-invalid`, `drill-baseline-invalid` | History skips sets with an unreadable goal or incomplete saved attempts. A missing comparison alone leaves the set visible. |
+| `*-json-invalid` | A SQLite field contained malformed JSON. The event names the data source and omits the stored text and record identifiers. |
 
 ### Other outcomes
 

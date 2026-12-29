@@ -27,6 +27,7 @@ const tab = computed(() =>
   route.query.tab === 'lab' || route.query.tab === 'history' ? route.query.tab : 'review',
 );
 function go(to: 'review' | 'history' | 'lab') {
+  if (tab.value === to) return;
   void router.push({ path: '/coach', query: to === 'review' ? {} : { tab: to } });
 }
 const period = ref<typeof COACH_PERIODS[number]>(7);
@@ -474,7 +475,7 @@ watch(
           </div>
         </template>
       </template>
-    <DrillDialog v-if="pendingGoal" show-history :goal="pendingGoal" @close="pendingGoal = null" @started="go('history')" />
+    <DrillDialog v-if="pendingGoal" :show-history="tab !== 'history'" :goal="pendingGoal" @close="pendingGoal = null" @started="go('history')" />
     <BattleDebriefModal v-if="battle" :battle="battle" @close="battle = null" />
   </div>
 </template>

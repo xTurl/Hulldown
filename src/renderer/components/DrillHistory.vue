@@ -17,6 +17,16 @@ const more = ref(false);
 const failed = ref(false);
 const retry = ref(0);
 const loading = ref(false);
+const heading = ref<HTMLElement>();
+function showCurrent() {
+  offset.value = 0;
+  // The confirmation dialog still owns focus when the new drill arrives.
+  requestAnimationFrame(() => heading.value?.focus());
+}
+// A repeat can start on any page, but the active drill appears only on the first.
+watch(() => run.value?.id, () => {
+  if (run.value && !run.value.finished) showCurrent();
+});
 function entryTime(item: DrillRun) {
   return item.finished ? (item.battles.at(-1)?.playedAt ?? item.finished) : item.since;
 }
@@ -50,9 +60,9 @@ watch(
 <template>
   <section class="log">
     <div class="spread">
-      <h3 class="section-title">{{ $t('Your five-battle sets') }}</h3>
+      <h3 ref="heading" tabindex="-1" class="section-title">{{ $t('Your five-battle sets') }}</h3>
       <div v-if="more || offset" class="tools">
-        <button v-if="offset && run && !run.finished" class="action" :disabled="loading" @click="offset = 0">
+        <button v-if="offset && run && !run.finished" class="action" :disabled="loading" @click="showCurrent">
           {{ $t('Current drill') }}
         </button>
         <button class="btn" :disabled="!offset || loading" @click="offset -= 5">{{ $t('Newer') }}</button>

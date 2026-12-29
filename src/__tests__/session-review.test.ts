@@ -46,6 +46,7 @@ vi.mock('better-sqlite3', async () => {
 });
 
 const expected = { tankId: 71, expDmg: 1000, expFrag: 1, expSpot: 1, expDef: .5, expWinRate: .5 };
+const emptyStats = { battles: 0, wins: 0, damage_dealt: 0, frags: 0, survived_battles: 0, spotted: 0, xp: 0, dropped_capture_points: 0 };
 // No network methods should be needed to enrich a local session.
 vi.mock('../main/services/wargaming', () => ({}));
 vi.mock('../main/services/wot-cache', () => ({
@@ -715,7 +716,7 @@ describe('cache ownership', () => {
     registerHandlers();
     const player = { accountId: 1, region: 'EU' };
     const advice = { generatedAt: 123, summary: 'Watch', strengths: [], weaknesses: [], tips: ['Check cover'] };
-    saveWgDataCache(1, [71, 72].map(tank_id => ({ tank_id, all: { battles: 0, wins: 0 } })), {}, 'EU');
+    saveWgDataCache(1, [71, 72].map(tank_id => ({ tank_id, all: emptyStats })), {}, 'EU');
     saveTankDetails(71, { recommendations: advice }, player);
     saveTankDetails(72, { recommendations: { ...advice, tips: null } }, player);
     expect(await handlers.get('tanks:details')!(null, 71)).toMatchObject({ recommendations: advice });
@@ -740,7 +741,7 @@ describe('cache ownership', () => {
 
   it('hydrates vehicle lookups on a player cache hit and an independent offline session cold start', async () => {
     registerHandlers();
-    const player = { accountId: 1, wnx: 900 };
+    const player = { accountId: 1, username: 'One', statistics: emptyStats, wnx: 900 };
     savePlayerInfo(player);
     const vehicle = { tank_id: 71, tag: 'GB123_GSOR_1006', name: 'GSOR 1006', type: 'mediumTank', is_premium: true };
     saveWgDataCache(1, [], { 71: vehicle, 72: null });

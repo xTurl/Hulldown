@@ -59,7 +59,7 @@ function setupReplayFile(replayBuf: Buffer): void {
 describe('Frontline vehicle totals', () => {
   const first = { ...BLOCK1_WIN.personal['112233'], accountDBID: 112233, typeCompDescr: 9, health: 0, lifeTime: 175 };
   const second = { ...first, typeCompDescr: 5, damageDealt: 1250, health: 1, lifeTime: 225 };
-  function parse(other: object) {
+  function parse(other: object | null) {
     setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, gameplayID: 'epic', battleType: 27 }, [{
       ...BLOCK1_WIN, common: { ...BLOCK1_WIN.common, bonusType: 27 },
       personal: { 9: first, avatar: { credits: 80000, xp: 1800 }, 5: other },
@@ -76,11 +76,28 @@ describe('Frontline vehicle totals', () => {
     expect(b?.tankId).toBeUndefined();
   });
   it('rejects mixed teams, conflicting owners and broken counters in a secondary vehicle', () => {
+    expect(parse(null)).toMatchObject({ result: 'incomplete', damage: 0, playerAccountId: 112233 });
+    expect(parse({ ...second, team: null })?.result).toBe('incomplete');
     expect(parse({ ...second, accountDBID: 88 })?.playerAccountId).toBeUndefined();
     expect(parse({ ...second, team: 2 })).toBeNull();
     expect(parse({ ...second, credits: [5, 7] })).toBeNull();
     expect(parse({ ...second, damageDealt: undefined })?.result).toBe('incomplete');
   });
+});
+
+it('distinguishes an invalid setup from a recoverable null result or vehicle', () => {
+  const issue = vi.fn();
+  setupReplayFile(buildReplayBuffer(Buffer.from('null'), BLOCK1_WIN));
+  expect(parseReplay('game.wotreplay', issue)).toBeNull();
+  expect(issue).toHaveBeenCalledWith('format');
+  for (const result of [Buffer.from('null'), [null], { ...BLOCK1_WIN, common: null },
+    { ...BLOCK1_WIN, personal: null }, { ...BLOCK1_WIN, personal: { tank: null } }]) {
+    setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, battleType: 1 }, result));
+    const game = parseReplay('game.wotreplay', issue);
+    expect(game).toMatchObject({ result: 'incomplete', playerAccountId: 112233, bonusType: 1 });
+    expect(issue).toHaveBeenLastCalledWith('incomplete');
+    if ('arenaUniqueID' in result) expect(game?.resultArenaId).toBe('9999');
+  }
 });
 
 describe('parseReplay — playerAccountId', () => {
