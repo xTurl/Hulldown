@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { markProblem } from '../diagnostics';
-import { ratedBattles } from './trend-values';
+import { accountRatings } from './trend-values';
 import { tr } from '../i18n';
+import { number } from '../utils/format';
 import LanguagePicker from './LanguagePicker.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
@@ -35,6 +36,8 @@ const accounts = ref<DetectedPlayer[]>([]);
 const menuOpen = ref(false);
 const syncing = ref(false);
 const partialStats = 'WG returned incomplete tank statistics. Sync again to update the ratings.';
+const accountLag = 'WN8 and WNX use tank statistics. Wargaming may update your account battle count later. Try syncing again in a few minutes.';
+const ratings = computed(() => player.playerInfo && accountRatings(player.playerInfo));
 const returnPath = ref('/');
 const monitor = computed(() => route.path === '/monitor');
 const status = computed(() =>
@@ -107,6 +110,7 @@ async function sync() {
     if (err) toast.error(err);
     else if (player.playerInfo?.tankStatsPartial) toast.show(partialStats);
     else if (player.playerInfo?.xvmStale) toast.show('WG synced. XVM unavailable, ratings may be missing or out of date.');
+    else if (ratings.value?.exceedsTotal) toast.show(accountLag);
     else toast.success('Wargaming stats updated');
   } catch (e) {
     toast.error(String(e));
@@ -191,14 +195,31 @@ onUnmounted(() => {
         </summary>
         <div class="sheet">
           <b>{{ config.config?.username }} · {{ config.config?.region }}</b>
-          <p v-if="player.playerInfo" class="note">
-            WN8 {{ player.playerInfo.wn8 ?? '—' }} ·
-            {{ ratedBattles(player.playerInfo.wn8RatedBattles, player.playerInfo.statistics.battles) }}
-          </p>
-          <p v-if="player.playerInfo" class="note">
-            WNX {{ player.playerInfo.wnx ?? '—' }}{{ player.playerInfo.wnxFallback ? '*' : '' }} ·
-            {{ ratedBattles(player.playerInfo.wnxRatedBattles, player.playerInfo.statistics.battles) }}
-          </p>
+          <table v-if="ratings" class="ratings">
+            <thead class="note">
+              <tr>
+                <th scope="col">{{ $t('Metric') }}</th>
+                <th scope="col">{{ $t('Result') }}</th>
+                <th scope="col">{{ $t('Battles used') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in ratings.rows" :key="row.name">
+                <th scope="row">{{ row.name }}</th>
+                <td class="font-bold" :title="row.fallback ? $t('Tomato.gg uses fallback values for some tanks in this sample.') : undefined">
+                  {{ row.score ?? '—' }}{{ row.fallback ? '*' : '' }}
+                </td>
+                <td>{{ row.battles == null ? $t('No data') : number(row.battles) }}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colspan="2">{{ $t('Battles on WG account') }}</th>
+                <td>{{ number(ratings.total) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <p v-if="ratings?.exceedsTotal" class="note">{{ $t(accountLag) }}</p>
           <p v-if="player.error || tanks.error" class="negative">{{ $error(player.error || tanks.error) }}</p>
           <p v-else-if="player.playerInfo?.tankStatsPartial" class="note">{{ $t(partialStats) }}</p>
           <button :disabled="syncing" @click="sync">{{ syncing ? $t('Syncing…') : $t('Sync WG data') }}</button>
@@ -325,7 +346,7 @@ summary span {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 285px;
+  width: min(332px, 100vw - 2 * var(--gutter));
   padding: 14px 18px;
   background: var(--card);
   border: 1px solid var(--control);
@@ -333,6 +354,30 @@ summary span {
   box-shadow: 0 24px 46px #0006;
   max-height: 80vh;
   overflow: auto;
+}
+.ratings {
+  width: 100%;
+  margin-block: 8px;
+  overflow-wrap: normal;
+  text-align: right;
+}
+.ratings :is(th, td) {
+  padding-block: 2px;
+}
+.ratings th {
+  font-weight: normal;
+}
+.ratings th + th {
+  padding-left: 12px;
+}
+.ratings th:first-child {
+  text-align: left;
+}
+.ratings tfoot {
+  border-top: 1px solid var(--line);
+}
+.ratings tfoot th {
+  white-space: nowrap;
 }
 .sheet button,
 .sheet a {
@@ -396,6 +441,5 @@ hr {
 @media (max-width: 365px) {
   .brand { display: none }
   .scan { margin-left: 0; margin-right: auto }
-  .sheet { width: 268px }
 }
 </style>

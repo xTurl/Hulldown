@@ -1,5 +1,5 @@
-import { tr } from '../i18n';
-import type { EconomyDay } from '../../shared/types';
+import { noun, tr } from '../i18n';
+import type { EconomyDay, PlayerInfo } from '../../shared/types';
 import { number } from '../utils/format';
 
 export function wnxCaption(value: number | null, estimated: boolean, fallback?: number) {
@@ -8,8 +8,19 @@ export function wnxCaption(value: number | null, estimated: boolean, fallback?: 
     (fallback ? ' * ' + tr('Tomato.gg fallback') : '');
 }
 
+export function accountRatings(info: PlayerInfo) {
+  const total = info.statistics.battles;
+  const rows = [
+    { name: 'WN8', score: info.wn8, battles: info.wn8RatedBattles },
+    { name: 'WNX', score: info.wnx, battles: info.wnxRatedBattles, fallback: info.wnxFallback },
+  ];
+  return { rows, total, exceedsTotal: rows.some(row => row.battles != null && row.battles > total) };
+}
+
 export function ratedBattles(rated: number | null | undefined, total: number) {
-  if (rated != null && rated > total) return tr('Out of sync · {0} rated, {1} on account', number(rated), number(total));
+  if (rated != null && rated > total) {
+    return tr('{0} {1} used for rating · {2} on WG account', number(rated), noun(rated, 'battle'), number(total));
+  }
   return rated == null ? tr('Coverage unknown') : `${number(rated)}/${number(total)} ${tr('rated')}`;
 }
 

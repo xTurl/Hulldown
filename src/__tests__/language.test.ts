@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { language, localizedError, noun, tr } from '../renderer/i18n';
+import { ratedBattles } from '../renderer/components/trend-values';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach } from '../renderer/utils/battleStatus';
 import { date, fixed } from '../renderer/utils/format';
 import { tutorials } from '../renderer/data/tutorials';
@@ -33,6 +34,13 @@ describe('language selection', () => {
     expect(tr('Battle log')).toBe('Battle log');
     expect(noun(2, 'battle')).toBe('battles');
     expect(date.format(day)).toContain('Dec');
+  });
+
+  it('distinguishes the battles used for a rating from the WG account count in Polish', () => {
+    language.value = 'pl';
+    expect(ratedBattles(9255, 9250)).toBe('9255 bitew w obliczeniach · 9250 na koncie WG');
+    expect(ratedBattles(2, 1)).toBe('2 bitwy w obliczeniach · 1 na koncie WG');
+    expect(ratedBattles(1, 0)).toBe('1 bitwa w obliczeniach · 0 na koncie WG');
   });
 
   it('includes localized titles, headings and bodies for each built-in guide', () => {

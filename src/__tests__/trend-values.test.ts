@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barScale, chartDestination, economyTotals, ratedBattles, wnxCaption } from '../renderer/components/trend-values';
+import { accountRatings, barScale, chartDestination, economyTotals, ratedBattles, wnxCaption } from '../renderer/components/trend-values';
 
 describe('Trend presentation', () => {
   it('retains the WNX estimate and fallback in chart captions without confusing zero with no data', () => {
@@ -14,9 +14,23 @@ describe('Trend presentation', () => {
     expect(barScale('avgKills', [.5, .7])).toBe(.7);
     expect(barScale('avgKills', [0, 0])).toBe(1);
   });
+  it('keeps the WG account count separate and flags either rating only when it exceeds that count', () => {
+    const info = {
+      accountId: 1, username: 'Player', wn8: 1370, wnx: 1376, wn8RatedBattles: 9255, wnxRatedBattles: 9255,
+      statistics: { battles: 9250, wins: 4800, damage_dealt: 0, frags: 0, survived_battles: 0, spotted: 0, xp: 0, dropped_capture_points: 0 },
+    };
+    expect(accountRatings(info)).toMatchObject({
+      total: 9250, exceedsTotal: true,
+      rows: [{ name: 'WN8', score: 1370, battles: 9255 }, { name: 'WNX', score: 1376, battles: 9255 }],
+    });
+    expect(accountRatings({ ...info, wn8RatedBattles: 9200 }).exceedsTotal).toBe(true);
+    expect(accountRatings({ ...info, wnxRatedBattles: 9250 }).exceedsTotal).toBe(true);
+    expect(accountRatings({ ...info, wn8RatedBattles: 9250, wnxRatedBattles: 9200 }).exceedsTotal).toBe(false);
+    expect(accountRatings({ ...info, wn8RatedBattles: undefined, wnxRatedBattles: 0 }).exceedsTotal).toBe(false);
+  });
   it('distinguishes incomplete and missing historical XVM coverage', () => {
     expect(ratedBattles(100, 1000)).toBe('100/1,000 rated');
-    expect(ratedBattles(9242, 9241)).toBe('Out of sync · 9,242 rated, 9,241 on account');
+    expect(ratedBattles(9242, 9241)).toBe('9,242 battles used for rating · 9,241 on WG account');
     expect(ratedBattles(0, 1000)).toBe('0/1,000 rated');
     expect(ratedBattles(null, 1000)).toBe('Coverage unknown');
     expect(ratedBattles(undefined, 1000)).toBe('Coverage unknown');

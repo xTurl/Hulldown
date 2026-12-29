@@ -40,6 +40,8 @@ To uninstall a desktop menu installation, remove the following entries from `$XD
 
 The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. An approximation sign marks a counter estimate. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
 
+Open the player menu to compare **Battles used** for WN8 and WNX with **Battles on WG account**. Hulldown calculates each rating from tank statistics, so a tank with missing data can lower the count for one rating. If either count is higher than the account total, Wargaming may have updated the tank statistics first. Try **Sync WG data** again in a few minutes.
+
 | Rating | Reference data |
 |---|---|
 | WN8 | Hulldown caches [XVM expected values](https://static.modxvm.com/wn8-data-exp/json/wg/wn8exp.json) after the first successful download. |
