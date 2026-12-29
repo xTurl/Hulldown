@@ -7,7 +7,7 @@ import { closeDb, getDb } from '../main/services/db';
 import { getLocalBattleDebrief, getLocalTankTips } from '../main/coach/local-coach';
 import { getBattleByArenaId, getReplayEvidence, insertBattles } from '../main/services/repos/battles-repo';
 import { parseReplay } from '../main/services/replay-parser';
-import { readReplayEvidence, recordingOpponents } from '../main/services/replay-evidence';
+import { readReplayEvidence, recordingTeams, recordingOpponents } from '../main/services/replay-evidence';
 
 let profile: string;
 vi.mock('electron', () => ({ app: { getPath: () => profile, isPackaged: false } }));
@@ -71,6 +71,30 @@ afterEach(() => {
 });
 
 describe('replay coaching', () => {
+  it('separates both teams and excludes the player, even without a duel', () => {
+    const { personal, info, result, destroy } = fixture();
+    const lookup = (account = owner) => recordingTeams(personal, account, result.vehicles, info, 500);
+    expect(lookup()?.allies?.size).toBe(14);
+    expect(lookup()?.allies?.has(1)).toBe(false);
+    expect(lookup()?.allies?.get(15)).toEqual({ until: 299, key: 'usa:A1_Tank_14', tankId: 74 });
+    expect(lookup()?.enemies?.size).toBe(15);
+    expect(lookup()?.enemies?.has(15)).toBe(false);
+    expect(lookup()?.enemies?.get(17)?.until).toBe(90);
+    expect(lookup()?.enemies?.get(30)).toEqual({ until: 299, key: 'usa:A1_Tank_29', tankId: 89 });
+    expect(lookup(owner + 1)).toBeUndefined();
+    result.vehicles[15][0].lifeTime = 87;
+    expect(lookup()?.allies?.get(15)).toEqual({ until: 87, key: 'usa:A1_Tank_14', tankId: 74 });
+    destroy(15, 16, 87, 1);
+    expect(lookup()?.allies?.get(15)?.destroyedAt).toBe(87);
+    info[15].deathInfo!.victimID = 14;
+    expect(lookup()?.allies?.get(15)?.destroyedAt).toBeUndefined();
+    result.vehicles[15][0].lifeTime = 501;
+    expect(lookup()?.allies).toBeUndefined();
+    expect(lookup()?.enemies?.size).toBe(15);
+    info[30].team = 1;
+    expect(lookup()).toBeUndefined();
+  });
+
   it('only supplies validated opponent IDs and totals to the recording worker', () => {
     const { personal, info, result } = fixture();
     const lookup = (account = owner) => recordingOpponents(personal, account, result.vehicles, info);

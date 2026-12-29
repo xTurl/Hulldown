@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
+import { contactLabels } from '../renderer/utils/contact-labels';
+import type { BattleMap } from '../shared/types/battle-map';
+import { contactsAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
+import { earlierPosition, replayTimeline } from '../shared/utils/replay-timeline';
+
+const match: Match = { accountId: 1, arenaId: '4', region: 'EU', playedAt: 0, tankKey: 'usa:test',
+  lifeTime: 30, duration: 60, shots: 0, damageReceived: 0, directFire: true };
+const bounds = { top: 500, left: -500, size: 1000 };
+const tank = { key: 'usa:A1_Sample', tankId: 42, until: 20 };
+const enemies = new Map([[16, tank], [17, tank]]);
+
+function recording(): Recording {
+  return [Array.from({ length: 121 }, (_, i) => [i / 4, i < 80 ? 0 : (i - 80) * 5, 10, 0]),
+    [], [], [], [], [], {
+      1: [[0, 0, 0], [.25, 0, 0]],
+      16: [[2, 100, 0], [2.25, 101, 0], [7, 120, 0], [7.25, 120, 0], [20, 120, 0], [20.25, 121, 0]],
+      17: [[2, 0, 200], [2.25, 1, 200]],
+    }];
+}
+function mapFrom(data = recording()) {
+  return analyseRecording(data, match, { bounds }, false, undefined, undefined, { enemies })!;
+}
+
+describe('battle playback', () => {
+  it('keeps stationary intervals, interpolates movement and never crosses missing segments', () => {
+    const data = recording();
+    data[0].splice(42, 8);
+    const { route } = mapFrom(data);
+    expect(route).toHaveLength(2);
+    expect(playerAt(route, 10.25)?.x).toBe(.5);
+    expect(playerAt(route, 11)).toBeUndefined();
+    expect(playerAt(route, 19.9)?.x).toBe(.5);
+    expect(playerAt(route, 21.125)?.x).toBeCloseTo(.5225);
+    expect(playerAt(route, 30)?.x).toBe(.7);
+    for (const t of [-1, 30.1]) expect(playerAt(route, t)).toBeUndefined();
+  });
+
+  it('shows only observed enemies in bounds until the next sample, with no identity or assumed position', () => {
+    const map = mapFrom();
+    expect(map.contacts).toHaveLength(2);
+    expect(Object.keys(map.contacts![0]).sort()).toEqual(['name', 'samples', 'tankId']);
+    expect(map.contacts![0].samples).toHaveLength(4);
+    expect(contactsAt(map, 2.1)).toMatchObject([
+      { number: 1, name: 'Sample', x: .6, y: .5, time: 2 },
+      { number: 2, name: 'Sample', x: .5, y: .3, time: 2 },
+    ]);
+    for (const t of [0, 1.99, 2.3, 5, 6.99, 7.5, 20, 20.1]) expect(contactsAt(map, t)).toEqual([]);
+    expect(contactsAt(map, 7)).toHaveLength(1);
+    expect(contactsAt({ ...map, contacts: undefined }, 2)).toEqual([]);
+  });
+
+  it('rejects invalid tracks independently and ignores isolated positions and jumps', () => {
+    for (const bad of [NaN, 501, -505]) {
+      const data = recording();
+      data[6]![16][0][1] = bad;
+      expect(contactsAt(mapFrom(data), 2.1)).toHaveLength(1);
+    }
+    const data = recording();
+    data[6]![16][0][0] = 3;
+    data[6]![17][1][2] = -200;
+    const map = mapFrom(data);
+    expect(contactsAt(map, 2.1)).toEqual([]);
+    expect(replayTimeline(map).highlights.map(e => e.kind)).toEqual(['start', 'end']);
+    expect(replayTimeline(map).focus.kind).toBe('start');
+    expect(replayTimeline(mapFrom()).focus).toMatchObject({ kind: 'contact', time: 2 });
+  });
+
+  it('leaves a gap at the map boundary without dropping later observations', () => {
+    const data = recording();
+    data[6]![16] = [[1, 0, 499], [1.2, 0, 500.04], [1.4, 0, 499], [1.6, 0, 498]];
+    const map = mapFrom(data);
+    expect(contactsAt(map, 1.2)).toEqual([]);
+    expect(contactsAt(map, 1.5)).toHaveLength(1);
+    expect(replayTimeline(map).focus.time).toBe(1.4);
+  });
+
+  it('selects separate observed directions, ignoring nearby vehicles and narrow angles', () => {
+    const map = mapFrom(), player = { x: .5, y: .5 };
+    const [east, north] = contactsAt(map, 2);
+    expect(separatedContacts(player, [east, north], map.size)).toEqual(['F7', 'D6']);
+    for (const p of [{ x: .5, y: .47 }, { x: .8, y: .55 }]) {
+      expect(separatedContacts(player, [east, { ...north, ...p }], map.size)).toBeUndefined();
+    }
+  });
+
+  it('orders events, flags a real shift between shots and keeps each high-cost moment once', () => {
+    const map: BattleMap = { ...mapFrom(), shots: [
+      { x: .5, y: .5, time: 10, bearing: 0 }, { x: .66, y: .5, time: 28, bearing: 0, lost: 200 },
+      { x: .68, y: .5, time: 29, bearing: 0, lost: 50 },
+    ], incoming: [{ time: 28.5, x: .67, y: .5, tankId: 3, name: 'Sample', lost: 200 }] };
+    const { focus, highlights, events } = replayTimeline(map);
+    expect(events.map(e => e.time)).toEqual([0, 2, 10, 28, 28.5, 29, 30]);
+    expect(highlights.map(e => e.time)).toEqual([0, 2, 10, 28, 28.5, 30]);
+    expect(focus).toMatchObject({ time: 28, move: { from: 'F6', to: 'F7', metres: 160 } });
+    const data = recording();
+    data[0].splice(80, 6);
+    expect(replayTimeline({ ...map, route: mapFrom(data).route }).focus.move).toBeUndefined();
+    expect(replayTimeline({ ...map, shots: [] }).focus.time).toBe(28.5);
+  });
+
+  it('separates labels at the edge without changing the map coordinates', () => {
+    const points = Array.from({ length: 10 }, (_, number) => ({ number, x: .99, y: .01 }));
+    const labels = contactLabels(points, points[0]);
+    for (const { point, label, offset } of labels) {
+      expect(point).toEqual({ x: 495, y: 5 });
+      expect(offset).toBe(true);
+      expect(label.x).toBeLessThanOrEqual(484);
+      expect(label.y).toBeGreaterThanOrEqual(16);
+      expect(labels.every(other => other.label === label || Math.hypot(label.x - other.label.x, label.y - other.label.y) >= 30)).toBe(true);
+    }
+  });
+
+  it('only compares measured positions with similar fire and a full loss-free window', () => {
+    const map = mapFrom();
+    const before = { x: .5, y: .5, time: 12, bearing: -175, lost: 0 };
+    const after = { x: .55, y: .5, time: 22.5, bearing: 170, lost: 300 };
+    map.shots = [before, after];
+    expect(earlierPosition(map, 1)).toEqual({ index: 0, metres: 50 });
+    for (const patch of [{ lost: undefined }, { lost: 5 }, { bearing: 110 }, { x: .54 }, { x: .3 }, { time: 19 }]) {
+      expect(earlierPosition({ ...map, shots: [{ ...before, ...patch }, after] }, 1)).toBeUndefined();
+    }
+    const data = recording();
+    data[0].splice(65, 8);
+    expect(earlierPosition({ ...map, route: mapFrom(data).route }, 1)).toBeUndefined();
+    expect(earlierPosition({ ...map, shots: [before, { ...after, lost: 0 }] }, 1)).toBeUndefined();
+  });
+});
+
+describe('nearby support', () => {
+  const friend = (x: number, until = 31) => ({
+    name: 'Sample', tankId: 42, samples: Array.from({ length: until * 2 }, (_, i) => ({ time: i / 2, x, y: .5 })),
+  });
+  const drive = (): BattleMap => ({
+    ...mapFrom(), contacts: [], allies: [friend(.2), friend(.9)],
+    route: [[{ time: 0, x: .2, y: .5 }, { time: 30, x: .65, y: .5 }]],
+  });
+  const change = (map: BattleMap) => replayTimeline(map).highlights.find(e => e.kind === 'support');
+
+  it('only returns roster allies within both lifetimes and keeps missing allies distinct from losses', () => {
+    const data = recording();
+    data[7] = {
+      1: [[1, 0, 0], [1.5, 1, 0]],
+      2: [[1, 60, 0], [1.5, 62, 0], [2, 70, 0], [2.5, 74, 0]],
+      3: [[1, 200, 0], [1.5, 200, 0], [2, 200, 0]],
+      4: [[1, 30, 0], [1.5, NaN, 0]],
+      16: [[1, 0, 0], [1.5, 1, 0]],
+    };
+    const allies = new Map<number, typeof tank & { destroyedAt?: number }>([
+      [2, { ...tank, until: 2, destroyedAt: 2 }], [3, tank], [4, tank], [5, tank],
+    ]);
+    const map = analyseRecording(data, match, { bounds }, false, undefined, undefined, { enemies, allies })!;
+    expect(map.allies).toHaveLength(4);
+    expect(map.allies!.map(t => t.samples.length)).toEqual([2, 3, 0, 0]);
+    expect(Object.keys(map.allies![0]).sort()).toEqual(['destroyedAt', 'name', 'samples', 'tankId']);
+    const player = { x: .5, y: .5 };
+    const group = supportAt(map, 1.25, player)!;
+    expect(group).toMatchObject({ nearby: 1, alive: 4, uncertain: true, nearest: { letter: 'A', name: 'Sample' } });
+    expect(group.vehicles.map(t => t.letter)).toEqual(['A', 'B']);
+    expect(group.nearest!.distance).toBeCloseTo(60);
+    expect(supportAt(map, 1.75, player)?.vehicles.map(t => t.letter)).toEqual(['B']);
+    expect(supportAt(map, 2, player)?.alive).toBe(3);
+    expect(supportAt(map, 1.25)?.nearest).toBeUndefined();
+    expect(supportAt(mapFrom(), 1)).toBeUndefined();
+    expect(contactsAt(map, 2.1)).toHaveLength(2);
+  });
+
+  it('flags a sustained departure and offers a return to a moment with verified proximity', () => {
+    const map = drive();
+    const event = change(map)!;
+    expect(event).toMatchObject({ time: 11, support: { together: 1, advanced: true, fallback: 'F3' } });
+    expect(event.support?.hit).toBeUndefined();
+    expect(event.support?.threat).toBeUndefined();
+    expect(supportAt(map, event.time, playerAt(map.route, event.time))!.nearby).toBe(0);
+    expect(supportAt(map, 1, playerAt(map.route, 1))!.nearby).toBe(1);
+    expect(replayTimeline(map).events.map(e => e.kind)).toEqual(['start', 'support', 'end']);
+  });
+
+  it('identifies pressure before a hit and stays on the same continuous route', () => {
+    const map = drive();
+    const hit = { x: .5, y: .5, time: 20.25, tankId: 3, name: 'Opponent', lost: 300 };
+    map.incoming = [hit];
+    expect(replayTimeline(map).focus).toMatchObject({ kind: 'support', time: 11, support: { hit } });
+    map.route = [[map.route[0][0], { time: 18, x: .47, y: .5 }], [{ time: 20, x: .5, y: .5 }, map.route[0][1]]];
+    expect(change(map)?.support?.hit).toBeUndefined();
+    map.route = [[map.route[0][0], { time: 10, x: .35, y: .5 }], map.route[1]];
+    expect(change(map)).toBeUndefined();
+  });
+
+  it('only considers an allied sector away from observed threats', () => {
+    const map = drive();
+    const enemy = (x: number) => ({ ...friend(x), samples: [{ time: 11, x, y: .5 }, { time: 11.25, x, y: .5 }] });
+    map.contacts = [enemy(.5)];
+    expect(change(map)?.support).toMatchObject({ threat: 'F6', fallback: 'F3' });
+    for (const x of [.2, .15, .31]) {
+      map.contacts = [enemy(.5), enemy(x)];
+      expect(change(map)?.support?.fallback).toBeUndefined();
+    }
+  });
+
+  it('distinguishes confirmed destruction from a missing nearby update or a disconnected ally', () => {
+    const map = drive();
+    map.route = [[{ time: 0, x: .2, y: .5 }, { time: 30, x: .2, y: .5 }]];
+    map.contacts = [{ ...friend(.4), samples: [{ time: 12, x: .4, y: .5 }, { time: 12.25, x: .4, y: .5 }] }];
+    map.allies![0] = friend(.2, 10);
+    expect(change(map)).toBeUndefined();
+    map.allies![0].destroyedAt = 10;
+    expect(change(map)).toMatchObject({ time: 12, support: { advanced: false, threat: 'F5' } });
+    map.contacts = [];
+    expect(change(map)).toBeUndefined();
+  });
+
+  it('suppresses brief separation, incomplete local tracks, position jumps and continuous escort', () => {
+    const map = drive();
+    const escort = friend(.2);
+    for (const p of escort.samples) p.x += .015 * p.time;
+    map.allies!.push(escort);
+    expect(change(map)).toBeUndefined();
+    escort.samples = escort.samples.filter(p => p.time < 11 || p.time >= 15);
+    expect(change(map)).toBeUndefined();
+    escort.samples = [];
+    expect(change(map)).toBeUndefined();
+    map.allies!.pop();
+    map.route[0][1] = { time: 16, x: .44, y: .5 };
+    expect(change(map)).toBeUndefined();
+    const track = map.allies![0].samples;
+    track[1].x = .9;
+    expect(supportAt(map, .2, { x: .2, y: .5 })?.nearby).toBe(0);
+    track.splice(1, 1);
+    expect(supportAt(map, .2, { x: .2, y: .5 })?.nearby).toBe(0);
+  });
+});

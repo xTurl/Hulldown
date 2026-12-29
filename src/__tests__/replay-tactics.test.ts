@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { BattleMap, MapPoint } from '../shared/types/battle-map';
+import { balanceIn, balanceState, flankOf, flanks } from '../shared/utils/replay-flanks';
+import { contactsAt, playerAt, supportAt } from '../shared/utils/replay-positions';
+import { maneuverAt } from '../shared/utils/replay-support';
+import { replayTimeline } from '../shared/utils/replay-timeline';
+
+const point = (x: number, y = .5) => ({ x, y });
+const track = (where: (t: number) => MapPoint, start = 0, end = 60) => ({
+  name: 'Tank', tankId: 7,
+  samples: Array.from({ length: 4 * (end - start) + 1 }, (_, i) => {
+    const time = start + i / 4;
+    return { ...where(time), time };
+  }),
+});
+const stationary = (x: number, y = .5, start = 0, end = 60) => track(() => point(x, y), start, end);
+const battle = (): BattleMap => ({
+  status: 'ready', size: 1000, olderMap: false, shotsVerified: true, shots: [], incoming: [],
+  route: [stationary(.2).samples], allies: [stationary(.18)], contacts: [stationary(.26)],
+});
+function direction(map: BattleMap, time = 10) {
+  const player = playerAt(map.route, time)!;
+  return maneuverAt({ player, time, group: supportAt(map, time, player)!, enemies: contactsAt(map, time) }, map.size);
+}
+
+describe('recorded flank balance', () => {
+  it('uses grid columns and counts the player only once even at the boundaries', () => {
+    const allies = [point(0), point(.29999), point(.3), point(.69999), point(.7), point(1)];
+    const enemies = [point(.3), point(.4), point(.65), point(1)];
+    const zones = flanks.map(f => balanceIn(f, point(.7), allies, enemies));
+    expect(zones).toEqual([{ ours: 2, enemies: 0 }, { ours: 2, enemies: 3 }, { ours: 3, enemies: 1 }]);
+    expect(zones.map(balanceState)).toEqual(['uncontested', 'behind', 'ahead']);
+    expect(balanceState(balanceIn(flankOf(point(0)), undefined, [], []))).toBe('unknown');
+    expect(balanceState(balanceIn(flankOf(point(.5)), point(.5), [], [point(.5)]))).toBe('even');
+  });
+
+  it('marks the first of five outnumbered samples with a jump to the earlier contest', () => {
+    const map = battle();
+    map.contacts!.push(stationary(.25, .6, 12), stationary(.21, .4, 12));
+    const { highlights, events } = replayTimeline(map);
+    const alert = highlights.find(e => e.flank);
+    expect(alert).toMatchObject({ time: 12, flank: {
+      zone: 'West', earlier: 11, before: { ours: 2, enemies: 1 }, now: { ours: 2, enemies: 3 },
+    } });
+    expect(events.filter(e => e.kind === 'flank')).toEqual([alert]);
+    map.contacts![1] = stationary(.25, .6, 12, 16);
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+  });
+
+  it('rejects disappearing allies, but can use a confirmed destruction on that flank', () => {
+    const map = battle();
+    map.contacts!.push(stationary(.24));
+    map.allies![0] = stationary(.18, .8, 0, 10);
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    map.allies![0].destroyedAt = 10;
+    expect(replayTimeline(map).highlights.find(e => e.flank)).toMatchObject({ time: 10, flank: { zone: 'West' } });
+  });
+
+  it('does not compare across a break in contact, a gap in the route or a flank boundary', () => {
+    const map = battle();
+    map.contacts = [stationary(.22, .5, 0, 8), ...[.21,.22,.23].map(x => stationary(x, .5, 10))];
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    map.contacts[0] = stationary(.22);
+    map.route = [stationary(.2, .5, 0, 9).samples, stationary(.2, .5, 10).samples];
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    map.route = [track(t => point(Math.min(.31, .2 + .01 * t))).samples];
+    map.contacts = [stationary(.25), stationary(.35), stationary(.4)];
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+  });
+});
+
+describe('changes in support', () => {
+  it('tracks a withdrawal towards spawn and the later loss of a different ally with the same model', () => {
+    const map = battle();
+    map.route = [track(t => point(Math.min(.6, .2 + .02 * t))).samples];
+    map.allies = [
+      track(t => point(Math.min(.58, .2 + .02 * t) - Math.max(0, Math.min(12, t - 35)) * .02)),
+      { ...track(t => point(Math.min(.64, .2 + .022 * t)), 0, 44), destroyedAt: 44 },
+      stationary(.91),
+    ];
+    map.contacts = [stationary(.71, .5, 45)];
+    map.incoming = [{ ...point(.6), time: 52.3, tankId: 99, name: 'Enemy', lost: 400 }];
+    const { review, focus } = replayTimeline(map);
+    expect(focus).toMatchObject({ time: 44, kind: 'support' });
+    expect(review).toMatchObject({ together: 34, count: 2, changedAt: 44, remaining: 0, hit: { time: 52.3 } });
+    expect(review!.losses).toEqual([
+      { cause: 'retreat', time: 42, tanks: ['Tank (A)'], nearby: 1 },
+      { cause: 'destroyed', time: 44, tanks: ['Tank (B)'], nearby: 0 },
+    ]);
+  });
+
+  it('separates the player driving away from teammates moving out laterally', () => {
+    const map = battle();
+    map.route = [track(t => point(Math.min(.52, .2 + .016 * t))).samples];
+    map.allies = [stationary(.2)];
+    expect(replayTimeline(map).review?.losses[0].cause).toBe('player');
+    map.route = [stationary(.2).samples];
+    map.allies = [track(t => point(.2, Math.min(.82, .5 + .016 * t)))];
+    expect(replayTimeline(map).review?.losses[0].cause).toBe('ally');
+  });
+
+  it('can review a partial drop without calling for retreat and does not infer a death from a gap', () => {
+    const map = battle();
+    map.allies!.push({ ...stationary(.18, .6, 0, 43), destroyedAt: 43 });
+    expect(replayTimeline(map).review).toMatchObject({ count: 2, remaining: 1, changedAt: 43, losses: [{ cause: 'destroyed' }] });
+    expect(replayTimeline(map).events.some(e => e.support)).toBe(false);
+    delete map.allies![1].destroyedAt;
+    expect(replayTimeline(map).review).toBeUndefined();
+  });
+
+  it('prefers a single decision when a reversal and loss of support coincide', () => {
+    const map = battle();
+    map.contacts!.push(stationary(.24));
+    map.allies = [{ ...stationary(.18, .5, 0, 20), destroyedAt: 20 }];
+    const { highlights } = replayTimeline(map);
+    expect(highlights.filter(e => e.flank || e.support)).toMatchObject([{ kind: 'support', time: 20 }]);
+  });
+});
+
+describe('suggested manoeuvres', () => {
+  it('uses an exact observed position and skips a closer ally in the direction of fire', () => {
+    const map = battle();
+    map.route = [stationary(.5).samples];
+    map.allies = [stationary(.63), stationary(.29)];
+    map.contacts = [stationary(.75)];
+    expect(direction(map)).toEqual({ x: .29, y: .5, letter: 'B', sector: 'F3', metres: 210 });
+    map.contacts.push(stationary(.15));
+    expect(direction(map)).toBeUndefined();
+  });
+
+  it('does not direct the player towards unavailable, far, near or same-cell destinations', () => {
+    const map = battle();
+    map.contacts = [];
+    map.allies = [stationary(.28), stationary(.15), stationary(.85), stationary(.02, .5, 11)];
+    expect(direction(map)).toBeUndefined();
+    expect(direction(map, 12)?.letter).toBe('D');
+    expect(replayTimeline({ ...map, allies: undefined }).review).toBeUndefined();
+  });
+});

@@ -16,10 +16,47 @@ fn word(bytes: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())
 }
 
+type Tracks = BTreeMap<u32, Vec<[f32; 3]>>;
+
+fn tracks(ids: &[u8]) -> Tracks {
+    ids.chunks_exact(4)
+        .map(|id| (word(id, 0), Vec::new()))
+        .collect()
+}
+
+fn sample(
+    tracks: &mut Tracks,
+    count: &mut usize,
+    limit: usize,
+    interval: f32,
+    id: u32,
+    p: [f32; 3],
+) {
+    let Some(track) = tracks.get_mut(&id) else {
+        return;
+    };
+    if p[0] >= 0.0 && track.last().is_none_or(|last| p[0] - last[0] >= interval) {
+        if *count >= limit {
+            tracks.clear();
+            return;
+        }
+        track.push(p);
+        *count += 1;
+    }
+}
+
 /// # Safety
-/// Caller passes exactly the allocation just returned by reserve, once.
+/// Caller passes the recording allocation returned by reserve, once.
+/// Non-null team pointers must be separate reserve allocations containing
+/// 15 enemy or 14 allied vehicle IDs as little-endian u32 values.
 #[no_mangle]
-pub unsafe fn read(ptr: *mut u8, len: usize, own: u32) -> u64 {
+pub unsafe fn read(
+    ptr: *mut u8,
+    len: usize,
+    own: u32,
+    enemies: *const u8,
+    allies: *const u8,
+) -> u64 {
     let input = Vec::from_raw_parts(ptr, len, len);
     let Ok(replay) = ReplayParser::parse(input) else {
         return 0;
@@ -33,6 +70,18 @@ pub unsafe fn read(ptr: *mut u8, len: usize, own: u32) -> u64 {
     let mut fired = Vec::new();
     let mut hp = Vec::new();
     let mut latest = BTreeMap::new();
+    let mut contacts = if enemies.is_null() {
+        Tracks::new()
+    } else {
+        tracks(std::slice::from_raw_parts(enemies, 60))
+    };
+    let mut teammates = if allies.is_null() {
+        Tracks::new()
+    } else {
+        tracks(std::slice::from_raw_parts(allies, 56))
+    };
+    let mut contact_count = 0;
+    let mut ally_count = 0;
     let mut launches = Vec::new();
     let mut impacts = Vec::new();
     let mut complete = true;
@@ -47,7 +96,7 @@ pub unsafe fn read(ptr: *mut u8, len: usize, own: u32) -> u64 {
         }
         let b = packet.payload();
         let f = |i| f32::from_bits(word(b, i));
-        // PC 2.3 and 2.4. Keep a route only for the recording vehicle.
+        // PC 2.3 and 2.4. Keep the high-frequency route only for the player.
         match (packet.packet_type(), b.len()) {
             (10, 45) if word(b, 0) == own && word(b, 4) == 0 => {
                 if positions.len() >= 24000 {
@@ -56,11 +105,17 @@ pub unsafe fn read(ptr: *mut u8, len: usize, own: u32) -> u64 {
                 positions.push([t, f(8), f(12), f(16)]);
             }
             (10, 45) if word(b, 4) == 0 => {
+                let id = word(b, 0);
                 if latest.len() >= 64 {
                     complete = false;
                 } else {
-                    latest.insert(word(b, 0), [t, f(8), f(12), f(16)]);
+                    latest.insert(id, [t, f(8), f(12), f(16)]);
                 }
+                // Sample recorded positions, never projectile origins. Drop
+                // the optional layer on overflow without losing the route.
+                let point = [t, f(8), f(16)];
+                sample(&mut contacts, &mut contact_count, 48000, 0.2, id, point);
+                sample(&mut teammates, &mut ally_count, 32000, 0.4, id, point);
             }
             (8, 15) if word(b, 0) == own && word(b, 4) == 1 && word(b, 8) == 3 => {
                 if fired.len() >= 2048 {
@@ -115,9 +170,29 @@ pub unsafe fn read(ptr: *mut u8, len: usize, own: u32) -> u64 {
     if !complete {
         impacts.clear();
     }
-    let Ok(result) = serde_json::to_vec(&(positions, shots, fired, hp, impacts, launches)) else {
+    let encode = |enemies: &Tracks, allies: &Tracks| {
+        serde_json::to_vec(&(
+            &positions, &shots, &fired, &hp, &impacts, &launches, enemies, allies,
+        ))
+    };
+    let Ok(mut result) = encode(&contacts, &teammates) else {
         return 0;
     };
+    // Keep the worker's existing 4 MiB output limit even on dense recordings.
+    if result.len() > 4 * 1024 * 1024 && !teammates.is_empty() {
+        teammates.clear();
+        let Ok(base) = encode(&contacts, &teammates) else {
+            return 0;
+        };
+        result = base;
+    }
+    if result.len() > 4 * 1024 * 1024 && !contacts.is_empty() {
+        contacts.clear();
+        let Ok(base) = encode(&contacts, &teammates) else {
+            return 0;
+        };
+        result = base;
+    }
     let size = result.len() as u64;
     let data = Box::leak(result.into_boxed_slice());
     (size << 32) | data.as_ptr() as u64

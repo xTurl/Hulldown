@@ -10,6 +10,16 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.14.0',
+    title: 'Replay key decisions on the battle map',
+    highlights: [
+      'Open Battle timeline in a supported Random Battle to replay your route, shots and incoming hits at up to 4× speed.',
+      'Select a flank to compare the tanks your replay recorded on each side. Pick a marker to see the tank and its sector.',
+      'Watch how nearby support changed as you moved, allies fell back or a teammate was destroyed.',
+      'Coach can flag a moment to fall back and point toward an ally. Check the terrain before choosing a route.',
+    ],
+  },
+  {
     version: '1.13.1',
     title: 'More reliable player sync and battle recovery',
     highlights: [

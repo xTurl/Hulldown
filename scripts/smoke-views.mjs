@@ -74,8 +74,11 @@ export async function checkViews(folder, mode, fromBaseline) {
   const wnx = find(statistics + ' .wnx-value')?.innerText;
   if (!wnx || !/^\d+$/.test(wnx)) throw new Error('Missing WNX in the battle statistics');
   if (find(coaching) || find('dialog .map-status')) throw new Error('Statistics opened the coach');
-  await click('dialog[open] header .tabs button:last-child');
+  await click('dialog[open] header .tabs button:nth-child(2)');
   await wait('switch to coach', () => find(coaching) && !find(statistics));
+  await click('dialog[open] header .tabs button:nth-child(3)');
+  await wait('timeline explains missing recording', () =>
+    find('dialog[open].timeline .map-status')?.innerText.includes('The full replay file is needed') && !find(coaching));
   await click('dialog[open] header .tabs button:first-child');
   await wait('switch back to statistics', () => find(statistics) && !find(coaching));
   await click('dialog[open] button[aria-label="Close"]');

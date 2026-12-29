@@ -1,6 +1,12 @@
 /** Normalised coordinates from the top left. Angles run clockwise from north. */
 export interface MapPoint { x: number; y: number }
 export interface TimedPoint extends MapPoint { time: number }
+export interface VehicleContact {
+  tankId: number;
+  name: string;
+  /** Sparse vehicle observations only. Gaps are not a route. */
+  samples: TimedPoint[];
+}
 export interface IncomingHit extends TimedPoint {
   lost: number;
   tankId: number;
@@ -27,6 +33,9 @@ export interface BattleMap {
   size: number;
   background?: Uint8Array;
   route: TimedPoint[][];
+  contacts?: VehicleContact[];
+  /** Includes missing tracks, so a gap cannot be counted as a destroyed teammate. */
+  allies?: (VehicleContact & { destroyedAt?: number })[];
   incoming: IncomingHit[];
   shots: FiringPosition[];
   shotsVerified: boolean;

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.14.0
+
+### Battle timeline
+
+- Open **Battle timeline** from a supported Random Battle report. Play at 1×, 2× or 4×, drag the slider or jump to first contact, a shot, a hit or a change of position. The original route and shot map remains in the Coach report.
+- Select a green square or red diamond to identify a tank and its sector. The map shows positions recorded by your game client. Markers disappear when updates stop.
+- Replay the five seconds before a key moment. When Coach finds a comparable shot, jump back to that position and return to see how the two exchanges differed.
+
+### Flanks and support
+
+- **Flanks** compares your team with recorded enemies in the west, center and east. Select an area to highlight it. Coach can flag when your side became outnumbered for several seconds.
+- **Support over time** shows how many allies were within 150 m. Follow the timestamps to see when you pulled away from teammates, they moved back or a nearby tank was destroyed.
+- When Coach suggests regrouping, a dashed gold arrow can point toward an ally and highlight their sector. Check cover and terrain before choosing a route. A nearby tank may have no clear shot.
+
+The timeline needs the original replay and map files from your local World of Tanks installation. Hulldown analyzes them on your computer.
+
 ## v1.13.1
 
 **Fixes**

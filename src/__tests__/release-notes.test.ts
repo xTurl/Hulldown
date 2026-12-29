@@ -24,7 +24,7 @@ describe('compareVersions', () => {
 });
 
 describe('getReleaseNotesSince', () => {
-  it.each([['1.12.2', '1.13.0'], ['1.13.0', '1.13.1']])('shows one translated entry when upgrading from %s to %s', (from, to) => {
+  it.each([['1.12.2', '1.13.0'], ['1.13.0', '1.13.1'], ['1.13.1', '1.14.0']])('shows one translated entry when upgrading from %s to %s', (from, to) => {
     const notes = getReleaseNotesSince(from, to);
     expect(notes.map(note => note.version)).toEqual([to]);
     const previous = language.value;

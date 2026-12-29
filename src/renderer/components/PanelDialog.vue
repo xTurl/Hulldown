@@ -40,7 +40,7 @@ dialog::backdrop {
 dialog.wide { width: min(1090px, 94vw); }
 /* Keep report tabs at the same coordinates while the recording loads. */
 dialog.report { margin-top: max(5vh, 50vh - 480px); scrollbar-gutter: stable; }
-dialog.replay article > div:not(.columns) { max-width: 740px; margin-inline: auto; }
+dialog.replay:not(.timeline) article > div:not(.columns) { max-width: 740px; margin-inline: auto; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
 @media (min-width: 951px) and (min-height: 1060px) {
   aside { position: sticky; top: 80px; }
@@ -72,5 +72,6 @@ dialog:not(.wide) header :slotted(.tabs) { order: 1; width: 100%; }
 }
 header button {
   min-width: 44px;
+  min-height: 44px;
 }
 </style>

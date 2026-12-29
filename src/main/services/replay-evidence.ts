@@ -68,6 +68,31 @@ function readRoster(results: unknown, roster: unknown, player: Personal) {
 }
 
 export type Opponents = Map<number, z.infer<typeof duel>>;
+export type RecordingTeam = Map<number, z.infer<typeof tank> & { until: number; destroyedAt?: number }>;
+
+export interface RecordingTeams { enemies?: RecordingTeam; allies?: RecordingTeam }
+
+// A position doesn't require a duel. Keep both teams separate from the player's route.
+export function recordingTeams(personal: unknown, owner: number, results: unknown, roster: unknown, duration: number): RecordingTeams | undefined {
+  const player = personalSchema.safeParse(personal).data;
+  if (!player || player.accountDBID !== owner) return;
+  const matched = readRoster(results, roster, player);
+  if (!matched) return;
+  const enemies: RecordingTeam = new Map(), allies: RecordingTeam = new Map();
+  for (const [index, row] of matched.rows) {
+    if (index === matched.own || index > 0xffffffff || row.lifeTime > duration) continue;
+    const tank = { ...row.tank, until: Math.min(player.lifeTime, row.lifeTime) };
+    if (row.team !== player.team) {
+      enemies.set(index, tank);
+      continue;
+    }
+    // An ally who disconnects can have a short lifetime and still have HP.
+    const loss = row.health <= 0 && row.lifeTime > 0 ? death.safeParse(row.info).data?.deathInfo : undefined;
+    const destroyed = loss?.victimID === index && loss.killerID === row.killerID && row.lifeTime < player.lifeTime;
+    allies.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
+  }
+  return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined };
+}
 
 function readDuels(details: unknown, rows: Map<number, Entry>, player: Personal) {
   if (!object(details) || Object.keys(details).length > 30) return;

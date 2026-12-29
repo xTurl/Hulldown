@@ -1,21 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { uiEvent } from '../diagnostics';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
-import { columns, rows, sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } from '../../shared/utils/firing-position';
+import { sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } from '../../shared/utils/firing-position';
 import { duration, fixed, number } from '../utils/format';
 import { tr } from '../i18n';
 import Icon from './Icon.vue';
+import ReplayField from './ReplayField.vue';
 
 const props = defineProps<{ map: BattleMap; visible: boolean; preferIncoming?: boolean }>();
 const { route, shots, incoming } = props.map;
-const canvas = ref<HTMLCanvasElement>();
-onMounted(() => {
-  const rgba = props.map.background;
-  if (rgba?.length === 512 * 512 * 4) {
-    canvas.value?.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), 512), 0, 0);
-  }
-});
+const field = ref<InstanceType<typeof ReplayField>>();
 const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
 const selected = ref(focusShot(shots));
 const receiving = ref(!!incoming.length && (props.preferIncoming || !shots.length));
@@ -69,9 +64,10 @@ async function showEvent(inbound: boolean) {
   if (inbound && !incoming.length) return;
   switchView(inbound, inbound ? undefined : 0);
   await nextTick();
-  const control = canvas.value?.closest('section')?.querySelector<HTMLElement>('.tabs [aria-pressed=true], .controls input');
+  const element: HTMLElement | undefined = field.value?.$el;
+  const control = element?.closest('section')?.querySelector<HTMLElement>('.tabs [aria-pressed=true], .controls input');
   control?.focus({ preventScroll: true });
-  canvas.value?.scrollIntoView({ block: 'center' });
+  element?.scrollIntoView({ block: 'center' });
 }
 defineExpose({
   receiving,
@@ -140,15 +136,8 @@ function pick(event: MouseEvent) {
       <button :aria-pressed="!receiving" @click="switchView(false)">{{ $t('My shots') }}</button>
       <button :aria-pressed="receiving" @click="switchView(true)">{{ $t('Incoming hits') }} ({{ incoming.length }})</button>
     </div>
-    <div class="field-map">
-      <canvas ref="canvas" width="512" height="512" aria-hidden="true"
-        :style="{ transform: 'translate(' + -100 * origin.x + '%, ' + -100 * origin.y + '%) scale(' + scale + ')' }" />
-      <svg viewBox="0 0 500 500" role="img" :aria-label="hit ? $t('Incoming hits') : $t('Route and shots')" :class="{ clickable: current }" @click="pick">
-        <g v-for="i in 10" :key="i" class="grid-label">
-          <path :d="'M' + x(i / 10) + ' 0v500 M0 ' + y(i / 10) + 'h500'" stroke="#fff" stroke-opacity=".27" />
-          <text :x="x((i - .5) / 10)" y="18">{{ columns[i - 1] }}</text>
-          <text x="12" :y="y((i - .5) / 10) + 5">{{ rows[i - 1] }}</text>
-        </g>
+    <ReplayField ref="field" :background="map.background" :scale="scale" :origin="origin" :clickable="!!current"
+      :label="hit ? $t('Incoming hits') : $t('Route and shots')" @pick="pick">
         <g stroke-linecap="round" stroke-linejoin="round" fill="none">
           <path v-if="zoom" :d="overview" stroke="#68f7ee" opacity=".35" stroke-width="2.5" />
           <path :d="path" stroke="#052832" stroke-width="6" />
@@ -192,8 +181,7 @@ function pick(event: MouseEvent) {
           <circle r="12" stroke="white" stroke-width="3" />
           <circle r="6" fill="#ffcd55" />
         </g>
-      </svg>
-    </div>
+    </ReplayField>
     <div class="legend note">
       <span><i class="route" />{{ zoom && shot ? $t('Route near this shot') : $t('Your route') }}</span>
       <span v-if="hit"><i class="point received" />{{ $t('Where you were hit') }}</span>
@@ -296,10 +284,6 @@ function pick(event: MouseEvent) {
 .replay-map { max-width: clamp(350px, 52vh, 510px); margin-inline: auto; }
 .position button { color: var(--gold); padding-left: 0; }
 button { min-height: 44px; min-width: 44px; padding-inline: 8px; }
-.field-map { position: relative; aspect-ratio: 1; background: #203239; border-radius: 5px; overflow: hidden; }
-canvas, .field-map svg { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 0 0; }
-canvas { opacity: .88; }
-.clickable { cursor: crosshair; }
 .grid-label { font-weight: 700; font-size: 15px; fill: #fff; text-anchor: middle; }
 .grid-label text { paint-order: stroke; stroke: #112128; stroke-width: 3px; }
 .legend, .legend span { display: flex; align-items: center; gap: .38rem; }

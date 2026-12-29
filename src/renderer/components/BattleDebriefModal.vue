@@ -20,6 +20,7 @@ import CoachShooting from './CoachShooting.vue';
 import CoachLesson from './CoachLesson.vue';
 import ReplayContext from './ReplayContext.vue';
 import ReplayMap from './ReplayMap.vue';
+import ReplayTimeline from './ReplayTimeline.vue';
 
 const scan = useScanStore();
 const props = defineProps<{
@@ -39,9 +40,12 @@ const pending = computed(() => props.battle.result === 'incomplete');
 const full = computed(() => isReport(props.battle));
 const eligible = computed(() => hasBattleCoach(props.battle));
 const dialog = ref<InstanceType<typeof PanelDialog>>();
-const view = ref<BattleView>(eligible.value ? props.initialView ?? 'coach' : 'stats');
+type ReportView = BattleView | 'timeline';
+const view = ref<ReportView>(eligible.value ? props.initialView ?? 'coach' : 'stats');
 const coaching = computed(() => eligible.value && view.value === 'coach');
-function switchView(next: BattleView) {
+const hasRecording = computed(() => eligible.value && props.battle.source === 'replay');
+const timeline = computed(() => hasRecording.value && view.value === 'timeline');
+function switchView(next: ReportView) {
   if (next === view.value) return;
   view.value = next;
   dialog.value?.scrollToTop();
@@ -49,10 +53,9 @@ function switchView(next: BattleView) {
 const map = shallowRef<BattleMapResult>();
 const replayMap = ref<InstanceType<typeof ReplayMap>>();
 const opening = computed(() => map.value?.status === 'ready' ? openingReturn(map.value) : undefined);
-const hasRecording = computed(() => eligible.value && props.battle.source === 'replay');
-const split = computed(() => coaching.value
+const split = computed(() => !timeline.value && (coaching.value
   ? map.value?.status === 'ready'
-  : !!report.value?.context?.opponents.length);
+  : !!report.value?.context?.opponents.length));
 const incomingLesson = computed(() => !!report.value?.lesson?.topic);
 const baseline = computed(() => !report.value?.lesson ? report.value?.comparison : undefined);
 const extra = computed(() => {
@@ -78,8 +81,8 @@ watch([arena, revision, () => props.battle.source], () => {
 });
 onBeforeUnmount(() => { ++request; });
 // Switching tabs must not restart an in-flight read or unmount the map.
-watch([arena, revision, coaching, hasRecording], async ([arenaId]) => {
-  if (!coaching.value || !hasRecording.value || reading || map.value) return;
+watch([arena, revision, view, hasRecording], async ([arenaId]) => {
+  if ((!coaching.value && !timeline.value) || !hasRecording.value || reading || map.value) return;
   const id = ++request;
   const start = performance.now();
   reading = true;
@@ -98,8 +101,8 @@ watch([arena, revision, coaching, hasRecording], async ([arenaId]) => {
     if (id === request) reading = false;
   }
 }, { immediate: true });
-watch([arena, coaching], () => {
-  uiEvent('report-open', 'ok', { modal: coaching.value ? 'coach' : 'stats',
+watch([arena, view], () => {
+  uiEvent('report-open', 'ok', { modal: timeline.value ? 'map' : coaching.value ? 'coach' : 'stats',
     full: full.value, version: scan.battlesVersion });
 }, { immediate: true });
 const source = computed(() => {
@@ -204,19 +207,26 @@ const lines = computed(() => {
 });
 </script>
 <template>
-  <PanelDialog ref="dialog" data-battle-report :title="battle.tankName + ' · ' + normalizeMapName(battle.mapName)" :hide-aside="!split" :replay="hasRecording" :class="{ report: eligible }" @close="$emit('close')">
+  <PanelDialog ref="dialog" data-battle-report :title="battle.tankName + ' · ' + normalizeMapName(battle.mapName)" :hide-aside="!split" :replay="hasRecording" :class="{ report: eligible, timeline }" @close="$emit('close')">
     <template v-if="eligible" #tools>
       <div class="tabs" role="group" :aria-label="$t('Reports')">
-        <button :aria-pressed="!coaching" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
+        <button :aria-pressed="!coaching && !timeline" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
         <button :aria-pressed="coaching" @click="switchView('coach')"><Icon name="coach" />{{ $t('Coach report') }}</button>
+        <button v-if="hasRecording" :aria-pressed="timeline" @click="switchView('timeline')"><Icon name="map" />{{ $t('Battle timeline') }}</button>
       </div>
     </template>
     <template #aside>
-      <ReplayContext v-if="!coaching && report?.context" :context="report.context" stats-only />
+      <ReplayContext v-if="!coaching && !timeline && report?.context" :context="report.context" stats-only />
       <div v-if="map?.status === 'ready' && (report || error)" v-show="coaching">
         <ReplayMap ref="replayMap" :key="battle.arenaId" :map="map" :visible="coaching" :prefer-incoming="incomingLesson" />
       </div>
     </template>
+    <ReplayTimeline v-if="map?.status === 'ready'" v-show="timeline" :map="map" :visible="timeline" :key="battle.arenaId + ':' + battle.updatedAt" />
+    <div v-if="timeline && map?.status !== 'ready'" class="map-status py-4" role="status">
+      <p>{{ map ? $t(mapMessages[map.status]) : $t('Reading the route and shots from your replay…') }}</p>
+      <button v-if="map" class="action" @click="switchView('stats')">{{ $t('Statistics') }} <Icon name="next" /></button>
+    </div>
+    <template v-if="!timeline">
     <div class="spread">
       <b class="uppercase" :class="battle.result"
         >{{ $t(battleStatus(battle, scan.lastScan || Date.now())) }}
@@ -375,6 +385,7 @@ const lines = computed(() => {
     <router-link v-if="battle.tankId" :to="'/tanks/' + battle.tankId" @click="$emit('close')" class="btn mt-4"
       >{{ $t('View') }} {{ battle.tankName }} <Icon name="next" class="size-4" /></router-link
     >
+    </template>
   </PanelDialog>
 </template>
 <style scoped>
@@ -382,4 +393,10 @@ const lines = computed(() => {
 .more summary { color: var(--gold); cursor: pointer; font-weight: bold; padding-block: 10px; }
 .comparison { border-left: 3px solid var(--gold); background: var(--sub); padding: 10px 12px; margin-bottom: 12px; }
 .battle-stats dd { overflow-wrap: anywhere; }
+.tabs button { min-height: 44px; }
+@media (max-width: 600px) {
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: stretch; }
+  .tabs button { padding: 2px; font-size: 12px; line-height: 1.25; }
+  .tabs svg { display: none; }
+}
 </style>

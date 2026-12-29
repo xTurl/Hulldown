@@ -13,6 +13,7 @@ function activeModal(): UiFields['modal'] {
   const dialog = [...document.querySelectorAll('dialog[open],[aria-modal=true]')].at(-1);
   if (!dialog) return 'none';
   if (dialog.querySelector('.coach-availability')) return 'coach-help';
+  if (dialog.matches('[data-battle-report].timeline')) return 'map';
   if (dialog.querySelector('.coach-report')) return 'coach';
   // Pending battle details have no statistics table yet.
   if (dialog.matches('[data-battle-report]')) return 'stats';

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BattleMapResult } from '../../../shared/types/battle-map';
 import { replayDate, regionFromServer } from '../replay-parser';
-import { recordingOpponents } from '../replay-evidence';
+import { recordingTeams, recordingOpponents, type RecordingTeam } from '../replay-evidence';
 import { analyseRecording, type Match, type Recording } from './analysis';
 import { withMap } from './map-files';
 
@@ -66,8 +66,9 @@ function source(request: MapRequest) {
       if (player.shots !== match.shots || player.lifeTime !== match.lifeTime || player.damageReceived !== match.damageReceived) continue;
       const report = result.personal[personal[0]];
       const opponents = recordingOpponents(report, match.accountId, result.vehicles, roster);
+      const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration);
       return { file, id, map: header.mapName, version: header.clientVersionFromExe, build: header.clientVersionFromXml,
-        resumed: header.playerID === 0, opponents, unseen: report.damageReceivedFromInvisibles };
+        resumed: header.playerID === 0, opponents, teams, unseen: report.damageReceivedFromInvisibles };
     } catch { /* a missing or rewritten replay must never replace a report */ }
   }
 }
@@ -75,7 +76,17 @@ function source(request: MapRequest) {
 interface Reader {
   memory: WebAssembly.Memory;
   reserve(length: number): number;
-  read(ptr: number, length: number, vehicle: number): bigint;
+  read(ptr: number, length: number, vehicle: number, enemies: number, allies: number): bigint;
+}
+
+function teamIds(wasm: Reader, team: RecordingTeam | undefined, count: number) {
+  if (team?.size !== count) return 0;
+  const ids = wasm.reserve(count * 4);
+  if (ids) {
+    const data = new DataView(wasm.memory.buffer, ids, count * 4);
+    Array.from(team.keys()).forEach((key, i) => data.setUint32(i * 4, key, true));
+  }
+  return ids;
 }
 
 export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): BattleMapResult {
@@ -88,7 +99,7 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
   const start = wasm.reserve(file.length);
   if (!start) return { status: 'unavailable' };
   new Uint8Array(wasm.memory.buffer, start, file.length).set(file);
-  const packed = wasm.read(start, file.length, id);
+  const packed = wasm.read(start, file.length, id, teamIds(wasm, replay.teams?.enemies, 15), teamIds(wasm, replay.teams?.allies, 14));
   const length = Number(packed >> 32n);
   if (length <= 0 || length > 4 * 1024 * 1024) return { status: 'unsupported' };
   const recording: Recording = JSON.parse(Buffer.from(wasm.memory.buffer, Number(packed & 0xffffffffn), length).toString('utf8'));
@@ -100,6 +111,6 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
   } catch { /* No terrain conclusions across unknown builds. */ }
   try {
     return withMap(request.dir, map, data =>
-      analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen)) ?? { status: 'unsupported' };
+      analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams)) ?? { status: 'unsupported' };
   } catch { return { status: 'map-missing' }; }
 }
