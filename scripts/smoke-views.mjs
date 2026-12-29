@@ -117,8 +117,21 @@ export async function checkViews(folder, mode, fromBaseline) {
   lab.click();
   await wait('lab', () => find('[aria-label="WN8 / WNX lab"] [aria-label="Sample period"]'));
   await click('[aria-label="WN8 / WNX lab"] [aria-label="Rating"] button:last-child');
-  await wait('WNX simulation', () => find('[aria-label="Target WNX"]') && find('.lab .readout').innerText.replaceAll(',', '').includes(wnx));
+  const currentWnx = () => find('.lab .scores > div:first-child b')?.innerText.replaceAll(',', '');
+  await wait('WNX simulation', () => find('[aria-label="Target WNX"]') && /^\d+$/.test(currentWnx()));
+  const labWnx = currentWnx();
   await visit('/monitor', 'Monitor · Last session');
+  // Public sync can replace the bundled WNX table between opening the
+  // statistics and the lab. Read the same battle again from a fresh session.
+  if (labWnx !== wnx) {
+    await click('.spotlight.monitor button.btn');
+    await click('dialog[open] header .tabs button:first-child');
+    await wait('refreshed WNX in battle statistics', () => find(statistics + ' .wnx-value'));
+    const refreshedWnx = find(statistics + ' .wnx-value').innerText;
+    if (labWnx !== refreshedWnx) throw new Error(`WNX mismatch: lab ${labWnx}, battle ${refreshedWnx} (initially ${wnx})`);
+    await click('dialog[open] button[aria-label="Close"]');
+    await wait('statistics closed', () => !find('dialog[open]'));
+  }
   await click('header a[href*="/coach"]');
   await wait('return to lab', () => find('[aria-label="WN8 / WNX lab"]'));
   await click('summary[aria-label="Player and settings"]');
