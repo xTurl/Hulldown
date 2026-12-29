@@ -1,4 +1,4 @@
-import type { BattleMap, FiringPosition, MapPoint } from '../../../shared/types/battle-map';
+import type { BattleMap, FiringPosition, MapPoint, VehiclePoint } from '../../../shared/types/battle-map';
 import { formatTankName } from '../../../shared/utils/vehicles';
 import type { Opponents, RecordingTeam, RecordingTeams } from '../replay-evidence';
 import { incomingHits } from './incoming';
@@ -10,7 +10,8 @@ type Health = [time: number, before: number, after: number, attacker?: number, r
 type Impact = [time: number, attacker: number];
 export type Launch = [attacker: number, id: number, ricochet: number, tracer: Tracer, gravity: number, observed: Position | null];
 type Observations = Record<number, [time: number, x: number, z: number][]>;
-export type Recording = [Position[], Tracer[], number[], Health[], Impact[]?, Launch[]?, Observations?, Observations?];
+type Bearings = Record<number, (number | null)[]>;
+export type Recording = [Position[], Tracer[], number[], Health[], Impact[]?, Launch[]?, Observations?, Observations?, (Bearings | null)?];
 
 export interface Match {
   accountId: number;
@@ -65,17 +66,30 @@ function healthMatches(hp: Health[], match: Match) {
   return total === match.damageReceived;
 }
 
-function teamPositions(data: Observations | undefined, team: RecordingTeam | undefined, bounds: MapFiles['bounds']) {
+// Match by original sample index before dropping out-of-bounds or pre-battle
+// points. An invalid optional angle must never discard a position.
+function withBearing(p: VehiclePoint, angles: (number | null)[] | undefined, index: number, length: number) {
+  const angle = Array.isArray(angles) && angles.length === length ? angles[index] : null;
+  if (angle != null && Number.isInteger(angle) && angle >= 0 && angle < 360) p.gunBearing = angle;
+  return p;
+}
+
+function teamPositions(data: Observations | undefined, team: RecordingTeam | undefined, { bounds, vehicleClass }: MapFiles,
+  bearings?: Bearings | null) {
   if (!data || !team) return;
   return Array.from(team, ([id, tank]) => {
     const track = data[id];
     const valid = Array.isArray(track) && track.every((p, i) => Array.isArray(p) && p.length === 3 &&
       p.every(Number.isFinite) && (!i || p[0] > track[i - 1][0]));
     // Omit observations outside the arena while keeping gaps and later updates.
-    const samples = valid ? track.filter(([time]) => time >= 0 && time < tank.until).map(([time, x, z]) => ({
-      time, x: (x - bounds.left) / bounds.size, y: (bounds.top - z) / bounds.size,
-    })).filter(p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) : [];
-    const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples };
+    const samples: VehiclePoint[] = [];
+    if (valid) track.forEach(([time, x, z], i) => {
+      if (time < 0 || time >= tank.until) return;
+      const p = { time, x: (x - bounds.left) / bounds.size, y: (bounds.top - z) / bounds.size };
+      if (p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) samples.push(withBearing(p, bearings?.[id], i, track.length));
+    });
+    const tankType = vehicleClass?.(tank.key);
+    const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples, ...tankType && { tankType } };
     return tank.destroyedAt == null ? contact : { ...contact, destroyedAt: tank.destroyedAt };
   });
 }
@@ -87,35 +101,42 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   if (!Array.isArray(positions) || positions.some(p => !Array.isArray(p) || p.length !== 4 || !p.every(Number.isFinite))) return;
   const { bounds: { left, top, size }, background, elevation } = map;
   const point = (p: Position): MapPoint => ({ x: (p[1] - left) / size, y: (top - p[3]) / size });
-  const samples = positions.filter(p => p[0] >= 0 && p[0] <= match.lifeTime + 1);
-  if (samples.length < 2 || samples[0][0] > 2 || samples.at(-1)![0] < match.lifeTime - 2) return;
+  const bearings = recording[8];
+  const samples: Position[] = [];
   const route: BattleMap['route'] = [];
   let previous: Position | undefined;
   let last: Position | undefined;
-  for (const p of samples) {
+  let tail: VehiclePoint | undefined;
+  for (const [index, p] of positions.entries()) {
+    if (p[0] < 0 || p[0] > match.lifeTime + 1) continue;
+    samples.push(p);
     if (previous && p[0] < previous[0]) return;
     const { x, y } = point(p);
     if (x < -.015 || y < -.015 || x > 1.015 || y > 1.015) return;
     if (!previous || p[0] - previous[0] > 1 ||
         Math.hypot(p[1] - previous[1], p[3] - previous[3]) > 12 + 45 * (p[0] - previous[0])) {
-      if (previous && last !== previous) route.at(-1)!.push({ ...point(previous), time: previous[0] });
+      if (tail) route.at(-1)!.push(tail);
       route.push([]);
       last = undefined;
     }
+    tail = withBearing({ x, y, time: p[0] }, bearings?.[0], index, positions.length);
     // Keep a clock even while stationary so playback never stretches a short
     // move over a long stop, or joins two segments across a recording gap.
-    if (!last || p[0] - last[0] >= .5 || Math.hypot(p[1] - last[1], p[3] - last[3]) >= 2 || p === samples.at(-1)) {
-      route.at(-1)!.push({ x, y, time: p[0] });
+    if (!last || p[0] - last[0] >= .5 || Math.hypot(p[1] - last[1], p[3] - last[3]) >= 2) {
+      route.at(-1)!.push(tail);
+      tail = undefined;
       last = p;
     }
     previous = p;
   }
+  if (samples.length < 2 || samples[0][0] > 2 || samples.at(-1)![0] < match.lifeTime - 2) return;
+  if (tail) route.at(-1)!.push(tail);
   const knownHp = healthMatches(hp, match);
   const incoming = knownHp && opponents
     ? incomingHits(recording, samples, opponents, match.damageReceived, unseen, point, olderMap ? undefined : map.rocks)
     : [];
-  const contacts = teamPositions(recording[6], teams?.enemies, map.bounds)?.filter(t => t.samples.length >= 2);
-  const allies = teamPositions(recording[7], teams?.allies, map.bounds);
+  const contacts = teamPositions(recording[6], teams?.enemies, map, bearings)?.filter(t => t.samples.length >= 2);
+  const allies = teamPositions(recording[7], teams?.allies, map, bearings);
   const base: BattleMap = { status: 'ready', size, background, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
   if (allies?.some(t => t.samples.length >= 2)) base.allies = allies;
   // No partial lists or invented locations. Some rapid-fire guns do not emit

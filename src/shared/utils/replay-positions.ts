@@ -1,4 +1,4 @@
-import type { BattleMap, MapPoint, TimedPoint } from '../types/battle-map';
+import type { BattleMap, MapPoint, TimedPoint, VehicleContact } from '../types/battle-map';
 import { sectorOf } from './firing-position';
 
 function atOrBefore(samples: TimedPoint[], time: number) {
@@ -11,25 +11,55 @@ function atOrBefore(samples: TimedPoint[], time: number) {
   return lo - 1;
 }
 
-export function playerAt(route: BattleMap['route'], time: number): MapPoint | undefined {
+export function playerAt(route: BattleMap['route'], time: number): (MapPoint & { gunBearing?: number }) | undefined {
   const part = route.findLast(segment => segment[0].time <= time);
   if (!part || part.at(-1)!.time < time) return;
   const i = atOrBefore(part, time);
   const a = part[i], b = part[i + 1];
   if (!b || time === a.time) return a;
   const fraction = (time - a.time) / (b.time - a.time);
-  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction };
+  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction,
+    gunBearing: time - a.time <= .65 ? a.gunBearing : undefined };
 }
 
-export function continuous(a: TimedPoint, b: TimedPoint, size: number, maxGap = .35) {
+export const enemyGap = .35, allyGap = .65;
+export function continuous(a: TimedPoint, b: TimedPoint, size: number, maxGap = enemyGap) {
   const dt = b.time - a.time;
   return dt > 0 && dt <= maxGap && Math.hypot(a.x - b.x, a.y - b.y) * size <= 12 + 45 * dt;
+}
+
+// A visible interval includes its first observation and excludes the last.
+// The same rule drives the marker, the coloured timeline and the jump buttons.
+export function observationWindows(tank: VehicleContact, size: number, ally: boolean, start: number, end: number) {
+  const windows: { start: number; end: number }[] = [];
+  const { samples, destroyedAt = Infinity } = tank;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (a.time > end || a.time >= destroyedAt) break;
+    if (b.time <= start || !continuous(a, b, size, ally ? allyGap : enemyGap)) continue;
+    const last = windows.at(-1);
+    const until = Math.min(b.time, destroyedAt);
+    if (last && last.end === a.time) last.end = until;
+    else windows.push({ start: Math.max(a.time, start), end: until });
+  }
+  return windows;
+}
+
+export function observationTrail(samples: TimedPoint[], time: number, windows: ReturnType<typeof observationWindows>) {
+  const current = windows.find(w => w.start <= time && time < w.end);
+  if (!current) return [];
+  const last = atOrBefore(samples, time);
+  const from = Math.max(current.start, time - 20);
+  let first = last;
+  while (first > 0 && samples[first - 1].time >= from) first--;
+  return samples.slice(first, last + 1);
 }
 
 // Only show an actual observation bracketed by consecutive updates. Never
 // extrapolate a hidden tank or use a projectile as a substitute for a contact.
 export function contactsAt({ contacts, size }: BattleMap, time: number) {
-  return (contacts ?? []).flatMap(({ samples, name }, index) => {
+  return (contacts ?? []).flatMap(({ samples, name, destroyedAt }, index) => {
+    if (destroyedAt != null && time >= destroyedAt) return [];
     const i = atOrBefore(samples, time);
     const p = samples[i], next = samples[i + 1];
     if (!p || !next || !continuous(p, next, size)) return [];
@@ -71,7 +101,7 @@ export function supportAt({ allies, size }: BattleMap, time: number, player?: Ma
     const p = samples[i], next = samples[i + 1];
     const distance = p && player ? Math.hypot(p.x - player.x, p.y - player.y) * size : undefined;
     // Allied samples are at least 400 ms apart. Never bridge a missing sample.
-    if (!p || !next || !continuous(p, next, size, .65)) {
+    if (!p || !next || !continuous(p, next, size, allyGap)) {
       if (distance == null || distance < supportRadius + 40) uncertain = true;
       return [];
     }

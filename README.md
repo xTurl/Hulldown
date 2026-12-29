@@ -32,7 +32,7 @@ Choose your download from [GitHub Releases](https://github.com/xTurl/Hulldown-re
 
 ## Privacy and local analysis
 
-Replays stay on your computer. Hulldown stores history in a local SQLite database and runs [coaching rules](docs/insights.md) on the device. It contacts Wargaming for public statistics and news, XVM and Tomato.gg for rating values, and GitHub for updates.
+Replays stay on your computer. Hulldown stores history in a local SQLite database and uses local rules to [analyze a battle](docs/battle-analysis.md) and [choose a drill](docs/insights.md). It contacts Wargaming for public statistics and news, XVM and Tomato.gg for rating values, and GitHub for updates.
 
 If something goes wrong, press **Ctrl+Shift+M** in the affected report. [Preview the diagnostic report](docs/diagnostics.md#save-a-report) before deciding what to share in a [bug report](https://github.com/xTurl/Hulldown/issues).
 

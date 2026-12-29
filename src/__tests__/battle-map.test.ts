@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { describe, it, expect } from 'vitest';
 import { analyseRecording, type Recording, type Match } from '../main/services/spatial/analysis';
-import { heightTile, minimap, readBounds, withMap } from '../main/services/spatial/map-files';
+import { heightTile, minimap, readBounds, vehicleClasses, withMap } from '../main/services/spatial/map-files';
 import { readBattleMap } from '../main/services/spatial/read';
 import { focusShot, openingReturn, positionContext } from '../shared/utils/firing-position';
 import { indexedReplay, scanReplays } from '../main/services/replay-parser';
@@ -122,6 +122,32 @@ describe('post-battle map', () => {
 });
 
 describe('local recording boundaries', () => {
+  it('reads one unambiguous class from the installed list and tolerates missing or damaged entries', () => {
+    function list(tags: string) {
+      const field = (name: number, kind: number, value: Buffer) => {
+        const header = Buffer.alloc(12);
+        header.writeUInt16LE(1);
+        header.writeUInt16LE(name, 6);
+        header.writeUInt32LE((kind << 28) + value.length, 8);
+        return Buffer.concat([header, value]);
+      };
+      return Buffer.concat([Buffer.from('EN\xa1b\0Test\0tags\0\0', 'latin1'), field(0, 0, field(1, 1, Buffer.from(tags)))]);
+    }
+    const reads: string[] = [];
+    const lookup = vehicleClasses(key => {
+      reads.push(key);
+      if (key.includes('/usa/')) return list('HD heavyTank role_HT');
+      if (key.includes('/uk/')) return list('SPG AT-SPG');
+      if (key.includes('/france/')) return Buffer.alloc(2);
+      throw Error('missing');
+    });
+    expect(lookup('../usa:Test')).toBeUndefined();
+    expect(lookup('usa:Test')).toBe('heavyTank');
+    expect(lookup('usa:Test_v2')).toBeUndefined();
+    expect(reads).toEqual(['scripts/item_defs/vehicles/usa/list.xml']);
+    for (const key of ['uk:Test', 'france:Test', 'china:Test']) expect(lookup(key)).toBeUndefined();
+  });
+
   it('ships an import-free reader with a bounded input buffer', () => {
     const module = new WebAssembly.Module(new Uint8Array(readFileSync('assets/replay-reader.wasm')));
     expect(WebAssembly.Module.imports(module)).toEqual([]);

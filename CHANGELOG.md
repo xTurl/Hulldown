@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.14.1
+
+### Battle timeline
+
+- Select a tank on the map or in the side-by-side team lists to follow up to 20 seconds of its recorded movement. Choose **Entire replay** to find a tank that is out of sight and jump between its recorded appearances.
+- Vehicle class icons and a new **Legend** make the map easier to read. Hide either team or turn off **Gun directions** to reduce clutter.
+- Small pointers show the approximate direction of each gun. They disappear when readings stop. A gun pointing your way does not prove that the player was targeting you.
+- **Flanks** now uses team starting positions to choose between west, center and east or north, center and south. Use **Change split** to switch manually.
+- A note explains why Coach picked the opening moment, even when it falls near the end of the battle. Choose **Go to start** to return to the first recorded position.
+
+### Player menu
+
+- Compare the battle counts used for WN8 and WNX with the total on your WG account. If tank statistics are ahead of the account total, the menu explains when to sync again.
+
 ## v1.14.0
 
 ### Battle timeline

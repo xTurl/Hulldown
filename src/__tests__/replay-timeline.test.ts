@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
 import { contactLabels } from '../renderer/utils/contact-labels';
+import { replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
 import { contactsAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
 import { earlierPosition, replayTimeline } from '../shared/utils/replay-timeline';
@@ -24,6 +25,30 @@ function mapFrom(data = recording()) {
 }
 
 describe('battle playback', () => {
+  it('explains the initial jump even when the most damaging hit ends the recording', () => {
+    const map = mapFrom();
+    const reason = () => replayFocusReason(map, replayTimeline(map).focus);
+    expect(reason()).toBe('First recorded enemy');
+    const point = { x: .5, y: .5 };
+    map.shots = [{ ...point, time: 12, bearing: 0 }];
+    expect(reason()).toBe('First shot');
+    const hit = { ...point, tankId: 3, name: 'Opponent', time: 12, lost: 100 };
+    map.incoming = [hit, { ...hit, time: 30, lost: 520 }];
+    expect(replayTimeline(map).focus.time).toBe(replayTimeline(map).end);
+    expect(reason()).toBe('Biggest incoming hit · 520 HP');
+    expect(replayFocusReason(map, replayTimeline(map).events[0])).toBeUndefined();
+    map.shots[0].lost = 100;
+    expect(reason()).toBe('Most HP lost after firing · 100 HP');
+  });
+
+  it('omits the jump notice when the first event is already at the displayed start', () => {
+    const map = mapFrom();
+    map.contacts = [];
+    expect(replayFocusReason(map, replayTimeline(map).focus)).toBeUndefined();
+    map.shots = [{ ...map.route[0][0], time: .4, bearing: 0 }];
+    expect(replayFocusReason(map, replayTimeline(map).focus)).toBeUndefined();
+  });
+
   it('keeps stationary intervals, interpolates movement and never crosses missing segments', () => {
     const data = recording();
     data[0].splice(42, 8);
@@ -49,6 +74,38 @@ describe('battle playback', () => {
     for (const t of [0, 1.99, 2.3, 5, 6.99, 7.5, 20, 20.1]) expect(contactsAt(map, t)).toEqual([]);
     expect(contactsAt(map, 7)).toHaveLength(1);
     expect(contactsAt({ ...map, contacts: undefined }, 2)).toEqual([]);
+  });
+
+  it('keeps gun directions aligned across filtering, sampling, gaps and seeking', () => {
+    const data = recording();
+    data[0].unshift([-.5, 0, 10, 0]);
+    data[6]![16].unshift([1, 900, 0]);
+    data[7] = { 2: [[1, 60, 0], [1.5, 62, 0], [2, 70, 0]] };
+    data[8] = {
+      0: data[0].map((_, i) => i),
+      2: [270, null, 90],
+      16: [111, 0, 12, null, 180, 90, 90],
+      17: [360, -1],
+    };
+    const map = analyseRecording(data, match, { bounds }, false, undefined, undefined,
+      { enemies, allies: new Map([[2, tank]]) })!;
+    expect(playerAt(map.route, .4)?.gunBearing).toBe(1);
+    expect(playerAt(map.route, .5)?.gunBearing).toBe(3);
+    expect(playerAt(map.route, 30)?.gunBearing).toBe(121);
+    expect(supportAt(map, 1.4)?.vehicles[0].gunBearing).toBe(270);
+    expect(supportAt(map, 1.6)?.vehicles[0].gunBearing).toBeUndefined();
+    expect(contactsAt(map, 2.4)).toEqual([]);
+    expect(contactsAt(map, 7)[0].gunBearing).toBeUndefined();
+    expect(contactsAt(map, 2.1).map(p => p.gunBearing)).toEqual([0, undefined]);
+    expect(map.contacts![1].samples.every(p => p.gunBearing == null)).toBe(true);
+  });
+
+  it('ignores a missing or misaligned angle layer without dropping positions', () => {
+    const data = recording(), original = mapFrom(data);
+    data[8] = { 0: [123], 16: [45] };
+    expect(mapFrom(data)).toEqual(original);
+    data[8] = null;
+    expect(mapFrom(data)).toEqual(original);
   });
 
   it('rejects invalid tracks independently and ignores isolated positions and jumps', () => {
@@ -94,6 +151,7 @@ describe('battle playback', () => {
     expect(events.map(e => e.time)).toEqual([0, 2, 10, 28, 28.5, 29, 30]);
     expect(highlights.map(e => e.time)).toEqual([0, 2, 10, 28, 28.5, 30]);
     expect(focus).toMatchObject({ time: 28, move: { from: 'F6', to: 'F7', metres: 160 } });
+    expect(replayFocusReason(map, focus)).toBe('Most HP lost after firing · 200 HP');
     const data = recording();
     data[0].splice(80, 6);
     expect(replayTimeline({ ...map, route: mapFrom(data).route }).focus.move).toBeUndefined();
@@ -106,9 +164,9 @@ describe('battle playback', () => {
     for (const { point, label, offset } of labels) {
       expect(point).toEqual({ x: 495, y: 5 });
       expect(offset).toBe(true);
-      expect(label.x).toBeLessThanOrEqual(484);
-      expect(label.y).toBeGreaterThanOrEqual(16);
-      expect(labels.every(other => other.label === label || Math.hypot(label.x - other.label.x, label.y - other.label.y) >= 30)).toBe(true);
+      expect(label.x).toBeLessThanOrEqual(477);
+      expect(label.y).toBeGreaterThanOrEqual(23);
+      expect(labels.every(other => other.label === label || Math.hypot(label.x - other.label.x, label.y - other.label.y) >= 44)).toBe(true);
     }
   });
 
@@ -172,6 +230,7 @@ describe('nearby support', () => {
     expect(event).toMatchObject({ time: 11, support: { together: 1, advanced: true, fallback: 'F3' } });
     expect(event.support?.hit).toBeUndefined();
     expect(event.support?.threat).toBeUndefined();
+    expect(replayFocusReason(map, event)).toBe('Lost nearby support');
     expect(supportAt(map, event.time, playerAt(map.route, event.time))!.nearby).toBe(0);
     expect(supportAt(map, 1, playerAt(map.route, 1))!.nearby).toBe(1);
     expect(replayTimeline(map).events.map(e => e.kind)).toEqual(['start', 'support', 'end']);
@@ -182,6 +241,7 @@ describe('nearby support', () => {
     const hit = { x: .5, y: .5, time: 20.25, tankId: 3, name: 'Opponent', lost: 300 };
     map.incoming = [hit];
     expect(replayTimeline(map).focus).toMatchObject({ kind: 'support', time: 11, support: { hit } });
+    expect(replayFocusReason(map, replayTimeline(map).focus)).toBe('Lost nearby support before a hit');
     map.route = [[map.route[0][0], { time: 18, x: .47, y: .5 }], [{ time: 20, x: .5, y: .5 }, map.route[0][1]]];
     expect(change(map)?.support?.hit).toBeUndefined();
     map.route = [[map.route[0][0], { time: 10, x: .35, y: .5 }], map.route[1]];

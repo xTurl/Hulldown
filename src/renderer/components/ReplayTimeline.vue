@@ -2,11 +2,16 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { incomingContext, positionContext, sectorOf } from '../../shared/utils/firing-position';
-import { contactsAt, playerAt, separatedContacts, supportAt, supportRadius } from '../../shared/utils/replay-positions';
-import { balanceIn, flanks, type Flank } from '../../shared/utils/replay-flanks';
+import { playerAt, separatedContacts, supportRadius } from '../../shared/utils/replay-positions';
+import { balanceIn, flanksFor, openingFlankAxis, type Flank } from '../../shared/utils/replay-flanks';
 import { earlierPosition, replayTimeline, type ReplayEvent } from '../../shared/utils/replay-timeline';
 import { duration, number } from '../utils/format';
-import { contactLabels } from '../utils/contact-labels';
+import { replayFocusReason } from '../utils/replay-focus';
+import { useReplayTracking, type MarkerId } from '../composables/useReplayTracking';
+import ReplayLegend from './ReplayLegend.vue';
+import ReplayTeams from './ReplayTeams.vue';
+import ReplayTankIcon from './ReplayTankIcon.vue';
+import ReplayGun from './ReplayGun.vue';
 import { tr } from '../i18n';
 import Icon from './Icon.vue';
 import ReplayField from './ReplayField.vue';
@@ -17,44 +22,43 @@ import SupportHistory from './SupportHistory.vue';
 const props = defineProps<{ map: BattleMap; visible: boolean }>();
 const { map } = props;
 const { route, incoming, shots } = map;
-const { highlights, events, end, focus, review } = replayTimeline(map);
-const supportEvent = highlights.find(e => e.support);
-const flankEvent = highlights.find(e => e.flank);
+const axis = ref(openingFlankAxis(map));
+const timeline = computed(() => replayTimeline(map, axis.value));
+const { end, focus } = timeline.value;
+const supportEvent = computed(() => timeline.value.highlights.find(e => e.support));
+const flankEvent = computed(() => timeline.value.highlights.find(e => e.flank));
 const start = route[0][0].time;
 const time = ref(focus.time);
+const atOpening = ref(true);
+const openingReason = computed(() => atOpening.value && replayFocusReason(map, focus));
 const speed = ref(1);
 const playing = ref(false);
-const selected = ref<number | string>();
 const pickedEvent = shallowRef<ReplayEvent | undefined>(focus);
-const showAllies = ref(true);
 const showFlanks = ref(true);
+const showGuns = ref(true);
 const selectedFlank = ref<Flank['name']>();
 const hideManeuver = ref(false);
 const slider = ref<HTMLInputElement>();
 const returnTo = ref<number>();
 const clock = (s: number) => s < 1 ? '0:00' : duration(Math.floor(s));
 const percent = (s: number) => ((s - start) / (end - start || 1)) * 100 + '%';
-const previous = computed(() => events.findLast(e => e.time < time.value));
-const next = computed(() => events.find(e => e.time > time.value));
+const previous = computed(() => timeline.value.events.findLast(e => e.time < time.value));
+const next = computed(() => timeline.value.events.find(e => e.time > time.value));
 const current = computed(() => pickedEvent.value?.time === time.value && pickedEvent.value.kind !== 'end'
-  ? pickedEvent.value : events.findLast(e => e.time <= time.value && time.value - e.time <= 3 && e.kind !== 'end'));
+  ? pickedEvent.value : timeline.value.events.findLast(e => e.time <= time.value && time.value - e.time <= 3 && e.kind !== 'end'));
 const shot = computed(() => current.value?.kind === 'shot' ? shots[current.value.index] : undefined);
 const hit = computed(() => current.value?.kind === 'hit' ? incoming[current.value.index] : undefined);
 const position = computed(() => playerAt(route, time.value));
-const contacts = computed(() => contactsAt(map, time.value));
-const support = computed(() => supportAt(map, time.value, position.value));
+const { contacts, support, labels, rows, selected, hovered, tracked, observation, trace,
+  earlier, later, selectTank, showAllies, showEnemies, toggleTeam } = useReplayTracking(map, time, end, position);
+const preview = computed(() => hovered.value != null && rows.value.find(row => row.id === hovered.value && row.sector));
 const change = computed(() => current.value?.support);
 const reversal = computed(() => current.value?.flank);
-const zones = computed(() => support.value && map.contacts?.length ? flanks.map(zone => ({
+const zones = computed(() => support.value && map.contacts?.length ? flanksFor(axis.value).map(zone => ({
   ...zone, ...balanceIn(zone, position.value, support.value!.vehicles, contacts.value),
 })) : []);
 const maneuver = computed(() => !playing.value && !hideManeuver.value && current.value?.time === time.value
   ? current.value.maneuver : undefined);
-const labels = computed(() => contactLabels([
-  ...contacts.value.map(c => ({ ...c, id: c.number, ally: false, distance: undefined })),
-  ...(showAllies.value ? support.value?.vehicles ?? [] : []).map(c => ({ ...c, id: c.letter, ally: true })),
-], position.value));
-const selectedTank = computed(() => labels.value.find(c => c.id === selected.value));
 const angles = computed(() => position.value && separatedContacts(position.value, contacts.value, map.size));
 const shotContext = computed(() => shot.value && positionContext(map, current.value!.index));
 const source = computed(() => hit.value && incomingContext(map, current.value!.index));
@@ -79,8 +83,8 @@ function pause() {
 }
 function seek(to: number) {
   pause();
+  atOpening.value = false;
   pickedEvent.value = undefined;
-  selected.value = undefined;
   returnTo.value = undefined;
   selectedFlank.value = undefined;
   hideManeuver.value = false;
@@ -95,9 +99,13 @@ function showMap() {
 function jump(to: number, event?: ReplayEvent) {
   seek(to);
   pickedEvent.value = event;
-  if (to === flankEvent?.time && showFlanks.value) selectedFlank.value = flankEvent.flank!.zone;
+  if (to === flankEvent.value?.time && showFlanks.value) selectedFlank.value = flankEvent.value.flank!.zone;
   slider.value?.closest('dialog')?.scrollTo(0, 0);
   showMap();
+}
+function goToStart() {
+  jump(start);
+  slider.value?.focus({ preventScroll: true });
 }
 function highlightFlank(name: Flank['name']) {
   showFlanks.value = true;
@@ -113,23 +121,26 @@ function compare(to: number) {
   jump(to);
   returnTo.value = original;
 }
-function selectTank(n: number | string) {
-  pause();
-  if (typeof n === 'string') showAllies.value = true;
-  selected.value = selected.value === n ? undefined : n;
+function track(id: MarkerId) {
+  const to = selectTank(id);
+  if (to != null) jump(to);
+  else showMap();
 }
-function pick(event: MouseEvent) {
-  const rect = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
-  const x = (event.clientX - rect.left) * 500 / rect.width;
-  const y = (event.clientY - rect.top) * 500 / rect.height;
-  const marker = labels.value.find(c => Math.hypot(c.label.x - x, c.label.y - y) < 15);
-  if (marker) selectTank(marker.id);
+function rotateFlanks() {
+  axis.value = axis.value === 'x' ? 'y' : 'x';
+  if (focus.kind === 'flank') atOpening.value = false;
+  selectedFlank.value = undefined;
+  showFlanks.value = true;
+  pickedEvent.value = undefined;
+  returnTo.value = undefined;
+  hideManeuver.value = false;
+  showMap();
 }
 function play(until = end) {
   if (playing.value) return pause();
+  atOpening.value = false;
   if (time.value >= end) seek(start);
   pickedEvent.value = undefined;
-  selected.value = undefined;
   returnTo.value = undefined;
   hideManeuver.value = false;
   playing.value = true;
@@ -210,7 +221,7 @@ const advice = computed(() => {
   <section class="playback" :aria-label="$t('Battle timeline')">
     <template v-if="visible">
       <div class="player">
-        <ReplayField :background="map.background" :label="clock(time) + ' · ' + (position ? sectorOf(position) : $t('Gap in the recording'))" @pick="pick">
+        <ReplayField :background="map.background" :label="clock(time) + ' · ' + (position ? sectorOf(position) : $t('Gap in the recording'))">
           <g fill="none" stroke-linecap="round" stroke-linejoin="round">
             <circle v-if="position && showAllies && support?.vehicles.length" :transform="at(position)" :r="supportRadius * 500 / map.size"
               stroke="#92ffbb" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="6 6" fill="#50ed98" fill-opacity=".06" />
@@ -227,30 +238,74 @@ const advice = computed(() => {
             </g>
           </g>
           <ReplayTactics :zones="showFlanks ? zones : []" :selected="selectedFlank" :player="position" :target="maneuver" />
-          <g v-for="tank in labels" :key="tank.id" :class="tank.ally ? 'ally' : 'diamond'" class="marker">
+          <g v-if="tracked && trace.length > 1" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polyline :points="trace.map(coords).join(' ')" stroke="#0c141b" stroke-width="6" />
+            <polyline :points="trace.map(coords).join(' ')" :stroke="tracked.ally ? '#83ffac' : '#ff827a'" stroke-width="3" />
+          </g>
+          <g v-for="tank in labels" :key="tank.id" class="marker"
+            :class="{ ally: tank.ally, focused: tank.id === selected || tank.id === hovered, dim: observation && tank.id !== selected && tank.id !== hovered }"
+            @click="track(tank.id)" @mouseenter="hovered = tank.id" @mouseleave="hovered = undefined">
+            <title>{{ tank.name }} · {{ tank.sector }} · {{ $t('Track vehicle') }}</title>
             <g v-if="tank.offset" class="connector">
               <line :x1="tank.point.x" :y1="tank.point.y" :x2="tank.label.x" :y2="tank.label.y" />
               <circle :cx="tank.point.x" :cy="tank.point.y" r="4" />
             </g>
             <g :transform="'translate(' + tank.label.x + ' ' + tank.label.y + ')'">
-              <title>{{ tank.name }} · {{ tank.sector }}</title>
-              <circle v-if="tank.id === selected" r="18" stroke="#fff" stroke-width="3" fill="none" />
-              <path :d="tank.ally ? 'M-9-9H9V9H-9Z' : 'M0 -14 14 0 0 14 -14 0Z'" />
-              <text y="4.5">{{ tank.id }}</text>
+              <circle r="15" fill="transparent" />
+              <circle v-if="tank.id === selected || tank.id === hovered" r="15" stroke="#142330" stroke-width="5" fill="#122027a6" />
+              <circle v-if="tank.id === selected || tank.id === hovered" r="15" stroke="white" stroke-width="2.5" fill="none"
+                :stroke-dasharray="tank.id === selected ? undefined : '5 3'" />
+              <ReplayTankIcon x="-14" y="-14" width="28" height="28" :type="tank.tankType" />
+              <ReplayGun v-if="showGuns && tank.gunBearing != null" :bearing="tank.gunBearing" />
             </g>
           </g>
           <g v-if="position" :transform="at(position)">
             <circle r="12" fill="#10212a" stroke="#fff" stroke-width="2" />
             <circle r="7" fill="#68f7ee" />
             <circle v-if="hit" r="17" stroke="#ff857d" stroke-width="4" fill="none" />
+            <ReplayGun v-if="showGuns && position.gunBearing != null" :bearing="position.gunBearing" color="#68f7ee" />
           </g>
-          <text v-if="selectedTank" class="selected-tank" x="250" :y="selectedTank.y > .5 ? 46 : 479">
-            {{ selectedTank.name }} · {{ selectedTank.sector }}
-            <tspan v-if="selectedTank.distance != null"> · {{ number(Math.round(selectedTank.distance)) }} m</tspan>
-          </text>
         </ReplayField>
+        <div v-if="openingReason && !tracked && !preview" class="opening">
+          <div>
+            <b>{{ $t('Coach picked this moment · {0}', clock(focus.time)) }}</b>
+            <span>{{ openingReason }}</span>
+          </div>
+          <button class="action chosen" @click="goToStart">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+              <path d="M2 2h2v12H2zM14 2 5 8l9 6z" />
+            </svg>
+            {{ $t('Go to start') }}
+          </button>
+        </div>
+        <div v-else-if="rows.length" class="tracking" :class="{ green: tracked?.ally, red: tracked && !tracked.ally }">
+          <template v-if="tracked">
+            <ReplayTankIcon :type="tracked.tankType" />
+            <div class="identity">
+              <b :title="tracked.name">{{ tracked.id }} · {{ tracked.name }}</b>
+              <span v-if="observation">{{ observation.sector }}<template v-if="observation.distance != null"> · {{ number(Math.round(observation.distance)) }} m</template></span>
+              <span v-else-if="tracked.destroyedAt != null && time >= tracked.destroyedAt">{{ $t('Destroyed') }} · {{ clock(tracked.destroyedAt) }}</span>
+              <span v-else>{{ $t('No contact') }}<template v-if="later != null"> → {{ clock(later) }}</template></span>
+            </div>
+            <button :disabled="earlier == null" :aria-label="$t('Previous sighting')" :title="$t('Previous sighting')" @click="earlier != null && jump(earlier)">
+              <Icon name="chev" class="rotate-180" />
+            </button>
+            <button :disabled="later == null" :aria-label="$t('Next sighting')" :title="$t('Next sighting')" @click="later != null && jump(later)">
+              <Icon name="chev" />
+            </button>
+            <button :aria-label="$t('Stop tracking')" :title="$t('Stop tracking')" @click="selected = undefined"><Icon name="close" /></button>
+          </template>
+          <span v-else-if="preview" class="note">
+            <b :class="preview.ally ? 'positive' : 'negative'">{{ preview.id }} · {{ preview.name }}</b>
+            {{ preview.sector }}<template v-if="preview.distance != null"> · {{ number(Math.round(preview.distance)) }} m</template>
+          </span>
+          <span v-else class="note"><Icon name="coach" />{{ $t('Select a tank on the map or in the list to track it.') }}</span>
+        </div>
         <div class="scrub">
           <div class="rail" aria-hidden="true">
+            <div v-if="tracked" class="windows" :class="tracked.ally ? 'green' : 'red'">
+              <span v-for="w in tracked.windows" :key="w.start" :style="{ left: percent(w.start), width: (Math.min(w.end, end) - w.start) / (end - start || 1) * 100 + '%' }" />
+            </div>
             <div class="elapsed" :style="{ width: percent(time) }" />
             <i v-for="(s,i) in shots" :key="'s'+i" :style="{ left: percent(s.time) }" />
             <i v-for="(h,i) in incoming" :key="'h'+i" :style="{ left: percent(h.time) }" class="taken" />
@@ -268,16 +323,12 @@ const advice = computed(() => {
           <span class="time"><b>{{ clock(time) }}</b> / {{ clock(end) }}</span>
           <button class="btn" :aria-label="$t('Playback speed · {0}×', speed)" @click="speed = speed === 4 ? 1 : speed * 2">{{ speed }}×</button>
         </div>
-        <div class="legend note">
-          <span class="own">{{ $t('Your route') }}</span>
-          <label v-if="map.allies"><input v-model="showAllies" type="checkbox" @change="selected = undefined" />{{ $t('Allies') }}</label>
-          <span v-if="shots.length" class="shot">{{ $t('Your shot') }}</span>
-          <span v-if="incoming.length" class="impact">{{ $t('Incoming hits') }}</span>
-        </div>
+        <ReplayLegend v-model:show-guns="showGuns" :has-allies="!!map.allies" :has-enemies="!!map.contacts?.length"
+          :allies="showAllies" :enemies="showEnemies" @toggle="toggleTeam" />
       </div>
       <div class="review">
         <ReplayBalance v-if="zones.length" :zones="zones" :visible="showFlanks" :selected="selectedFlank"
-          @toggle="showFlanks = !showFlanks; selectedFlank = undefined" @highlight="highlightFlank" />
+          @toggle="showFlanks = !showFlanks; selectedFlank = undefined" @highlight="highlightFlank" @rotate="rotateFlanks" />
         <div class="spread">
           <h4 class="eyebrow">{{ $t('Coach') }}</h4>
           <b class="location">{{ clock(time) }} · {{ position ? sectorOf(position) : '—' }}</b>
@@ -317,46 +368,19 @@ const advice = computed(() => {
             <button v-if="returnTo != null" class="action chosen" @click="jump(returnTo)">{{ $t('Back to {0}', clock(returnTo)) }}</button>
           </div>
         </div>
-        <details v-if="support?.vehicles.length" class="team">
-          <summary>
-            <span>
-              <b v-if="position">{{ $t('Allies within {0} m', supportRadius) }} · {{ support.nearby }}</b>
-              <b v-else>{{ $t('Allies') }}</b>
-              <span v-if="support.nearest" class="nearest">{{ $t('Closest recorded ally') }} · {{ support.nearest.letter }} · {{ support.nearest.name }} · {{ support.nearest.sector }} · {{ number(Math.round(support.nearest.distance!)) }} m</span>
-            </span>
-            <span class="note">{{ $t('Recorded') }} {{ support.vehicles.length }}/{{ support.alive }}</span><Icon name="chev" />
-          </summary>
-          <div class="contacts">
-            <button v-for="ally in support.vehicles" :key="ally.letter" :aria-pressed="selected === ally.letter"
-              @click="selectTank(ally.letter); showMap()">
-              <b>{{ ally.letter }}</b><span>{{ ally.name }}</span><strong>{{ ally.sector }}</strong>
-              <span v-if="ally.distance != null">{{ number(Math.round(ally.distance)) }} m</span>
-            </button>
-          </div>
-        </details>
-        <p v-if="!support" class="note support-note">{{ $t('No verified allied positions for this route.') }}</p>
-        <p v-else-if="!support.alive" class="support-note">{{ $t('Last ally alive') }}</p>
-        <p v-else-if="!support.vehicles.length" class="note support-note">{{ $t('No allied positions recorded at this time.') }}</p>
-        <p v-else class="note support-note">{{ $t('Some positions may be missing. A nearby ally may have no clear shot.') }}</p>
-        <SupportHistory v-if="review" :time="time" :change="review" :decision="supportEvent?.time ?? review.changedAt"
+        <ReplayTeams v-if="rows.length" :rows="rows" :support="support" :time="time" :located="!!position"
+          :selected="selected" :hovered="hovered" @select="track" @hover="hovered = $event" />
+        <p v-else class="note mb-3">{{ $t('No verified vehicle positions for this route.') }}</p>
+        <SupportHistory v-if="timeline.review" :time="time" :change="timeline.review" :decision="supportEvent?.time ?? timeline.review.changedAt"
           @jump="jump" @play="playClip" />
         <h4 class="eyebrow">{{ $t('Key moments') }}</h4>
         <div class="moments">
-          <button v-for="e in highlights" :key="e.kind + e.index" :aria-pressed="time === e.time && (e.kind === 'end' || current === e)" @click="jump(e.time, e)">
+          <button v-for="e in timeline.highlights" :key="e.kind + e.index" :aria-pressed="time === e.time && (e.kind === 'end' || current === e)" @click="jump(e.time, e)">
             <b>{{ clock(e.time) }}</b><i :class="e.kind" /><span>{{ eventName(e) }}</span>
             <span v-if="e.kind === 'shot' && shots[e.index].lost" class="negative">−{{ number(shots[e.index].lost!) }} HP</span>
             <Icon v-else name="chev" />
           </button>
         </div>
-        <h4 class="eyebrow">{{ $t('Enemy positions') }} · {{ contacts.length }}</h4>
-        <div v-if="contacts.length" class="contacts">
-          <button v-for="enemy in contacts" :key="enemy.number" :aria-pressed="selected === enemy.number"
-            @click="selectTank(enemy.number); showMap()">
-            <b>{{ enemy.number }}</b><span>{{ enemy.name }}</span><strong>{{ enemy.sector }}</strong>
-          </button>
-        </div>
-        <p v-else class="note mt-2">{{ map.contacts?.length ? $t('No enemy positions recorded at this time.') : $t('No verified enemy positions for this route.') }}</p>
-        <p v-if="map.contacts?.length" class="note mt-2">{{ $t('Only positions recorded by your client are shown. The replay does not tell us who spotted each tank.') }}</p>
         <p v-if="!map.shotsVerified" class="note mt-2">{{ $t('The shots could not be matched reliably to your route.') }}</p>
         <p v-if="map.olderMap" class="note mt-2">{{ $t('The installed map version may differ from the replay, so terrain is not assessed.') }}</p>
       </div>
@@ -366,14 +390,28 @@ const advice = computed(() => {
 
 <style scoped>
 .playback { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); align-items: start; gap: 28px; }
-.player { width: min(100%, clamp(300px, calc(90vh - 230px), 515px)); margin-inline: auto; position: sticky; top: 88px; }
-.marker text { font-size: 13px; font-weight: bold; text-anchor: middle; fill: white; }
-.marker { cursor: pointer; --rim: #ff9d93; --body: #6c141c; }
-.marker.ally { --rim: #92ffbb; --body: #084630; }
-.connector, .marker path { stroke: var(--rim); fill: var(--body); stroke-width: 2; }
-.diamond path { stroke-width: 2.5; }
-.marker:hover path { stroke: white; }
-.selected-tank { font-weight: 700; font-size: 18px; text-anchor: middle; paint-order: stroke; stroke: #112128; stroke-width: 5; fill: white; pointer-events: none; }
+.player { width: min(100%, clamp(300px, calc(90vh - 272px), 515px)); margin-inline: auto; position: sticky; top: 88px; }
+.marker { cursor: pointer; color: #ff7771; --outline: #401318; filter: drop-shadow(0 1px 1px #000b); }
+.marker.ally { color: #85ffad; --outline: #0a3623; }
+.marker.dim { opacity: .63; }
+.marker.focused { filter: drop-shadow(0 1px 3px #000); }
+.connector { stroke: currentColor; fill: var(--outline); stroke-width: 2; }
+.green { --team: var(--good); }
+.red { --team: var(--bad); }
+.opening { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 10px;
+  min-height: 46px; background: var(--gold-bg); font-size: 13px; line-height: 1.35; }
+.opening b { display: block; color: var(--gold); }
+.opening button { display: flex; gap: 5px; align-items: center; flex-shrink: 0; font-size: 13px; }
+.tracking { display: flex; align-items: center; min-height: 46px; background: var(--sub); padding-left: 8px; }
+.tracking > svg { width: 26px; flex-shrink: 0; color: var(--team); }
+.identity { min-width: 0; flex: 1; padding-left: 8px; font-size: 13px; }
+.identity b { display: block; color: var(--team); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.identity span { color: var(--muted); }
+.tracking .note { display: flex; align-items: center; gap: 7px; margin-inline: auto; line-height: 1.25; padding-right: 6px; }
+.tracking button { display: grid; place-items: center; }
+.tracking button:disabled { opacity: .38; }
+.tracking button:enabled:hover { background: var(--sub); color: var(--gold); }
+.windows span { position: absolute; top: -19px; height: 4px; min-width: 1px; border-radius: 2px; background: var(--team); }
 .scrub { height: 44px; margin: 0 9px; position: relative; }
 .rail, .elapsed { position: absolute; background: var(--control); height: 4px; inset: 20px 0 auto; border-radius: 2px; }
 .elapsed { top: 0; background: var(--gold); }
@@ -382,19 +420,13 @@ const advice = computed(() => {
 .scrub input { position: absolute; width: calc(100% + 18px); height: 44px; left: -9px; appearance: none; background: transparent; cursor: pointer; }
 .scrub input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; background: var(--gold); border: 2px solid var(--card); border-radius: 50%; }
 button { min-height: 44px; min-width: 44px; }
-.transport, .legend, .legend span, .links, .contacts button { display: flex; align-items: center; gap: 6px; }
+.transport, .links { display: flex; align-items: center; gap: 6px; }
 .transport button { padding: 0 10px; }
 .transport .primary { width: 56px; }
 .transport .primary svg { fill: currentColor; }
 .time { flex: 1; text-align: center; color: var(--muted); white-space: nowrap; }
 .time b { color: var(--fg); font-weight: bold; font-size: 16px; }
-.legend, .links { flex-wrap: wrap; column-gap: 16px; }
-.legend { justify-content: center; min-height: 36px; }
-.legend label { display: flex; align-items: center; gap: 5px; cursor: pointer; min-height: 44px; }
-.legend input { accent-color: var(--good); width: 15px; height: 15px; }
-.legend span::before { content: ''; width: 4px; height: 10px; background: var(--gold); }
-.legend .own::before { width: 16px; height: 3px; background: #68f7ee; outline: 1px solid #052832; }
-.legend .impact::before { background: var(--bad); }
+.links { flex-wrap: wrap; column-gap: 16px; }
 .location { color: var(--fg); font-size: 16px; }
 .lesson { margin: 8px 0; padding: 12px 16px; background: var(--sub); border-left: 3px solid var(--gold); }
 .lesson h4 { margin-bottom: 6px; }
@@ -404,7 +436,7 @@ button { min-height: 44px; min-width: 44px; }
 .direction button { padding-inline: 8px; border: 1px solid var(--gold); }
 .moments { margin: 8px 0 18px; }
 .moments button { width: 100%; padding: 0 10px; display: grid; grid-template-columns: 3em 10px 1fr auto; text-align: left; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
-.moments b, .moments svg, .contacts strong { color: var(--muted); }
+.moments b, .moments svg { color: var(--muted); }
 .moments i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--muted); }
 .moments .hit, .moments .contact { border-color: var(--bad); background: var(--bad); }
 .moments .contact { border-radius: 0; transform: rotate(45deg); }
@@ -413,26 +445,13 @@ button { min-height: 44px; min-width: 44px; }
 .rail .support { width: 8px; margin-left: -4px; }
 .moments .flank, .rail .flank { border: none; background: var(--bad); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .rail .flank { width: 10px; height: 10px; margin-left: -5px; }
-.team summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 8px; cursor: pointer; }
-.team summary:hover, .team[open] summary { background: var(--sub); }
-.team summary b { color: var(--good); }
-.team .note { margin-left: auto; white-space: nowrap; }
-.team[open] summary svg { transform: rotate(90deg); }
-.nearest { display: block; font-size: 13px; }
-.support-note { margin: 2px 0 16px; padding-inline: 8px; }
-.team .contacts b { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
-.moments button:hover, .contacts button:hover { background: var(--sub); }
+.moments button:hover { background: var(--sub); }
 button[aria-pressed=true], button[aria-pressed=true]:hover { color: var(--gold); background: var(--gold-bg); box-shadow: inset 3px 0 var(--gold); }
 button[aria-pressed=true] b, button[aria-pressed=true] svg { color: inherit; }
-.contacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 0 10px; margin-top: 8px; }
-.contacts button { padding: 3px 8px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; }
-.contacts b { background: var(--error-bg); color: var(--bad); width: 24px; text-align: center; flex-shrink: 0; }
-.contacts strong { margin-left: auto; }
-.contacts strong, .contacts strong + span { white-space: nowrap; }
 .review { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 950px) {
   .playback { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .player { position: static; width: min(100%, clamp(270px, calc(90vh - 286px), 515px)); }
+  .player { position: static; width: min(100%, clamp(270px, calc(90vh - 332px), 515px)); }
 }
 @media (max-width: 430px) {
   .transport { gap: 3px; flex-wrap: wrap; }

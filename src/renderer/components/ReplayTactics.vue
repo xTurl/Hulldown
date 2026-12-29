@@ -27,7 +27,7 @@ const arrow = computed(() => {
 
 <template>
   <g pointer-events="none">
-    <g v-for="zone of zones" :key="zone.name" class="band">
+    <g v-for="zone of zones" :key="zone.name" class="band" :transform="zone.axis === 'y' ? 'matrix(0 1 1 0 0 0)' : undefined">
       <rect :x="zone.start * 500" y="0" :width="(zone.end - zone.start) * 500" height="500"
         :fill="tints[balanceState(zone)]" :opacity="!selected ? .1 : selected === zone.name ? .2 : 0" />
       <path v-if="zone.start" :d="'M' + (zone.start * 500) + ' 0v500'" stroke="#fff" stroke-dasharray="6 6" stroke-width="2" opacity=".65" />

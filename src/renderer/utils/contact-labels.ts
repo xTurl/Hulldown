@@ -1,5 +1,9 @@
 import type { MapPoint } from '../../shared/types/battle-map';
 
+// Two opposing gun pointers need 22 units each. Keep this space even
+// without a bearing so toggling the layer never moves an icon.
+const spacing = 44, inset = 23;
+
 // Work in the same 500-unit viewBox as ReplayField. When several vehicles
 // share a square, move their labels, leaving a dot at each actual position.
 export function contactLabels<T extends MapPoint>(contacts: T[], player?: MapPoint) {
@@ -9,13 +13,14 @@ export function contactLabels<T extends MapPoint>(contacts: T[], player?: MapPoi
   return contacts.map((contact, i) => {
     const point = anchors[i];
     let label = point;
-    search: for (let radius = 0; radius <= 180; radius += 30) {
-      const slots = Math.max(1, radius / 30 * 8);
+    // Try half steps first to keep the label close to its real position.
+    search: for (let radius = 0; radius <= 6 * spacing; radius += spacing / 2) {
+      const slots = Math.max(1, Math.ceil(radius / spacing) * 8);
       for (let j = 0; j < slots; j++) {
         const angle = j * 2 * Math.PI / slots;
-        const x = point.x + radius * Math.cos(angle), y = point.y + radius * Math.sin(angle);
-        if (x < 16 || x > 484 || y < 16 || y > 484) continue;
-        if (placed.some(p => Math.hypot(p.x - x, p.y - y) < 30)) continue;
+        const x = Math.max(inset, Math.min(500 - inset, point.x + radius * Math.cos(angle)));
+        const y = Math.max(inset, Math.min(500 - inset, point.y + radius * Math.sin(angle)));
+        if (placed.some(p => Math.hypot(p.x - x, p.y - y) < spacing)) continue;
         if (anchors.some((p, k) => k !== i && Math.hypot(p.x - x, p.y - y) < 18)) continue;
         label = { x, y };
         break search;

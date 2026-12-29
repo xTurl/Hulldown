@@ -1,11 +1,17 @@
 /** Normalised coordinates from the top left. Angles run clockwise from north. */
 export interface MapPoint { x: number; y: number }
 export interface TimedPoint extends MapPoint { time: number }
+export interface VehiclePoint extends TimedPoint {
+  /** Approximate gun azimuth at this observation, in degrees clockwise from north. */
+  gunBearing?: number;
+}
 export interface VehicleContact {
   tankId: number;
   name: string;
+  tankType?: string;
+  destroyedAt?: number;
   /** Sparse vehicle observations only. Gaps are not a route. */
-  samples: TimedPoint[];
+  samples: VehiclePoint[];
 }
 export interface IncomingHit extends TimedPoint {
   lost: number;
@@ -32,10 +38,12 @@ export interface BattleMap {
   status: 'ready';
   size: number;
   background?: Uint8Array;
-  route: TimedPoint[][];
+  route: VehiclePoint[][];
+  /** Standard battle bases on a matching map build. Never vehicle positions. */
+  bases?: [MapPoint, MapPoint];
   contacts?: VehicleContact[];
   /** Includes missing tracks, so a gap cannot be counted as a destroyed teammate. */
-  allies?: (VehicleContact & { destroyedAt?: number })[];
+  allies?: VehicleContact[];
   incoming: IncomingHit[];
   shots: FiringPosition[];
   shotsVerified: boolean;

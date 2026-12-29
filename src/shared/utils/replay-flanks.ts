@@ -1,15 +1,54 @@
-import type { MapPoint } from '../types/battle-map';
-import type { contactsAt, supportAt } from './replay-positions';
+import type { BattleMap, MapPoint } from '../types/battle-map';
+import { allyGap, continuous, enemyGap, type contactsAt, type supportAt } from './replay-positions';
 
-// Match the boundaries of grid columns 1–3, 4–7 and 8–0, even on maps
-// where the drivable lanes do not coincide with the grid.
-export const flanks = [
-  { name: 'West', start: 0, end: .3 },
-  { name: 'Centre', start: .3, end: .7 },
-  { name: 'East', start: .7, end: 1 },
-] as const;
-export type Flank = typeof flanks[number];
-export const flankOf = (p: MapPoint) => flanks[p.x < .3 ? 0 : p.x < .7 ? 1 : 2];
+export type FlankAxis = 'x' | 'y';
+export interface Flank {
+  axis: FlankAxis;
+  name: 'West' | 'North' | 'Centre' | 'East' | 'South';
+  start: number;
+  end: number;
+}
+
+function bands(axis: FlankAxis): Flank[] {
+  return [
+    { axis, name: axis === 'x' ? 'West' : 'North', start: 0, end: .3 },
+    { axis, name: 'Centre', start: .3, end: .7 },
+    { axis, name: axis === 'x' ? 'East' : 'South', start: .7, end: 1 },
+  ];
+}
+export const flanks = bands('x');
+const rows = bands('y');
+export const flanksFor = (axis: FlankAxis) => axis === 'x' ? flanks : rows;
+export const flankOf = (p: MapPoint, axis: FlankAxis = 'x') => flanksFor(axis)[p[axis] < .3 ? 0 : p[axis] < .7 ? 1 : 2];
+
+// Use the axis across the teams' opening direction. Enemy positions usually
+// start much later, so never use the first spot as a proxy for their spawn.
+export function openingFlankAxis(map: BattleMap): FlankAxis {
+  function starts(team: BattleMap['allies'], gap: number) {
+    return (team ?? []).flatMap(({ samples: [a, b] }) =>
+      a && b && a.time <= 5 && continuous(a, b, map.size, gap) ? [a] : []);
+  }
+  const ours = [map.route[0][0], ...starts(map.allies, allyGap)];
+  const theirs = starts(map.contacts, enemyGap);
+  const median = (points: MapPoint[], axis: FlankAxis) => {
+    const values = points.map(p => p[axis]).sort((a, b) => a - b);
+    return (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2;
+  };
+  const centre = (points: MapPoint[]) => ({ x: median(points, 'x'), y: median(points, 'y') });
+  const home = centre(ours);
+  const distance = (p: MapPoint) => Math.hypot(p.x - home.x, p.y - home.y);
+  let opposite: MapPoint | undefined;
+  if (theirs.length >= 3 && ours.length >= 3) opposite = centre(theirs);
+  else if (map.bases) {
+    // On an asymmetric arena the map centre need not lie between the bases.
+    const [near, far] = [...map.bases].sort((a, b) => distance(a) - distance(b));
+    if (distance(near) <= .2 && distance(far) >= .35) opposite = far;
+  }
+  if (!opposite && ours.length < 3) return 'x';
+  opposite ??= { x: .5, y: .5 };
+  // Keep the familiar columns for near-diagonal starts and sparse recordings.
+  return Math.abs(home.x - opposite.x) > Math.abs(home.y - opposite.y) + .05 ? 'y' : 'x';
+}
 
 export interface ForceCount {
   ours: number;
@@ -17,7 +56,7 @@ export interface ForceCount {
 }
 
 export function balanceIn(flank: Flank, player: MapPoint | undefined, allies: MapPoint[], enemies: MapPoint[]): ForceCount {
-  const inside = (p: MapPoint) => flankOf(p).name === flank.name;
+  const inside = (p: MapPoint) => flankOf(p, flank.axis).name === flank.name;
   return { ours: allies.filter(inside).length + Number(!!player && inside(player)), enemies: enemies.filter(inside).length };
 }
 
@@ -44,9 +83,9 @@ export interface TacticalFrame {
 
 // Only flag a reversal on the player's own flank. Demand five consecutive
 // outnumbered readings and account for every friendly in the earlier count.
-export function flankChanges(frames: TacticalFrame[], losses: (number | undefined)[]) {
+export function flankChanges(frames: TacticalFrame[], losses: (number | undefined)[], axis: FlankAxis) {
   const readings = frames.map(({ player, group, enemies }) => {
-    const zone = flankOf(player);
+    const zone = flankOf(player, axis);
     return { zone, ...balanceIn(zone, player, group.vehicles, enemies) };
   });
   const changes: { time: number; flank: FlankChange; score: number }[] = [];
@@ -64,7 +103,7 @@ export function flankChanges(frames: TacticalFrame[], losses: (number | undefine
     const run = readings.slice(i, i + 5);
     if (!run.every(r => r.zone === now.zone && r.ours < r.enemies)) continue;
     const before = readings[established], earlier = frames[established];
-    const friends = earlier.group.vehicles.filter(v => flankOf(v) === now.zone);
+    const friends = earlier.group.vehicles.filter(v => flankOf(v, axis) === now.zone);
     const observed = frames.slice(established + 1, i + 5).every(f => friends.every(v =>
       (losses[v.index] ?? Infinity) <= f.time || f.group.vehicles.some(a => a.index === v.index)));
     established = -1;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BattleMap, MapPoint } from '../shared/types/battle-map';
-import { balanceIn, balanceState, flankOf, flanks } from '../shared/utils/replay-flanks';
+import { balanceIn, balanceState, flankOf, flanks, flanksFor, openingFlankAxis } from '../shared/utils/replay-flanks';
 import { contactsAt, playerAt, supportAt } from '../shared/utils/replay-positions';
 import { maneuverAt } from '../shared/utils/replay-support';
 import { replayTimeline } from '../shared/utils/replay-timeline';
@@ -24,6 +24,45 @@ function direction(map: BattleMap, time = 10) {
 }
 
 describe('recorded flank balance', () => {
+  it('uses the opening formation, ignoring a lone outlier and contacts first seen later', () => {
+    const map = battle();
+    map.route = [stationary(.5, .99).samples];
+    map.contacts = [.4, .45, .5].map(x => stationary(x, .92, 12));
+    for (const x of [.1, .9]) {
+      map.allies = [.48, .55, .52, .47].map(y => stationary(x, y));
+      expect(openingFlankAxis(map)).toBe('y');
+    }
+    for (const y of [.1, .9]) {
+      map.allies = [.51, .42, .53, .52].map(x => stationary(x, y));
+      expect(openingFlankAxis(map)).toBe('x');
+    }
+    map.allies = [stationary(.1, .1), stationary(.1, .1), stationary(.1, .1)];
+    expect(openingFlankAxis(map)).toBe('x');
+    map.bases = [point(.9, .1), point(.12, .13)];
+    expect(openingFlankAxis(map)).toBe('y');
+    map.contacts = [.1, .15, .12].map(x => stationary(x, .88));
+    expect(openingFlankAxis(map)).toBe('x');
+    map.allies = [stationary(.1, .5, 6), stationary(.1, .5, 6)];
+    expect(openingFlankAxis(map)).toBe('x');
+  });
+
+  it('applies the same row boundaries to counts, key moments and manual changes', () => {
+    const zones = flanksFor('y');
+    expect(zones.map(z => z.name)).toEqual(['North', 'Centre', 'South']);
+    const allies = [point(.8, .299), point(.1, .3), point(.8, .699), point(.1, .7)];
+    expect(zones.map(z => balanceIn(z, point(.4, 1), allies, [point(0, 0)]))).toEqual([
+      { ours: 1, enemies: 1 }, { ours: 2, enemies: 0 }, { ours: 2, enemies: 0 },
+    ]);
+    const map = battle();
+    map.route = [stationary(.05, .2).samples];
+    map.allies = [stationary(.1, .25), stationary(.1, .6), stationary(.1, .8)];
+    map.contacts = [stationary(.5, .1), stationary(.6, .2, 12), stationary(.9, .29, 12)];
+    expect(replayTimeline(map).highlights.find(e => e.flank)).toMatchObject({
+      time: 12, flank: { zone: 'North', before: { ours: 2, enemies: 1 }, now: { ours: 2, enemies: 3 } },
+    });
+    expect(replayTimeline(map, 'x').events.some(e => e.flank)).toBe(false);
+  });
+
   it('uses grid columns and counts the player only once even at the boundaries', () => {
     const allies = [point(0), point(.29999), point(.3), point(.69999), point(.7), point(1)];
     const enemies = [point(.3), point(.4), point(.65), point(1)];

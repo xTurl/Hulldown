@@ -82,14 +82,11 @@ export function recordingTeams(personal: unknown, owner: number, results: unknow
   for (const [index, row] of matched.rows) {
     if (index === matched.own || index > 0xffffffff || row.lifeTime > duration) continue;
     const tank = { ...row.tank, until: Math.min(player.lifeTime, row.lifeTime) };
-    if (row.team !== player.team) {
-      enemies.set(index, tank);
-      continue;
-    }
-    // An ally who disconnects can have a short lifetime and still have HP.
+    // A disconnected vehicle can have a short lifetime and still have HP.
     const loss = row.health <= 0 && row.lifeTime > 0 ? death.safeParse(row.info).data?.deathInfo : undefined;
     const destroyed = loss?.victimID === index && loss.killerID === row.killerID && row.lifeTime < player.lifeTime;
-    allies.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
+    const team = row.team === player.team ? allies : enemies;
+    team.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
   }
   return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined };
 }

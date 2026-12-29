@@ -1,6 +1,6 @@
 import type { BattleMap, IncomingHit, MapPoint } from '../types/battle-map';
 import { sectorOf } from './firing-position';
-import { flankChanges, type FlankChange, type TacticalFrame } from './replay-flanks';
+import { flankChanges, type FlankAxis, type FlankChange, type TacticalFrame } from './replay-flanks';
 import { contactsAt, playerAt, supportAt, supportRadius } from './replay-positions';
 
 export interface Maneuver extends MapPoint {
@@ -188,7 +188,7 @@ function nearbyDrop(map: BattleMap, frames: Frame[]): SupportReview | undefined 
   return best;
 }
 
-export function tacticalDecisions(map: BattleMap) {
+export function tacticalDecisions(map: BattleMap, axis: FlankAxis) {
   if (!map.allies?.length) return {};
   const losses = map.allies.map(t => t.destroyedAt);
   const local: (SupportDecision & { score: number })[] = [];
@@ -202,7 +202,7 @@ export function tacticalDecisions(map: BattleMap) {
       const drop = nearbyDrop(map, frames);
       if (drop && (!review || drop.count - drop.remaining > review.count - review.remaining)) review = drop;
     }
-    for (const change of flankChanges(frames, losses)) {
+    for (const change of flankChanges(frames, losses, axis)) {
       const frame = frames[change.time - frames[0].time];
       flanks.push({ ...change, maneuver: maneuverAt(frame, map.size) });
     }

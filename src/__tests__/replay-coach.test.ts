@@ -80,6 +80,7 @@ describe('replay coaching', () => {
     expect(lookup()?.enemies?.size).toBe(15);
     expect(lookup()?.enemies?.has(15)).toBe(false);
     expect(lookup()?.enemies?.get(17)?.until).toBe(90);
+    expect(lookup()?.enemies?.get(17)?.destroyedAt).toBe(90);
     expect(lookup()?.enemies?.get(30)).toEqual({ until: 299, key: 'usa:A1_Tank_29', tankId: 89 });
     expect(lookup(owner + 1)).toBeUndefined();
     result.vehicles[15][0].lifeTime = 87;

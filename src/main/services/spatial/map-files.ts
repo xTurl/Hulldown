@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { crc32, inflateSync } from 'node:zlib';
+import type { BattleMap } from '../../../shared/types/battle-map';
 import type { Position } from './analysis';
 import { nearbyRock, rockModels, rockPoints } from './rocks';
 
@@ -51,7 +52,7 @@ function withPackage<T>(folder: string, key: string, use: (load: ReturnType<type
 }
 
 // BigWorld packed XML. Follow a short, fixed path through the field table.
-export function field(xml: Buffer, ...keys: string[]) {
+function packedValue(xml: Buffer, ...keys: string[]) {
   if (xml.readUInt32LE() !== 0x62a14e45) throw Error('Unknown arena format');
   const last = xml.indexOf(Buffer.from([0, 0]), 5);
   if (last < 6 || last > 65536) throw Error('Missing field names');
@@ -76,18 +77,60 @@ export function field(xml: Buffer, ...keys: string[]) {
     }
     if (!found) throw Error('Unknown field');
   }
+  return { kind, section };
+}
+
+export function field(xml: Buffer, ...keys: string[]) {
+  const { kind, section } = packedValue(xml, ...keys);
   if (kind === 3 && section.length % 4 === 0)
     return Array.from({ length: section.length / 4 }, (_, i) => section.readFloatLE(i * 4));
   return section.toString().trim().split(/\s+/).map(Number);
+}
+
+// Most tanks in a battle are absent from the player's cached encyclopedia.
+// Read the class only, from the exact roster tag in the installed vehicle list.
+export function vehicleClasses(load: ReturnType<typeof archive>) {
+  const lists = new Map<string, Buffer | null>();
+  return (key: string) => {
+    const match = /^([a-z]{2,12}):([A-Za-z0-9_.-]{1,96})$/.exec(key);
+    if (!match) return;
+    const [, nation, tag] = match;
+    if (!lists.has(nation)) {
+      try { lists.set(nation, load('scripts/item_defs/vehicles/' + nation + '/list.xml', 256 * 1024)); }
+      catch { lists.set(nation, null); }
+    }
+    const xml = lists.get(nation);
+    if (!xml) return;
+    try {
+      const { kind, section } = packedValue(xml, tag, 'tags');
+      if (kind !== 1 || section.length > 4096) return;
+      const types = section.toString().split(/\s+/).filter(t => /^(lightTank|mediumTank|heavyTank|AT-SPG|SPG)$/.test(t));
+      if (types.length === 1) return types[0];
+    } catch { /* Missing or unfamiliar class keeps the marker generic. */ }
+  };
 }
 
 export interface Bounds { left: number; top: number; size: number }
 export type Elevation = (x: number, z: number) => number | undefined;
 export interface MapFiles {
   bounds: Bounds;
+  bases?: BattleMap['bases'];
+  vehicleClass?: (key: string) => string | undefined;
   background?: Uint8Array;
   elevation?: Elevation;
   rocks?: (at: Position, from: Position) => Position | undefined;
+}
+
+function standardBases(xml: Buffer, bounds: Bounds): BattleMap['bases'] {
+  const base = (team: string) => {
+    const [x, z] = field(xml, 'gameplayTypes', 'ctf', 'teamBasePositions', team, 'position1');
+    return { x: (x - bounds.left) / bounds.size, y: (bounds.top - z) / bounds.size };
+  };
+  try {
+    const a = base('team1'), b = base('team2');
+    if ([a.x, a.y, b.x, b.y].every(n => n >= 0 && n <= 1) && Math.hypot(a.x - b.x, a.y - b.y) >= .35)
+      return [a, b];
+  } catch { /* Optional, and absent on some maps. */ }
 }
 
 export function readBounds(xml: Buffer): Bounds {
@@ -225,12 +268,15 @@ function rockLookup(folder: string, map: string, local: ReturnType<typeof archiv
 export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles) => T): T {
   if (!/^[0-9]{2,4}_[a-zA-Z0-9_]{1,64}$/.test(map)) throw Error('Invalid arena name');
   const folder = path.resolve(replayDir, '..', 'res', 'packages');
-  const bounds = withPackage(folder, 'scripts', load => readBounds(load('scripts/arena_defs/' + map + '.xml')));
-  return withPackage(folder, map, load => {
-    const files: MapFiles = { bounds };
-    try { files.background = minimap(load('spaces/' + map + '/mmap.dds')); } catch { /* use grid */ }
-    try { files.elevation = terrain(map, load); } catch { /* no terrain assessment */ }
-    if (files.elevation) files.rocks = rockLookup(folder, map, load, files.elevation);
-    return use(files);
+  return withPackage(folder, 'scripts', scripts => {
+    const xml = scripts('scripts/arena_defs/' + map + '.xml');
+    const bounds = readBounds(xml);
+    const files: MapFiles = { bounds, bases: standardBases(xml, bounds), vehicleClass: vehicleClasses(scripts) };
+    return withPackage(folder, map, load => {
+      try { files.background = minimap(load('spaces/' + map + '/mmap.dds')); } catch { /* use grid */ }
+      try { files.elevation = terrain(map, load); } catch { /* no terrain assessment */ }
+      if (files.elevation) files.rocks = rockLookup(folder, map, load, files.elevation);
+      return use(files);
+    });
   });
 }

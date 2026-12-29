@@ -9,6 +9,7 @@
 | Set up a replay folder or switch accounts | [Player guide](player-guide.md#setup) |
 | Understand the chart, ratings and battle log | [Read a session](player-guide.md#read-a-session) |
 | Inspect my route, shots and incoming hits | [Review a battle](player-guide.md#review-a-battle) |
+| Understand why Coach suggested falling back | [How Hulldown analyzes a battle](battle-analysis.md) |
 | Choose a goal and track five attempts | [Follow a drill](player-guide.md#following-a-drill) |
 | See how much damage I need for a target rating | [WN8 and WNX lab](wn8-lab.md) |
 

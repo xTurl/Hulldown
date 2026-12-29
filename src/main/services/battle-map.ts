@@ -71,7 +71,9 @@ export async function getBattleMap(config: AppConfig, arenaId: string): Promise<
       const {map,failure} = message;
       if (map.status === 'ready') {
         for (const tank of [...map.incoming, ...map.contacts ?? [], ...map.allies ?? []]) {
-          tank.name = getVehicle(tank.tankId)?.name || tank.name;
+          const vehicle = getVehicle(tank.tankId);
+          tank.name = vehicle?.name || tank.name;
+          if ('samples' in tank && vehicle?.type) tank.tankType ??= vehicle.type;
         }
       }
       finish(failure ?? map.status, map.status === 'ready' ? 'ok' : map.status === 'unavailable' ? 'error'

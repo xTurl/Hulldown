@@ -1,7 +1,7 @@
 import type { BattleMap } from '../types/battle-map';
 import { focusShot, sectorOf } from './firing-position';
 import { continuous } from './replay-positions';
-import type { FlankChange } from './replay-flanks';
+import { openingFlankAxis, type FlankChange } from './replay-flanks';
 import { tacticalDecisions, type SupportChange, type Maneuver } from './replay-support';
 
 // On maps without a terrain match we can still revisit a measured earlier
@@ -49,7 +49,7 @@ function largestMove({ shots, route, size }: BattleMap) {
   return best;
 }
 
-export function replayTimeline(map: BattleMap) {
+export function replayTimeline(map: BattleMap, axis = openingFlankAxis(map)) {
   const { route, shots, incoming, contacts, size } = map;
   const start: ReplayEvent = { kind: 'start', time: route[0][0].time, index: 0 };
   const events: ReplayEvent[] = [start];
@@ -75,7 +75,7 @@ export function replayTimeline(map: BattleMap) {
     if (!highlights.includes(arrival)) highlights.push(arrival);
   }
   if (biggest) highlights.push(biggest);
-  const decisions = tacticalDecisions(map);
+  const decisions = tacticalDecisions(map, axis);
   const flank: ReplayEvent | undefined = decisions.flank && { ...decisions.flank, kind: 'flank', index: 0 };
   const support: ReplayEvent | undefined = decisions.support && { ...decisions.support, kind: 'support', index: 0 };
   if (flank) {

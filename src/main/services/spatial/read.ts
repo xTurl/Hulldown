@@ -67,7 +67,7 @@ function source(request: MapRequest) {
       const report = result.personal[personal[0]];
       const opponents = recordingOpponents(report, match.accountId, result.vehicles, roster);
       const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration);
-      return { file, id, map: header.mapName, version: header.clientVersionFromExe, build: header.clientVersionFromXml,
+      return { file, id, map: header.mapName, standard: header.gameplayID === 'ctf', version: header.clientVersionFromExe, build: header.clientVersionFromXml,
         resumed: header.playerID === 0, opponents, teams, unseen: report.damageReceivedFromInvisibles };
     } catch { /* a missing or rewritten replay must never replace a report */ }
   }
@@ -110,7 +110,10 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
     olderMap = !tag || typeof build !== 'string' || !build.endsWith(tag);
   } catch { /* No terrain conclusions across unknown builds. */ }
   try {
-    return withMap(request.dir, map, data =>
-      analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams)) ?? { status: 'unsupported' };
+    return withMap(request.dir, map, data => {
+      const result = analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams);
+      if (result && !olderMap && replay.standard && data.bases) result.bases = data.bases;
+      return result;
+    }) ?? { status: 'unsupported' };
   } catch { return { status: 'map-missing' }; }
 }

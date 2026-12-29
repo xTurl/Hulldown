@@ -10,6 +10,17 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.14.1',
+    title: 'Follow a tank through the battle',
+    highlights: [
+      'Pick an ally or enemy on the map or in the team lists. Follow its trail and jump between sightings.',
+      'The map legend explains the vehicle icons. Small pointers show where guns were pointing when the replay has a recent reading.',
+      'Flanks adapt to where the teams started. Use Change split to switch between rows and columns.',
+      'Coach explains why the timeline opens at a particular moment. Select Go to start to watch from the beginning.',
+      'Open the player menu to compare the battle counts used for WN8 and WNX with your WG account total.',
+    ],
+  },
+  {
     version: '1.14.0',
     title: 'Replay key decisions on the battle map',
     highlights: [
