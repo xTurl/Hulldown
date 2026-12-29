@@ -10,7 +10,7 @@ import iconHeavy from '../assets/heavy.png';
 import iconHeavyPremium from '../assets/heavy_premium.png';
 import iconTD from '../assets/tank_destroyer.png';
 import iconTDPremium from '../assets/tank_destroyer_premium.png';
-import iconSPG from '../assets/artyllery.png';
+import iconSPG from '../assets/artillery.png';
 
 const TANK_TYPE_ICONS: Record<string, { normal: string; premium?: string }> = {
   lightTank:  { normal: iconLight,  premium: iconLightPremium },
