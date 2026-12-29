@@ -5,11 +5,18 @@ export interface VehiclePoint extends TimedPoint {
   /** Approximate gun azimuth at this observation, in degrees clockwise from north. */
   gunBearing?: number;
 }
+export interface VehicleHealth {
+  max: number;
+  /** Absolute readings, never interpolated. Null ends a sighting. */
+  readings: { time: number; hp: number | null }[];
+}
 export interface VehicleContact {
   tankId: number;
   name: string;
   tankType?: string;
   destroyedAt?: number;
+  health?: VehicleHealth;
+  platoon?: boolean;
   /** Sparse vehicle observations only. Gaps are not a route. */
   samples: VehiclePoint[];
 }
@@ -39,6 +46,7 @@ export interface BattleMap {
   size: number;
   background?: Uint8Array;
   route: VehiclePoint[][];
+  health?: VehicleHealth;
   /** Standard battle bases on a matching map build. Never vehicle positions. */
   bases?: [MapPoint, MapPoint];
   contacts?: VehicleContact[];

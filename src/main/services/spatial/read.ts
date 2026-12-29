@@ -66,7 +66,7 @@ function source(request: MapRequest) {
       if (player.shots !== match.shots || player.lifeTime !== match.lifeTime || player.damageReceived !== match.damageReceived) continue;
       const report = result.personal[personal[0]];
       const opponents = recordingOpponents(report, match.accountId, result.vehicles, roster);
-      const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration);
+      const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration, result.players);
       return { file, id, map: header.mapName, standard: header.gameplayID === 'ctf', version: header.clientVersionFromExe, build: header.clientVersionFromXml,
         resumed: header.playerID === 0, opponents, teams, unseen: report.damageReceivedFromInvisibles };
     } catch { /* a missing or rewritten replay must never replace a report */ }

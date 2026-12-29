@@ -3,11 +3,13 @@ import { TANK_TYPE_LABELS } from '../utils/tankDisplay';
 import { supportRadius } from '../../shared/utils/replay-positions';
 import ReplayTankIcon from './ReplayTankIcon.vue';
 import ReplayGun from './ReplayGun.vue';
+import ReplayHealth from './ReplayHealth.vue';
 import Icon from './Icon.vue';
 
 defineProps<{ allies: boolean; enemies: boolean; hasAllies: boolean; hasEnemies: boolean }>();
 defineEmits<{ toggle: [ally: boolean] }>();
 const showGuns = defineModel<boolean>('showGuns', { required: true });
+const showHealth = defineModel<boolean>('showHealth', { required: true });
 </script>
 
 <template>
@@ -24,10 +26,23 @@ const showGuns = defineModel<boolean>('showGuns', { required: true });
       <div class="key">
         <span class="green"><i class="dot" />{{ $t('Allies') }}</span>
         <span class="red"><i class="dot" />{{ $t('Enemies') }}</span>
+        <span class="platoon"><i class="dot" />{{ $t('Your platoon') }}</span>
+        <span><i class="you" />{{ $t('You') }}</span>
+      </div>
+      <div class="key">
         <span v-for="(label, type) of TANK_TYPE_LABELS" :key="type"><ReplayTankIcon :type="String(type)" />{{ $t(label) }}</span>
         <span><ReplayTankIcon />{{ $t('Unknown class') }}</span>
       </div>
-      <label class="guns">
+      <label class="layer">
+        <svg width="32" height="32" viewBox="-18 -18 36 36" color="#85ffad" aria-hidden="true">
+          <ReplayHealth :hp="{ current: 65, max: 100 }" />
+          <ReplayTankIcon type="heavyTank" x="-9.5" y="-9.5" width="19" height="19" style="--outline: #0a3623" />
+        </svg>
+        {{ $t('HP rings') }}
+        <input v-model="showHealth" type="checkbox" />
+      </label>
+      <p>{{ $t('The coloured arc shows remaining HP. Select a tank for exact numbers. No ring means the replay lacks reliable HP data.') }}</p>
+      <label class="layer">
         <svg width="32" height="32" viewBox="-16 -21 38 38" class="red" aria-hidden="true">
           <ReplayTankIcon type="mediumTank" x="-14" y="-14" width="28" height="28" />
           <ReplayGun :bearing="45" />
@@ -35,7 +50,7 @@ const showGuns = defineModel<boolean>('showGuns', { required: true });
         {{ $t('Gun directions') }}
         <input v-model="showGuns" type="checkbox" />
       </label>
-      <p class="gun-note">{{ $t('The small pointer shows the approximate direction of the gun. It disappears when updates stop. The target is unknown.') }}</p>
+      <p>{{ $t('The small pointer shows the approximate direction of the gun. It disappears when updates stop. The target is unknown.') }}</p>
       <div class="key">
         <span><i class="you" />{{ $t('Your route') }}</span>
         <span><i class="near" />{{ $t('Allies within {0} m', supportRadius) }}</span>
@@ -57,9 +72,10 @@ const showGuns = defineModel<boolean>('showGuns', { required: true });
 button, label { min-height: 40px; cursor: pointer; }
 .green { color: var(--good); }
 .red { color: var(--bad); }
-.guns { border-top: 1px solid var(--line); padding-top: 8px; justify-content: start; font-weight: bold; }
-.guns input { margin-left: auto; accent-color: var(--gold); }
-.gun-note { margin: 4px 0 12px; }
+.platoon { color: var(--gold); }
+.layer { border-top: 1px solid var(--line); padding-top: 8px; justify-content: start; font-weight: bold; }
+.layer input { margin-left: auto; accent-color: var(--gold); }
+.layer + p { margin: 4px 0 12px; }
 input { accent-color: currentColor; color: inherit; width: 14px; height: 14px; }
 section { margin: auto; width: min(440px, 92vw); max-height: 85vh; padding: 8px 18px 18px;
   color: var(--fg); border: 1px solid var(--control); border-radius: 8px; background: var(--card); }

@@ -58,12 +58,13 @@ watch([() => props.selected, all, selectedIndex], () => {
         </h4>
         <div v-if="team.tanks.length" class="roster">
           <button v-for="tank of team.tanks" :key="tank.id" :aria-pressed="selected === tank.id"
-            :class="{ hovering: hovered === tank.id, absent: !tank.sector }"
-            :title="[tank.name, $t(TANK_TYPE_LABELS[tank.tankType ?? ''] || 'Unknown class'), $t('Track vehicle')].join(' · ')"
+            :class="{ hovering: hovered === tank.id, absent: !tank.sector, platoon: tank.platoon }"
+            :title="[tank.name, tank.platoon && $t('Your platoon'), $t(TANK_TYPE_LABELS[tank.tankType ?? ''] || 'Unknown class'),
+              tank.hp && number(tank.hp.current) + '/' + number(tank.hp.max) + ' HP', $t('Track vehicle')].filter(Boolean).join(' · ')"
             @mouseenter="$emit('hover', tank.id)" @mouseleave="$emit('hover')"
             @click="$emit('select', tank.id)">
             <b>{{ tank.id }}</b><ReplayTankIcon :type="tank.tankType" />
-            <span class="name">{{ tank.name }}</span>
+            <span class="name">{{ tank.name }}<span v-if="tank.platoon" class="sr-only"> · {{ $t('Your platoon') }}</span></span>
             <span v-if="tank.sector" class="place">
               <strong>{{ tank.sector }}</strong>
               <small v-if="tank.distance != null">{{ number(Math.round(tank.distance)) }} m</small>
@@ -91,6 +92,8 @@ input { accent-color: var(--gold); }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .allies { --team: var(--good); }
 .enemies { --team: var(--bad); }
+.platoon { --team: var(--gold); }
+.platoon .name { color: var(--team); }
 h4 { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 700;
   padding: 6px 9px; color: var(--team); background: color-mix(in srgb, var(--team) 9%, transparent); }
 .roster { max-height: 220px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }

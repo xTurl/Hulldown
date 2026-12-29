@@ -18,6 +18,43 @@ fn word(bytes: &[u8], i: usize) -> u32 {
 
 type Tracks = BTreeMap<u32, Vec<[f32; 3]>>;
 type Bearings = BTreeMap<u32, Vec<Option<u16>>>;
+type Health = BTreeMap<u32, Vec<(f32, Option<i16>)>>;
+
+// PC 2.3/2.4 vehicle creation. Read only the fixed-width prefix through
+// property 14 (health). An unknown layout invalidates the previous sighting.
+fn initial_health(b: &[u8]) -> Option<i16> {
+    let properties = b.get(46..)?;
+    if properties.len() != word(b, 42) as usize {
+        return None;
+    }
+    let (&count, fields) = properties.split_first()?;
+    let [1, _, rest @ ..] = fields else {
+        return None;
+    };
+    let (rest, extra) = match rest {
+        [4, _, rest @ ..] => (rest, 1),
+        _ => (rest, 0),
+    };
+    let [5, _, rest @ ..] = rest else { return None };
+    let (rest, extra) = match rest {
+        [6, _, rest @ ..] => (rest, extra + 1),
+        _ => (rest, extra),
+    };
+    match rest {
+        [13, _, _, 14, lo, hi, ..] if count >= 4 + extra => Some(i16::from_le_bytes([*lo, *hi])),
+        _ => None,
+    }
+}
+
+fn health_event(kind: u32, b: &[u8]) -> Option<(u32, Option<i16>)> {
+    let value = match (kind, b.len()) {
+        (4, 4) => None, // entity left the client's view
+        (5, 4..) => initial_health(b),
+        (7, 14) if word(b, 4) == 14 && word(b, 8) == 2 => Some(i16::from_le_bytes([b[12], b[13]])),
+        _ => return None,
+    };
+    Some((word(b, 0), value.map(|hp| hp.max(0))))
+}
 
 #[derive(Default)]
 struct Gun {
@@ -116,6 +153,8 @@ pub unsafe fn read(
     };
     let mut contact_count = 0;
     let mut ally_count = 0;
+    let mut health = Health::new();
+    let mut health_count = 0;
     let mut guns: BTreeMap<u32, Gun> = contacts
         .keys()
         .chain(teammates.keys())
@@ -133,10 +172,25 @@ pub unsafe fn read(
             return 0;
         }
         let t = packet.time() - start;
-        if !t.is_finite() || !(-1.0..=1800.0).contains(&t) {
+        if !t.is_finite() || !(-180.0..=1800.0).contains(&t) {
             continue;
         }
         let b = packet.payload();
+        // Allies often enter during the countdown. Keep changes separate
+        // from position sampling so a hit takes effect at its exact time.
+        if let Some((id, value)) = health_event(packet.packet_type(), b) {
+            if health_count <= 4096 && (contacts.contains_key(&id) || teammates.contains_key(&id)) {
+                health_count += 1;
+                if health_count > 4096 {
+                    health.clear();
+                } else {
+                    health.entry(id).or_default().push((t.max(0.0), value));
+                }
+            }
+        }
+        if t < -1.0 {
+            continue;
+        }
         let f = |i| f32::from_bits(word(b, i));
         // PC 2.3 and 2.4. Keep the high-frequency route only for the player.
         match (packet.packet_type(), b.len()) {
@@ -226,31 +280,42 @@ pub unsafe fn read(
         impacts.clear();
     }
     bearings.retain(|id, _| *id == 0 || contacts.contains_key(id) || teammates.contains_key(id));
-    let encode = |enemies: &Tracks, allies: &Tracks, angles: Option<&Bearings>| {
+    health.retain(|id, _| contacts.contains_key(id) || teammates.contains_key(id));
+    let encode = |enemies: &Tracks,
+                  allies: &Tracks,
+                  angles: Option<&Bearings>,
+                  hp_tracks: Option<&Health>| {
         serde_json::to_vec(&(
             &positions, &shots, &fired, &hp, &impacts, &launches, enemies, allies, angles,
+            hp_tracks,
         ))
     };
-    let Ok(mut result) = encode(&contacts, &teammates, Some(&bearings)) else {
+    let Ok(mut result) = encode(&contacts, &teammates, Some(&bearings), Some(&health)) else {
         return 0;
     };
     // Keep the worker's existing 4 MiB output limit even on dense recordings.
     if result.len() > 4 * 1024 * 1024 {
-        let Ok(base) = encode(&contacts, &teammates, None) else {
+        let Ok(base) = encode(&contacts, &teammates, Some(&bearings), None) else {
+            return 0;
+        };
+        result = base;
+    }
+    if result.len() > 4 * 1024 * 1024 {
+        let Ok(base) = encode(&contacts, &teammates, None, None) else {
             return 0;
         };
         result = base;
     }
     if result.len() > 4 * 1024 * 1024 && !teammates.is_empty() {
         teammates.clear();
-        let Ok(base) = encode(&contacts, &teammates, None) else {
+        let Ok(base) = encode(&contacts, &teammates, None, None) else {
             return 0;
         };
         result = base;
     }
     if result.len() > 4 * 1024 * 1024 && !contacts.is_empty() {
         contacts.clear();
-        let Ok(base) = encode(&contacts, &teammates, None) else {
+        let Ok(base) = encode(&contacts, &teammates, None, None) else {
             return 0;
         };
         result = base;
@@ -264,6 +329,41 @@ pub unsafe fn read(
 mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn reads_health_on_entry_and_resets_unknown_layouts() {
+        for extra in [vec![], vec![4, 2], vec![6, 3], vec![4, 2, 6, 3]] {
+            let mut b = vec![0; 46];
+            b[0] = 7;
+            b.extend([4 + extra.len() as u8 / 2, 1, 0]);
+            if extra.contains(&4) {
+                b.extend([4, 2]);
+            }
+            b.extend([5, 1]);
+            if extra.contains(&6) {
+                b.extend([6, 3]);
+            }
+            b.extend([13, 1, 128, 14, 0x58, 2]);
+            b[42] = (b.len() - 46) as u8;
+            assert_eq!(health_event(5, &b), Some((7, Some(600))));
+            for i in 0..b.len() {
+                assert_eq!(initial_health(&b[..i]), None);
+            }
+            b[47] = 2;
+            assert_eq!(health_event(5, &b), Some((7, None)));
+        }
+    }
+
+    #[test]
+    fn distinguishes_health_updates_from_gun_angles_and_departures() {
+        let mut b = [7, 0, 0, 0, 14, 0, 0, 0, 2, 0, 0, 0, 12, 1];
+        assert_eq!(health_event(7, &b), Some((7, Some(268))));
+        b[13] = 255;
+        assert_eq!(health_event(7, &b), Some((7, Some(0))));
+        b[4] = 13;
+        assert_eq!(health_event(7, &b), None);
+        assert_eq!(health_event(4, &b[..4]), Some((7, None)));
+    }
 
     #[test]
     fn combines_hull_and_relative_yaw_ignoring_elevation() {

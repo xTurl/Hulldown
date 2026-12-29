@@ -1,4 +1,5 @@
-import type { BattleMap, FiringPosition, MapPoint, VehiclePoint } from '../../../shared/types/battle-map';
+import type { BattleMap, FiringPosition, MapPoint, VehicleHealth, VehiclePoint } from '../../../shared/types/battle-map';
+import { continuous } from '../../../shared/utils/replay-positions';
 import { formatTankName } from '../../../shared/utils/vehicles';
 import type { Opponents, RecordingTeam, RecordingTeams } from '../replay-evidence';
 import { incomingHits } from './incoming';
@@ -11,7 +12,9 @@ type Impact = [time: number, attacker: number];
 export type Launch = [attacker: number, id: number, ricochet: number, tracer: Tracer, gravity: number, observed: Position | null];
 type Observations = Record<number, [time: number, x: number, z: number][]>;
 type Bearings = Record<number, (number | null)[]>;
-export type Recording = [Position[], Tracer[], number[], Health[], Impact[]?, Launch[]?, Observations?, Observations?, (Bearings | null)?];
+type HealthTracks = Record<number, [time: number, hp: number | null][]>;
+export type Recording = [Position[], Tracer[], number[], Health[], Impact[]?, Launch[]?, Observations?, Observations?,
+  (Bearings | null)?, (HealthTracks | null)?];
 
 export interface Match {
   accountId: number;
@@ -74,8 +77,39 @@ function withBearing(p: VehiclePoint, angles: (number | null)[] | undefined, ind
   return p;
 }
 
-function teamPositions(data: Observations | undefined, team: RecordingTeam | undefined, { bounds, vehicleClass }: MapFiles,
-  bearings?: Bearings | null) {
+function teamHealth(events: HealthTracks[number] | undefined, max: number | undefined, samples: VehiclePoint[],
+  size: number): VehicleHealth | undefined {
+  if (!max || !samples.length || !Array.isArray(events) || !events.length || events.length > 4096) return;
+  const readings: VehicleHealth['readings'] = [];
+  let previous = max;
+  for (const event of events) {
+    if (!Array.isArray(event) || event.length !== 2) return;
+    const [time, hp] = event;
+    if (!Number.isFinite(time) || time < (readings.at(-1)?.time ?? 0)) return;
+    if (time > samples.at(-1)!.time) break;
+    if (hp !== null) {
+      if (!Number.isSafeInteger(hp) || hp < 0 || hp > previous) return;
+      previous = hp;
+    }
+    readings.push({ time, hp });
+  }
+  // A missed position sample doesn't reset a persistent health property.
+  // A route break (>1 s or a jump) without an enter/leave packet is suspect.
+  let cursor = 0;
+  const gaps: VehicleHealth['readings'] = [];
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (continuous(a, b, size, 1)) continue;
+    while (cursor < readings.length && readings[cursor].time <= a.time) cursor++;
+    if (readings[cursor - 1]?.hp != null && (!readings[cursor] || readings[cursor].time > b.time)) {
+      gaps.push({ time: b.time, hp: null });
+    }
+  }
+  if (readings.some(r => r.hp != null)) return { max, readings: readings.concat(gaps).sort((a, b) => a.time - b.time) };
+}
+
+function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam | undefined, { bounds, vehicleClass }: MapFiles) {
+  const data = recording[layer], bearings = recording[8];
   if (!data || !team) return;
   return Array.from(team, ([id, tank]) => {
     const track = data[id];
@@ -89,7 +123,9 @@ function teamPositions(data: Observations | undefined, team: RecordingTeam | und
       if (p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) samples.push(withBearing(p, bearings?.[id], i, track.length));
     });
     const tankType = vehicleClass?.(tank.key);
-    const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples, ...tankType && { tankType } };
+    const health = teamHealth(recording[9]?.[id], tank.maxHp, samples, bounds.size);
+    const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples, ...tankType && { tankType },
+      ...health && { health }, ...tank.platoon && { platoon: true } };
     return tank.destroyedAt == null ? contact : { ...contact, destroyedAt: tank.destroyedAt };
   });
 }
@@ -135,9 +171,13 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   const incoming = knownHp && opponents
     ? incomingHits(recording, samples, opponents, match.damageReceived, unseen, point, olderMap ? undefined : map.rocks)
     : [];
-  const contacts = teamPositions(recording[6], teams?.enemies, map, bearings)?.filter(t => t.samples.length >= 2);
-  const allies = teamPositions(recording[7], teams?.allies, map, bearings);
+  const contacts = teamPositions(recording, 6, teams?.enemies, map)?.filter(t => t.samples.length >= 2);
+  const allies = teamPositions(recording, 7, teams?.allies, map);
   const base: BattleMap = { status: 'ready', size, background, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
+  const max = teams?.playerMaxHp;
+  if (max && knownHp && (!hp.length || hp[0][1] === max)) {
+    base.health = { max, readings: [{ time: 0, hp: max }, ...hp.map(([time, , after]) => ({ time, hp: after }))] };
+  }
   if (allies?.some(t => t.samples.length >= 2)) base.allies = allies;
   // No partial lists or invented locations. Some rapid-fire guns do not emit
   // a separate shooting notification, so require a tracer for every shot.

@@ -10,6 +10,16 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.14.2',
+    title: 'Check remaining HP and find your platoon',
+    highlights: [
+      'Colored rings show how much HP you, your allies and visible enemies had left at each moment. Select a tank for exact numbers.',
+      'Look for your platoon mates in amber on the map and in the allied list. Their trails use the same color.',
+      'Open Legend to hide HP rings. If the replay cannot confirm a tank’s HP, its ring stays hidden.',
+      'Visit Settings → About to see which data comes from Wargaming, XVM and Tomato.gg.',
+    ],
+  },
+  {
     version: '1.14.1',
     title: 'Follow a tank through the battle',
     highlights: [

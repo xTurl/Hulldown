@@ -25,9 +25,19 @@ const openExternal = (url: string) => window.api.openExternal(url);
       <button @click="openExternal('https://github.com/xTurl/Hulldown-releases/releases')">{{ $t('Releases ↗') }}</button>
       <button @click="openExternal('https://discord.gg/jFCBdcpzgD')">Discord ↗</button>
     </div>
+    <h3 class="font-semibold text-fg border-t border-line pt-4">{{ $t('Data sources and credits') }}</h3>
+    <dl class="sources text-muted">
+      <dt><button @click="openExternal('https://developers.wargaming.net/reference/all/wot/account/info/')">Wargaming ↗</button></dt>
+      <dd>{{ $t('Public player and tank statistics, vehicle details and World of Tanks news.') }}</dd>
+      <dt><button @click="openExternal('https://modxvm.com/en/wn8-expected-values/')">XVM ↗</button></dt>
+      <dd>{{ $t('Expected values for each tank used to calculate WN8.') }}</dd>
+      <dt><button @click="openExternal('https://tomato.gg/wnx')">Tomato.gg ↗</button></dt>
+      <dd>{{ $t('Expected values for each tank used to calculate WNX. We also use the published formula and colour scale.') }}</dd>
+    </dl>
+    <p class="text-muted">{{ $t('Hulldown calculates both ratings on your computer. It sends no player IDs or replays to XVM or Tomato.gg.') }}</p>
     <h3 class="font-semibold text-fg border-t border-line pt-4">{{ $t('Privacy and local data') }}</h3>
     <p class="text-muted">
-      {{ $t('Your replay files stay on this computer. Hulldown stores your profile, battle history and cached reports locally. It uses Wargaming for account and vehicle data, XVM and Tomato.gg for rating values and GitHub for updates.') }}
+      {{ $t('Your replays, profile, battle history and cached reports stay on this computer. Hulldown checks GitHub for updates.') }}
     </p>
     <p class="text-muted">
       {{ $t('Coaching runs locally. Clearing the WG cache or rescanning files preserves your reports. You can remove a legacy key separately in Data & privacy. Recovery backups may still contain the key.') }}
@@ -59,6 +69,12 @@ const openExternal = (url: string) => window.api.openExternal(url);
 </template>
 
 <style scoped>
+.sources { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; align-items: center; }
+.sources button { color: var(--gold); font-weight: 600; }
+@media (max-width: 760px) {
+  .sources { grid-template-columns: 1fr; gap: 0; }
+  .sources dd { margin-bottom: 8px; }
+}
 button {
   min-height: 44px;
 }

@@ -1,6 +1,6 @@
 import { computed, ref, type Ref } from 'vue';
 import type { BattleMap, MapPoint, VehicleContact } from '../../shared/types/battle-map';
-import { contactsAt, observationTrail, observationWindows, supportAt } from '../../shared/utils/replay-positions';
+import { contactsAt, healthAt, observationTrail, observationWindows, supportAt } from '../../shared/utils/replay-positions';
 import { contactLabels } from '../utils/contact-labels';
 
 export type MarkerId = number | string;
@@ -9,7 +9,7 @@ export interface ReplayTank extends VehicleContact {
   ally: boolean;
   windows: ReturnType<typeof observationWindows>;
 }
-export type TeamRow = ReplayTank & { sector?: string; distance?: number };
+export type TeamRow = ReplayTank & { sector?: string; distance?: number; hp?: ReturnType<typeof healthAt> };
 
 export function useReplayTracking(map: BattleMap, time: Ref<number>, end: number, position: Ref<MapPoint | undefined>) {
   const selected = ref<MarkerId>();
@@ -38,7 +38,7 @@ export function useReplayTracking(map: BattleMap, time: Ref<number>, end: number
     const green = (support.value?.vehicles ?? []).map(c => ({
       ...allies[c.index], x: c.x, y: c.y, sector: c.sector, distance: c.distance, gunBearing: c.gunBearing,
     }));
-    return new Map([...red, ...green].map(t => [t.id, t]));
+    return new Map([...red, ...green].map(t => [t.id, { ...t, hp: healthAt(t.health, time.value) }]));
   });
   const rows = computed<TeamRow[]>(() => tanks.map(t => active.value.get(t.id) ?? t));
   const labels = computed(() => {

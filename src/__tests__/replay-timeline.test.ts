@@ -3,7 +3,7 @@ import { analyseRecording, type Match, type Recording } from '../main/services/s
 import { contactLabels } from '../renderer/utils/contact-labels';
 import { replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
-import { contactsAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
+import { contactsAt, healthAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
 import { earlierPosition, replayTimeline } from '../shared/utils/replay-timeline';
 
 const match: Match = { accountId: 1, arenaId: '4', region: 'EU', playedAt: 0, tankKey: 'usa:test',
@@ -25,6 +25,54 @@ function mapFrom(data = recording()) {
 }
 
 describe('battle playback', () => {
+  it('uses the player’s verified loss chain and updates each vehicle at the hit, even between position samples', () => {
+    const data = recording();
+    data[3] = [[3.3, 900, 640], [3.3, 640, 410], [30, 410, 0]];
+    data[7] = { 2: [[0, 0, 0], [.5, 0, 0]] };
+    data[9] = { 2: [[0, 960], [.1, 671]], 16: [[1.8, 320], [2.12, 42], [2.3, null], [6.9, 21]] };
+    const run = () => analyseRecording(data, { ...match, damageReceived: 900 }, { bounds }, false, undefined, undefined, {
+      playerMaxHp: 900, enemies: new Map([[16, { ...tank, maxHp: 720 }]]),
+      allies: new Map([[2, { ...tank, maxHp: 960, platoon: true }]]),
+    })!;
+    const map = run();
+    expect(healthAt(map.health, 3.299)).toEqual({ current: 900, max: 900 });
+    expect(healthAt(map.health, 3.3)?.current).toBe(410);
+    expect(healthAt(map.health, 30)?.current).toBe(0);
+    const enemy = map.contacts![0].health;
+    expect(healthAt(enemy, 2.1)).toEqual({ current: 320, max: 720 });
+    expect(healthAt(enemy, 2.12)?.current).toBe(42);
+    expect(healthAt(enemy, 4)).toBeUndefined();
+    expect(healthAt(enemy, 7)?.current).toBe(21);
+    expect(map.allies![0].platoon).toBe(true);
+    expect(healthAt(map.allies![0].health, .2)?.current).toBe(671);
+    data[3][1][1] = 639;
+    expect(run().health).toBeUndefined();
+    expect(run().allies![0].health).toBeDefined();
+  });
+
+  it('never restores old HP over a missing sighting or guesses full health from maximum HP', () => {
+    const data = recording();
+    const read = () => analyseRecording(data, match, { bounds }, false, undefined, undefined, {
+      enemies: new Map([[16, { ...tank, maxHp: 1200 }]]),
+    })!.contacts![0];
+    expect(read().health).toBeUndefined();
+    data[9] = { 16: [[2.1, 835], [7.2, 777]] };
+    const hp = read().health;
+    expect(healthAt(hp, 2)).toBeUndefined();
+    expect(healthAt(hp, 2.1)?.current).toBe(835);
+    expect(healthAt(hp, 7.1)).toBeUndefined();
+    expect(healthAt(hp, 7.2)?.current).toBe(777);
+    for (const invalid of [1201, -1, 12.3, NaN]) {
+      data[9] = { 16: [[2, invalid]] };
+      expect(read().health).toBeUndefined();
+      expect(read().samples).toHaveLength(4);
+    }
+    data[9] = { 16: [[2, 835], [2.2, 900]] };
+    expect(read().health).toBeUndefined();
+    data[9] = { 16: [[2, 835], [1, 777]] };
+    expect(read().health).toBeUndefined();
+  });
+
   it('explains the initial jump even when the most damaging hit ends the recording', () => {
     const map = mapFrom();
     const reason = () => replayFocusReason(map, replayTimeline(map).focus);

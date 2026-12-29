@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.14.2
+
+### Battle timeline
+
+- Colored rings show the fraction of HP left on your tank, allies and visible enemies as you play or rewind a battle. Select a vehicle to see its current and maximum HP under the map.
+- A missing ring means the replay could not confirm the vehicle’s HP. Use **Legend → HP rings** to hide all rings without changing the gun pointers.
+- Your platoon mates appear in amber on the map and in the allied list. Follow one to see its trail in the same color. Platoon mates still count toward nearby support.
+
+### Settings
+
+- Open **Settings → About → Data sources and credits** for links to Wargaming, XVM and Tomato.gg and a short explanation of what each provides. Hulldown calculates WN8 and WNX on your computer.
+
 ## v1.14.1
 
 ### Battle timeline

@@ -1,7 +1,7 @@
-import type { BattleMap, MapPoint, TimedPoint, VehicleContact } from '../types/battle-map';
+import type { BattleMap, MapPoint, TimedPoint, VehicleContact, VehicleHealth } from '../types/battle-map';
 import { sectorOf } from './firing-position';
 
-function atOrBefore(samples: TimedPoint[], time: number) {
+function atOrBefore(samples: { time: number }[], time: number) {
   let lo = 0, hi = samples.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
@@ -9,6 +9,13 @@ function atOrBefore(samples: TimedPoint[], time: number) {
     else hi = mid;
   }
   return lo - 1;
+}
+
+export function healthAt(health: VehicleHealth | undefined, time: number) {
+  if (!health) return;
+  const { readings, max } = health;
+  const current = readings[atOrBefore(readings, time)]?.hp;
+  if (current != null) return { current, max };
 }
 
 export function playerAt(route: BattleMap['route'], time: number): (MapPoint & { gunBearing?: number }) | undefined {

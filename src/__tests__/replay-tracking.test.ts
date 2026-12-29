@@ -21,6 +21,32 @@ function fixture() {
 }
 
 describe('following vehicles during playback', () => {
+  it('keeps platoon members in allied support and updates HP only on visible markers, including on rewind', () => {
+    const enemy = vehicle([0, .25, .5, 2, 2.25]), ally = vehicle([0, .5, 1], .45);
+    enemy.health = { max: 1200, readings: [{ time: 0, hp: 1000 }, { time: .12, hp: 500 }, { time: 2, hp: 75 }] };
+    ally.platoon = true;
+    ally.health = { max: 900, readings: [{ time: 0, hp: 900 }] };
+    const map: BattleMap = {
+      status: 'ready', size: 1000, olderMap: false, shotsVerified: true, shots: [], incoming: [],
+      route: [[point(0), point(3)]], allies: [ally], contacts: [enemy],
+    };
+    const time = ref(.1);
+    const t = useReplayTracking(map, time, 3, computed(() => playerAt(map.route, time.value)));
+    t.selectTank(1);
+    expect(t.observation.value?.hp?.current).toBe(1000);
+    expect(t.labels.value.find(v => v.ally)).toMatchObject({ platoon: true, hp: { current: 900, max: 900 } });
+    t.toggleTeam(true);
+    expect(t.labels.value.some(v => v.platoon)).toBe(false);
+    expect(t.support.value?.nearby).toBe(1);
+    time.value = 1;
+    expect(t.observation.value).toBeUndefined();
+    expect(t.rows.value.find(v => !v.ally)?.hp).toBeUndefined();
+    time.value = 2;
+    expect(t.observation.value?.hp?.current).toBe(75);
+    time.value = .12;
+    expect(t.observation.value?.hp?.current).toBe(500);
+  });
+
   it('updates both gun pointers in place and clears the old bearing on reappearance', () => {
     const enemy = vehicle([0, .25, .5, 2, 2.25]), ally = vehicle([0, .5]);
     enemy.samples[0].gunBearing = 0;

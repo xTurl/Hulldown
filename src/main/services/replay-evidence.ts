@@ -68,27 +68,56 @@ function readRoster(results: unknown, roster: unknown, player: Personal) {
 }
 
 export type Opponents = Map<number, z.infer<typeof duel>>;
-export type RecordingTeam = Map<number, z.infer<typeof tank> & { until: number; destroyedAt?: number }>;
+export type RecordingTeam = Map<number, z.infer<typeof tank> & {
+  until: number; destroyedAt?: number; maxHp?: number; platoon?: boolean;
+}>;
 
-export interface RecordingTeams { enemies?: RecordingTeam; allies?: RecordingTeam }
+export interface RecordingTeams { enemies?: RecordingTeam; allies?: RecordingTeam; playerMaxHp?: number }
+
+const hpReport = z.object({ maxHealth: id.max(32767), damageReceived: count, health: z.int() });
+function reportedMaxHp(report: unknown) {
+  const row = hpReport.safeParse(report).data;
+  if (row && row.maxHealth - row.damageReceived === Math.max(0, row.health)) return row.maxHealth;
+}
+
+// Only the colour flag leaves the worker. A zero prebattleID means solo.
+function platoonMembers(players: unknown, rows: Map<number, Entry>, player: Personal) {
+  if (!object(players)) return;
+  const me = players[player.accountDBID];
+  if (!object(me) || me.team !== player.team || !id.safeParse(me.prebattleID).success) return;
+  const members = new Set<number>();
+  for (const [index, row] of rows) {
+    const p = players[row.accountDBID];
+    if (row.team === player.team && object(p) && p.team === player.team && p.prebattleID === me.prebattleID) {
+      members.add(index);
+    }
+  }
+  if (members.size === 2 || members.size === 3) return members;
+}
 
 // A position doesn't require a duel. Keep both teams separate from the player's route.
-export function recordingTeams(personal: unknown, owner: number, results: unknown, roster: unknown, duration: number): RecordingTeams | undefined {
+export function recordingTeams(personal: unknown, owner: number, results: unknown, roster: unknown, duration: number,
+  players?: unknown): RecordingTeams | undefined {
   const player = personalSchema.safeParse(personal).data;
-  if (!player || player.accountDBID !== owner) return;
+  if (!player || player.accountDBID !== owner || !object(results)) return;
   const matched = readRoster(results, roster, player);
   if (!matched) return;
+  const platoon = platoonMembers(players, matched.rows, player);
   const enemies: RecordingTeam = new Map(), allies: RecordingTeam = new Map();
   for (const [index, row] of matched.rows) {
     if (index === matched.own || index > 0xffffffff || row.lifeTime > duration) continue;
-    const tank = { ...row.tank, until: Math.min(player.lifeTime, row.lifeTime) };
+    const list = results[index];
+    const maxHp = Array.isArray(list) && reportedMaxHp(list[0]);
+    const tank = { ...row.tank, until: Math.min(player.lifeTime, row.lifeTime),
+      ...maxHp && { maxHp }, ...platoon?.has(index) && { platoon: true } };
     // A disconnected vehicle can have a short lifetime and still have HP.
     const loss = row.health <= 0 && row.lifeTime > 0 ? death.safeParse(row.info).data?.deathInfo : undefined;
     const destroyed = loss?.victimID === index && loss.killerID === row.killerID && row.lifeTime < player.lifeTime;
     const team = row.team === player.team ? allies : enemies;
     team.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
   }
-  return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined };
+  return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined,
+    playerMaxHp: reportedMaxHp(personal) };
 }
 
 function readDuels(details: unknown, rows: Map<number, Entry>, player: Personal) {

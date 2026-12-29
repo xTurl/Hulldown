@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { incomingContext, positionContext, sectorOf } from '../../shared/utils/firing-position';
-import { playerAt, separatedContacts, supportRadius } from '../../shared/utils/replay-positions';
+import { healthAt, playerAt, separatedContacts, supportRadius } from '../../shared/utils/replay-positions';
 import { balanceIn, flanksFor, openingFlankAxis, type Flank } from '../../shared/utils/replay-flanks';
 import { earlierPosition, replayTimeline, type ReplayEvent } from '../../shared/utils/replay-timeline';
 import { duration, number } from '../utils/format';
@@ -12,6 +12,7 @@ import ReplayLegend from './ReplayLegend.vue';
 import ReplayTeams from './ReplayTeams.vue';
 import ReplayTankIcon from './ReplayTankIcon.vue';
 import ReplayGun from './ReplayGun.vue';
+import ReplayHealth from './ReplayHealth.vue';
 import { tr } from '../i18n';
 import Icon from './Icon.vue';
 import ReplayField from './ReplayField.vue';
@@ -36,6 +37,7 @@ const playing = ref(false);
 const pickedEvent = shallowRef<ReplayEvent | undefined>(focus);
 const showFlanks = ref(true);
 const showGuns = ref(true);
+const showHealth = ref(true);
 const selectedFlank = ref<Flank['name']>();
 const hideManeuver = ref(false);
 const slider = ref<HTMLInputElement>();
@@ -49,6 +51,9 @@ const current = computed(() => pickedEvent.value?.time === time.value && pickedE
 const shot = computed(() => current.value?.kind === 'shot' ? shots[current.value.index] : undefined);
 const hit = computed(() => current.value?.kind === 'hit' ? incoming[current.value.index] : undefined);
 const position = computed(() => playerAt(route, time.value));
+const playerHp = computed(() => position.value && healthAt(map.health, time.value));
+const hpText = (hp: NonNullable<ReturnType<typeof healthAt>>) => number(hp.current) + '/' + number(hp.max) + ' HP';
+const teamColour = (tank: { ally: boolean; platoon?: boolean }) => tank.platoon ? 'platoon' : tank.ally ? 'green' : 'red';
 const { contacts, support, labels, rows, selected, hovered, tracked, observation, trace,
   earlier, later, selectTank, showAllies, showEnemies, toggleTeam } = useReplayTracking(map, time, end, position);
 const preview = computed(() => hovered.value != null && rows.value.find(row => row.id === hovered.value && row.sector));
@@ -240,29 +245,33 @@ const advice = computed(() => {
           <ReplayTactics :zones="showFlanks ? zones : []" :selected="selectedFlank" :player="position" :target="maneuver" />
           <g v-if="tracked && trace.length > 1" fill="none" stroke-linecap="round" stroke-linejoin="round">
             <polyline :points="trace.map(coords).join(' ')" stroke="#0c141b" stroke-width="6" />
-            <polyline :points="trace.map(coords).join(' ')" :stroke="tracked.ally ? '#83ffac' : '#ff827a'" stroke-width="3" />
+            <polyline :points="trace.map(coords).join(' ')" :class="teamColour(tracked)" stroke="var(--marker)" stroke-width="3" />
           </g>
           <g v-for="tank in labels" :key="tank.id" class="marker"
-            :class="{ ally: tank.ally, focused: tank.id === selected || tank.id === hovered, dim: observation && tank.id !== selected && tank.id !== hovered }"
+            :class="[teamColour(tank), { focused: tank.id === selected || tank.id === hovered, dim: observation && tank.id !== selected && tank.id !== hovered }]"
             @click="track(tank.id)" @mouseenter="hovered = tank.id" @mouseleave="hovered = undefined">
-            <title>{{ tank.name }} · {{ tank.sector }} · {{ $t('Track vehicle') }}</title>
+            <title>{{ [tank.name, tank.platoon && $t('Your platoon'), tank.sector, tank.hp && hpText(tank.hp), $t('Track vehicle')].filter(Boolean).join(' · ') }}</title>
             <g v-if="tank.offset" class="connector">
               <line :x1="tank.point.x" :y1="tank.point.y" :x2="tank.label.x" :y2="tank.label.y" />
               <circle :cx="tank.point.x" :cy="tank.point.y" r="4" />
             </g>
             <g :transform="'translate(' + tank.label.x + ' ' + tank.label.y + ')'">
-              <circle r="15" fill="transparent" />
-              <circle v-if="tank.id === selected || tank.id === hovered" r="15" stroke="#142330" stroke-width="5" fill="#122027a6" />
-              <circle v-if="tank.id === selected || tank.id === hovered" r="15" stroke="white" stroke-width="2.5" fill="none"
+              <circle r="16" fill="transparent" />
+              <circle v-if="tank.id === selected || tank.id === hovered" r="17.5" stroke="#142330" stroke-width="5" fill="#122027a6" />
+              <circle v-if="tank.id === selected || tank.id === hovered" r="17.5" stroke="white" stroke-width="2.5" fill="none"
                 :stroke-dasharray="tank.id === selected ? undefined : '5 3'" />
-              <ReplayTankIcon x="-14" y="-14" width="28" height="28" :type="tank.tankType" />
+              <ReplayHealth v-if="showHealth && tank.hp" :hp="tank.hp" />
+              <ReplayTankIcon x="-14" y="-14" width="28" height="28" :type="tank.tankType"
+                :transform="showHealth && tank.hp ? 'scale(.68)' : undefined" />
               <ReplayGun v-if="showGuns && tank.gunBearing != null" :bearing="tank.gunBearing" />
             </g>
           </g>
-          <g v-if="position" :transform="at(position)">
-            <circle r="12" fill="#10212a" stroke="#fff" stroke-width="2" />
+          <g v-if="position" :transform="at(position)" color="#68f7ee">
+            <title>{{ $t('You') }}{{ playerHp ? ' · ' + hpText(playerHp) : '' }}</title>
+            <ReplayHealth v-if="showHealth && playerHp" :hp="playerHp" />
+            <circle :r="showHealth && playerHp ? 9 : 12" fill="#10212a" stroke="#fff" stroke-width="2" />
             <circle r="7" fill="#68f7ee" />
-            <circle v-if="hit" r="17" stroke="#ff857d" stroke-width="4" fill="none" />
+            <circle v-if="hit" r="18" stroke="#ff857d" stroke-width="4" fill="none" />
             <ReplayGun v-if="showGuns && position.gunBearing != null" :bearing="position.gunBearing" color="#68f7ee" />
           </g>
         </ReplayField>
@@ -278,12 +287,12 @@ const advice = computed(() => {
             {{ $t('Go to start') }}
           </button>
         </div>
-        <div v-else-if="rows.length" class="tracking" :class="{ green: tracked?.ally, red: tracked && !tracked.ally }">
+        <div v-else-if="rows.length" class="tracking" :class="tracked && teamColour(tracked)">
           <template v-if="tracked">
             <ReplayTankIcon :type="tracked.tankType" />
             <div class="identity">
               <b :title="tracked.name">{{ tracked.id }} · {{ tracked.name }}</b>
-              <span v-if="observation">{{ observation.sector }}<template v-if="observation.distance != null"> · {{ number(Math.round(observation.distance)) }} m</template></span>
+              <span v-if="observation">{{ observation.sector }}<template v-if="observation.distance != null"> · {{ number(Math.round(observation.distance)) }} m</template><template v-if="observation.hp"> · {{ hpText(observation.hp) }}</template></span>
               <span v-else-if="tracked.destroyedAt != null && time >= tracked.destroyedAt">{{ $t('Destroyed') }} · {{ clock(tracked.destroyedAt) }}</span>
               <span v-else>{{ $t('No contact') }}<template v-if="later != null"> → {{ clock(later) }}</template></span>
             </div>
@@ -296,14 +305,15 @@ const advice = computed(() => {
             <button :aria-label="$t('Stop tracking')" :title="$t('Stop tracking')" @click="selected = undefined"><Icon name="close" /></button>
           </template>
           <span v-else-if="preview" class="note">
-            <b :class="preview.ally ? 'positive' : 'negative'">{{ preview.id }} · {{ preview.name }}</b>
+            <b :class="teamColour(preview)">{{ preview.id }} · {{ preview.name }}</b>
             {{ preview.sector }}<template v-if="preview.distance != null"> · {{ number(Math.round(preview.distance)) }} m</template>
+            <template v-if="preview.hp"> · {{ hpText(preview.hp) }}</template>
           </span>
           <span v-else class="note"><Icon name="coach" />{{ $t('Select a tank on the map or in the list to track it.') }}</span>
         </div>
         <div class="scrub">
           <div class="rail" aria-hidden="true">
-            <div v-if="tracked" class="windows" :class="tracked.ally ? 'green' : 'red'">
+            <div v-if="tracked" class="windows" :class="teamColour(tracked)">
               <span v-for="w in tracked.windows" :key="w.start" :style="{ left: percent(w.start), width: (Math.min(w.end, end) - w.start) / (end - start || 1) * 100 + '%' }" />
             </div>
             <div class="elapsed" :style="{ width: percent(time) }" />
@@ -323,7 +333,7 @@ const advice = computed(() => {
           <span class="time"><b>{{ clock(time) }}</b> / {{ clock(end) }}</span>
           <button class="btn" :aria-label="$t('Playback speed · {0}×', speed)" @click="speed = speed === 4 ? 1 : speed * 2">{{ speed }}×</button>
         </div>
-        <ReplayLegend v-model:show-guns="showGuns" :has-allies="!!map.allies" :has-enemies="!!map.contacts?.length"
+        <ReplayLegend v-model:show-guns="showGuns" v-model:show-health="showHealth" :has-allies="!!map.allies" :has-enemies="!!map.contacts?.length"
           :allies="showAllies" :enemies="showEnemies" @toggle="toggleTeam" />
       </div>
       <div class="review">
@@ -391,13 +401,13 @@ const advice = computed(() => {
 <style scoped>
 .playback { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); align-items: start; gap: 28px; }
 .player { width: min(100%, clamp(300px, calc(90vh - 272px), 515px)); margin-inline: auto; position: sticky; top: 88px; }
-.marker { cursor: pointer; color: #ff7771; --outline: #401318; filter: drop-shadow(0 1px 1px #000b); }
-.marker.ally { color: #85ffad; --outline: #0a3623; }
+.marker { cursor: pointer; color: var(--marker); filter: drop-shadow(0 1px 1px #000b); }
 .marker.dim { opacity: .63; }
 .marker.focused { filter: drop-shadow(0 1px 3px #000); }
 .connector { stroke: currentColor; fill: var(--outline); stroke-width: 2; }
-.green { --team: var(--good); }
-.red { --team: var(--bad); }
+.green { --team: var(--good); --marker: #85ffad; --outline: #0a3623; }
+.red { --team: var(--bad); --marker: #ff7771; --outline: #401318; }
+.platoon { --team: var(--gold); --marker: #ffb648; --outline: #492700; }
 .opening { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 10px;
   min-height: 46px; background: var(--gold-bg); font-size: 13px; line-height: 1.35; }
 .opening b { display: block; color: var(--gold); }
@@ -405,7 +415,8 @@ const advice = computed(() => {
 .tracking { display: flex; align-items: center; min-height: 46px; background: var(--sub); padding-left: 8px; }
 .tracking > svg { width: 26px; flex-shrink: 0; color: var(--team); }
 .identity { min-width: 0; flex: 1; padding-left: 8px; font-size: 13px; }
-.identity b { display: block; color: var(--team); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.tracking b { color: var(--team); }
+.identity b { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .identity span { color: var(--muted); }
 .tracking .note { display: flex; align-items: center; gap: 7px; margin-inline: auto; line-height: 1.25; padding-right: 6px; }
 .tracking button { display: grid; place-items: center; }

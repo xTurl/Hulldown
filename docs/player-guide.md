@@ -65,6 +65,8 @@ Drag the time slider or jump between events with the arrows. The speed button cy
 
 - Pick a key moment such as first contact, a change of position or a hit. **Watch the previous 5 s** plays the approach and pauses at the event. When Coach offers another firing position, compare the two shots and use **Back** to return.
 - Open **Legend** under the map for vehicle classes, routes and shot directions. Allies are green and enemies are red. A short line connects an offset icon to its actual position. The dashed circle marks 150 m around you. Hide either team on the map without changing the advice.
+- Your platoon mates are amber on the map and in the allied list. Their trail uses the same colour. The **Allies** switch includes your platoon, and nearby platoon mates count towards support.
+- The coloured ring around each marker shows the fraction of HP left at the selected time. Select a tank to see its current and maximum HP under the map. A missing ring means the replay could not confirm HP. You can turn off **HP rings** in **Legend**.
 - A small pointer beside a vehicle shows roughly where its gun was pointing at that moment. It disappears when the replay lacks a recent reading. A gun pointing your way does not prove the enemy was targeting you. Turn off **Gun directions** in **Legend** to hide the pointers.
 - Select a vehicle on the map or in the side-by-side lists. A white ring follows it through playback and seeking. The coloured trail shows up to 20 seconds of continuous movement. Letters for allies and numbers for enemies distinguish identical tanks in the lists. An allied count of 5/8 means five teammates have recorded positions out of eight with no confirmed loss.
 - Check **Entire replay** to pick a vehicle that is absent now. The coloured bar above the slider marks its recorded appearances. Use the arrows beside its name to revisit a sighting or skip to the next one. When updates stop, the marker and trail disappear. Tracking resumes automatically if the vehicle reappears. Select it again or press the cross beside its name to stop tracking.
@@ -124,6 +126,8 @@ The local reader supports the tested WoT EU 2.4.2.2 Random Battle garage report 
 ## Local data and privacy
 
 Replay files and analyses stay on your computer. The app contacts WG for public account and vehicle data and game news, XVM and Tomato.gg for rating values, and GitHub for updates. Coaching runs locally without prompts, AI credentials or usage checks.
+
+**Settings → About → Data sources and credits** links to Wargaming, XVM and Tomato.gg and explains what each provides.
 
 Under **Settings → Data & privacy**, you can clear downloaded WG statistics for the active account or rescan all files without erasing battle history. Clearing the cache preserves historical progress, archived advice, both rating tables and local results. A rescan cannot reconstruct files already removed from both the library and disk.
 

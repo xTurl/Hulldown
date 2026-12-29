@@ -71,6 +71,46 @@ afterEach(() => {
 });
 
 describe('replay coaching', () => {
+  it('only marks the recording player’s own platoon by roster slot, without exposing identifiers', () => {
+    const { personal, info, result } = fixture();
+    const players = {
+      [owner]: { team: 1, prebattleID: 36 },
+      1001: { team: 1, prebattleID: 36 },
+      1002: { team: 1, prebattleID: 36 },
+      1003: { team: 1, prebattleID: 39 },
+      1015: { team: 2, prebattleID: 36 },
+    };
+    const lookup = () => recordingTeams(personal, owner, result.vehicles, info, 500, players)!;
+    const marked = () => [...lookup().allies!].filter(([, t]) => t.platoon).map(([id]) => id);
+    expect(marked()).toEqual([2, 3]);
+    expect(lookup().enemies?.get(16)?.platoon).toBeUndefined();
+    expect(lookup().allies?.get(2)).toEqual({ key: 'usa:A1_Tank_1', tankId: 61, until: 299, platoon: true });
+    players[1003].prebattleID = 36;
+    expect(marked()).toEqual([]);
+    players[1003].team = 2;
+    players[1002].prebattleID = 0;
+    expect(marked()).toEqual([2]);
+    players[owner].prebattleID = 0;
+    expect(marked()).toEqual([]);
+  });
+
+  it('validates maximum HP separately from each track and ignores contradictory results', () => {
+    const { personal, info, result } = fixture();
+    const lookup = () => recordingTeams(personal, owner, result.vehicles, info, 500)!;
+    Object.assign(result.vehicles[2][0], { maxHealth: 1150, damageReceived: 1050 });
+    Object.assign(result.vehicles[17][0], { maxHealth: 1500, damageReceived: 1500, health: -20 });
+    expect(lookup().playerMaxHp).toBe(1700);
+    expect(lookup().allies?.get(2)?.maxHp).toBe(1150);
+    expect(lookup().enemies?.get(17)?.maxHp).toBe(1500);
+    Object.assign(result.vehicles[2][0], { maxHealth: 1151 });
+    Object.assign(result.vehicles[17][0], { maxHealth: '1500' });
+    personal.maxHealth++;
+    expect(lookup().playerMaxHp).toBeUndefined();
+    expect(lookup().allies?.get(2)).toBeDefined();
+    expect(lookup().allies?.get(2)?.maxHp).toBeUndefined();
+    expect(lookup().enemies?.get(17)?.maxHp).toBeUndefined();
+  });
+
   it('separates both teams and excludes the player, even without a duel', () => {
     const { personal, info, result, destroy } = fixture();
     const lookup = (account = owner) => recordingTeams(personal, account, result.vehicles, info, 500);
