@@ -18,7 +18,7 @@ cargo test --manifest-path scripts/replay-reader/Cargo.toml --locked
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C link-arg=--max-memory=201326592" \
   cargo build --manifest-path scripts/replay-reader/Cargo.toml --release --locked --target wasm32-unknown-unknown
 cp scripts/replay-reader/target/wasm32-unknown-unknown/release/hulldown_replay_reader.wasm assets/replay-reader.wasm
-npm test -- battle-map replay-timeline replay-coach incoming-fire rock-models
+npm test -- battle-map replay-timeline replay-tracking replay-tactics replay-coach incoming-fire rock-models
 ```
 
 When updating dependencies, check the normal and proc-macro dependencies for this target and update [the bundled notices](../../assets/replay-reader-NOTICES.txt). Keep the 192 MiB memory ceiling and the import-free ABI. Rebuild the desktop package and run the installer smoke test after changes.

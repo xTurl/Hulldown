@@ -54,7 +54,7 @@ function fail(version, missing) {
   console.error('  - src/shared/release-notes.ts  (RELEASE_NOTES entry)');
   console.error('  - CHANGELOG.md                 (## vX.Y.Z section)');
   console.error('');
-  console.error('See .cursor/skills/hulldown-release-notes/SKILL.md');
+  console.error('See the Releases section in docs/development.md');
   process.exit(1);
 }
 

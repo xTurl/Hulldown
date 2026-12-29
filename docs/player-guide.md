@@ -59,7 +59,9 @@ In the battle log, **Statistics** shows the recorded figures, credits and availa
 
 **Incoming hits** shows direct hits that cost you HP. A red arrow appears when a recorded enemy position and projectile agree with the hit. Compare that direction with your own recent shot. When the installed map matches the recording and provides a supported collision model, you can zoom in on a nearby rock. The marker identifies part of the rock. It cannot establish where your tank would have been safe. See [supported replay versions and limits](replay-evidence.md#movement-and-shot-locations).
 
-**Battle timeline** opens paused at a moment Coach picked for review. This can be near the end, for example when the last hit cost you the most HP. The note under the map explains the choice. Select **Go to start** to rewind to the first recorded position, then press **Play**. Switching tabs keeps your place.
+### Battle timeline
+
+The timeline opens paused at a moment Coach picked for review. This can be near the end, for example when the last hit cost you the most HP. The note under the map explains the choice. Select **Go to start** to rewind to the first recorded position, then press **Play**. Switching tabs keeps your place.
 
 Drag the time slider or jump between events with the arrows. The speed button cycles through 1×, 2× and 4×. Your trail stops at your current position. Playback covers your recorded route, which can end before the battle does.
 
@@ -136,3 +138,16 @@ Under **Settings → Data & privacy**, you can clear downloaded WG statistics fo
 If the settings file cannot be parsed, Setup offers to save a private copy named `config.json.<id>.bak` before rebuilding settings. That copy may contain a legacy credential. Removing a key changes only the active configuration. Keep backups private.
 
 [Diagnostics](diagnostics.md#storage-and-privacy) explains local event retention and manual exports. For privacy requests, send Krzysztof a private message on the [Hulldown Discord](https://discord.gg/jFCBdcpzgD). See the [privacy policy](https://hulldown.app/privacy/).
+
+### Profile files
+
+On Windows, paste `%APPDATA%\hulldown` into File Explorer. On Linux, open `~/.config/hulldown` or `$XDG_CONFIG_HOME/hulldown` if you set a custom configuration directory.
+
+| File | What it contains |
+|---|---|
+| `config.json` | Replay folder, player, region and settings. Older profiles and their backups may contain a Claude API key. |
+| `app-state.json` | The last version you acknowledged in **What's new**. |
+| `cache.db` | Battle history, progress, saved drills, archived reports and downloaded statistics. Deleting this file can permanently erase history. |
+| `diagnostics.jsonl`, `diagnostics-state.json` | Recent events, startup status and logging preferences. For support, [preview and save a diagnostic report](diagnostics.md#save-a-report). |
+
+To back up your history, close Hulldown and copy the whole profile folder to a private location. Keep a separate copy of the original `.wotreplay` files if you want to revisit the [battle timeline](#battle-timeline).

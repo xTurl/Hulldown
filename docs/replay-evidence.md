@@ -66,6 +66,8 @@ After [setting up the project](development.md#getting-started), run the tests on
 TZ=Europe/Warsaw npm test -- battle-map replay-parser replay-coach wot-cache local-results drill local-coach session-review
 ```
 
+For changes to the [battle timeline](#battle-timeline), run `npm test -- replay-timeline replay-tracking replay-tactics` to check playback, vehicle tracking, flank boundaries and support decisions. For changes to the [WebAssembly reader](../scripts/replay-reader/README.md), rebuild the bundled binary before running the map tests.
+
 - [R tests](../src/__tests__/replay-parser.test.ts) exercise simulated files and ownership checks. A 341-second match with 108 seconds alive returns 15 shots, 13 hits, 12 penetrations, 2,135 damage, 1,400 received, 790 blocked, 599 assisted and 2 spots. Appending a fictional first shot and position changes nothing. The final file read ends exactly at the second JSON boundary. Missing required personal statistics leave a pending result.
 - [G and C tests](../src/__tests__/wot-cache.test.ts) use synthetic binary values, IDs and rosters. They cover report matching, signed schema markers, counters, truncation and rejection of executable instructions.
 - [D](../src/__tests__/drill.test.ts), [L](../src/__tests__/local-coach.test.ts) and [S](../src/__tests__/session-review.test.ts) check scoring, individual observations, session bounds and late reports.

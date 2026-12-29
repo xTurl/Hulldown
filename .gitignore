@@ -99,11 +99,24 @@ out-test-raw/
 # Vite build output
 dist/
 
-# Claude Code
+# Local editor settings
+/.idea/
+/.vscode/
+
+# Local coding assistants
+/.agents/
+/.codex/
+/.cursor/
 CLAUDE.md
 .claude/
 
+# Local replays and battle history
+*.wotreplay
+cache.db
+cache.db-*
+
 # Local development credentials and caches
+/.aws/
 .wrangler/
 .dev.vars
 .dev.vars.*

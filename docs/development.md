@@ -1,6 +1,6 @@
 # Development guide
 
-[Documentation](README.md) · [Architecture](#architecture) · [Tests](#tests) · [Packaging](#packaging) · [Releases](#releases)
+[Documentation](README.md) · [Architecture](#architecture) · [Data flows](#data-flows) · [Migrations](#database-migrations) · [Translations](#translations) · [Tests](#tests) · [Packaging](#packaging) · [Releases](#releases)
 
 For a ready-to-run build, see [installation instructions for Windows and Linux](../README.md#installing-and-updating).
 
@@ -30,17 +30,48 @@ Hulldown keeps file access, SQLite and network clients in the main process. The 
 |---|---|
 | Desktop shell | [Main entry point](../src/main/index.ts) creates the window and sets navigation guards. [Forge configuration](../forge.config.ts) controls packaging and Electron fuses. |
 | IPC | [Handlers](../src/main/ipc/handlers.ts) and [Zod validators](../src/main/ipc/validators.ts) serve calls from the [preload bridge](../src/preload/index.ts). [Window types](../src/shared/types/global.d.ts) describe `window.api`. |
-| Interface | [Vue views](../src/renderer/views/), [routes](../src/renderer/router/index.ts) and [Pinia stores](../src/renderer/stores/) run without Node access. Tailwind provides styling. |
-| Storage | [Database and migrations](../src/main/services/db.ts) manage SQLite in the user data directory. [Repositories](../src/main/services/repos/) keep battle history and progress separate from downloaded statistics. |
-| Replay import | The [incremental scanner](../src/main/services/replay-scan.ts) calls the [replay parser](../src/main/services/replay-parser.ts) and checks for late results. [Replay evidence](replay-evidence.md) covers garage reports, vehicle counters and the on-demand map reader. |
-| Session and training | [Session review](../src/main/services/session-review.ts) selects local records. The [evaluator](../src/main/coach/insights.ts) ranks evidence for the [coach](../src/main/coach/local-coach.ts). [Drills](../src/main/services/drills.ts) store starting points and completed sets. |
-| Ratings | [Public sync](../src/main/services/public-stats.ts) refreshes player data and reference tables. Shared [WN8](../src/shared/utils/wn8.ts) and [WNX](../src/shared/utils/wnx.ts) calculations also power the [lab](wn8-lab.md). |
+| Interface | Register [Vue views](../src/renderer/views/) in the [router](../src/renderer/router/index.ts). [AppHeader](../src/renderer/components/AppHeader.vue) contains the main navigation. [Pinia stores](../src/renderer/stores/) hold shared state. |
+| Storage | [Repositories](../src/main/services/repos/) keep battle history and progress separate from downloaded statistics. See [profile files](player-guide.md#profile-files) and [database migrations](#database-migrations). |
 
-When adding an IPC channel, update the handler, preload, window types and [diagnostic policy](diagnostics.md#developer-checks) together. The [local coaching build guard](../scripts/local-coach-only.ts) rejects online analysis clients in desktop entry points. See [why the summaries use deterministic rules](local-language-model.md).
+The `@/` alias resolves to `src/` in the [main build](../vite.main.config.ts) and `src/renderer/` in the [renderer build](../vite.renderer.config.mts). The renderer also uses `@shared/` for `src/shared/`.
+
+### Data flows
+
+To trace a call, search for its channel across the preload bridge, handler and [diagnostic policy](diagnostics.md#developer-checks). For example, `rg -n 'session:review' src` connects `window.api.getSessionReview` to the main process. When adding a channel, validate inputs in the main process and update the bridge, window types and policy together.
+
+| Channel | How the data moves |
+|---|---|
+| `replays:scan` | The [scanner](../src/main/services/replay-scan.ts) writes [parsed replays](../src/main/services/replay-parser.ts) to SQLite in batches. It checks incomplete rows against garage reports, local counters and available [WG snapshots](../src/main/services/abandoned-backfill.ts). Use `window.api.scanReplays(true)` to revisit files while preserving history. See [recovery limits](replay-evidence.md#recovering-a-partial-random-result). |
+| `player:info`, `tanks:list` | [Public sync](../src/main/services/public-stats.ts) reads WG statistics and refreshes XVM and Tomato.gg reference tables. `cache:clear` clears downloaded WG statistics for the active player. |
+| `session:review`, `coach:evidence` | [Session review](../src/main/services/session-review.ts) selects records for the requested period. The [evaluator](../src/main/coach/insights.ts) ranks observations. The UI can request the underlying battles by ID. |
+| `battle:local-debrief`, `battle:map` | The [local coach](../src/main/coach/local-coach.ts) reads the saved report. The [map service](../src/main/services/battle-map.ts) starts a [worker](../src/main/services/spatial/worker.ts) that reads the original replay for the [timeline](replay-evidence.md#battle-timeline). |
+| `training:current` | [useGoal](../src/renderer/composables/useGoal.ts) sends the owner and action to [drills](../src/main/services/drills.ts). The service stores the starting point and completed attempts in `training_drills`. Opening a corrected report leaves the saved score intact. |
+| `coach:wn8-lab` | The [lab service](../src/main/services/wn8-lab.ts) groups full Random Battle reports by tank. The [simulator](../src/shared/utils/wn8-lab.ts) applies the [WN8 and WNX rules](wn8-lab.md) to that sample. |
+
+Coaching reads cached vehicle and rating data. The [build guard](../scripts/local-coach-only.ts) rejects online analysis clients in desktop entry points. See [why the summaries use deterministic rules](local-language-model.md).
+
+### Database migrations
+
+Append a migration to `MIGRATIONS` in [db.ts](../src/main/services/db.ts). Each array position corresponds to a SQLite `PRAGMA user_version` step. Keep existing positions stable so upgrades resume at the correct step.
+
+| Version | What to preserve when reading old profiles |
+|---|---|
+| 6 | One active drill per account and region. Import a legacy pin on first access and keep completed sets frozen. |
+| 7–8 | Region, correction timestamps and WN8 coverage can be missing on older rows. Use `vehicle_count` to distinguish combined Frontline totals from a single vehicle's result. |
+| 9–10 | `local_details` stores inferred details separately from measured results. `replay_evidence` holds evidence extracted from the recording. Keep estimates out of drill scoring. |
+| 11 | The legacy `wnx` field held WN8 plus assistance. Read Tomato.gg WNX from `tomato_wnx` with `wnx_rated_battles` for coverage. Older snapshots can lack both. |
+
+Exercise the migrations in [session review tests](../src/__tests__/session-review.test.ts) and the [replay upgrade test](../src/__tests__/replay-upgrade.test.ts) with `npm test -- session-review replay-upgrade`.
+
+### Translations
+
+Use `$t` in Vue templates and [`tr`](../src/renderer/i18n/index.ts) in renderer code. The [shared translator](../src/shared/i18n/index.ts) looks up the English text in [pl.json](../src/shared/i18n/pl.json) and falls back to English. When changing a phrase, update its key and Polish translation together. Preserve numbered placeholders such as `{0}` and keep imported names and stored identifiers unchanged.
+
+Run `npm test -- language release-notes` to check language switching and translated release notes.
 
 ## Tests
 
-Run these checks from the repository root. The [CI workflow](../.github/workflows/ci.yml) runs them on pushes and pull requests to `main`.
+Run checks from the repository root. During development, pass one or more filename filters to Vitest. For example, `npm test -- drill-history` runs the drill history tests. The [CI workflow](../.github/workflows/ci.yml) runs the full set of checks on pushes and pull requests to `main`.
 
 ```sh
 npm run lint
@@ -73,7 +104,8 @@ TZ=America/Los_Angeles npm test
 | `npm run make` | Run the platform maker. Forge uses Squirrel for Windows, a [streaming ZIP writer](../scripts/linux-zip.ts) for Linux and a ZIP maker for macOS. Published builds target Windows and Linux x64. |
 | `npm run make:windows` | Build and check the x64 Windows installer. |
 | `npm run make:linux` | Build and check the x64 Linux ZIP without a system ZIP command. |
-| `npm run test:linux-install` | Install the latest local ZIP in a temporary home, exercise the interface, reinstall and verify saved history. |
+| `npm run test:linux-install` | Install the ZIP matching the version in `package.json` in a temporary home, exercise the interface, reinstall and verify saved history. |
+| `npm run make:deb` | Build an optional Debian package with `dpkg` and `fakeroot`. The default makers skip this target. |
 
 Both platform-specific make commands require a configured WG ID or the QA value. [Package checks](../scripts/check-windows-build.mjs) verify the embedded ID, local analysis channels and map reader, and check bundled scripts for online analysis clients.
 
@@ -85,6 +117,17 @@ npm run make:linux && npm run test:linux-install
 
 The test uses a synthetic replay and a temporary profile. It covers setup, recovery from an invalid path, battle details, the library, tanks, trends, the WN8 / WNX lab, Monitor and Settings. It then reinstalls the app and checks saved history. No personal profile or live API results are needed.
 
+### Installer dependencies
+
+When upgrading Forge or a maker, check the overrides and `allowScripts` in [package.json](../package.json).
+
+- [Forge](../forge.config.ts) copies the target platform's SQLite prebuild to `resources/node_modules/better-sqlite3/build/Release/better_sqlite3.node`. Keep that path in sync with [db.ts](../src/main/services/db.ts) and the [Linux installer](../scripts/install-linux.sh).
+- The `@electron/rebuild@4.2.1` override selects node-gyp 13 for tar 8 support. Recheck it when upgrading Forge. The npm 12 script policy uses supplied binaries for SQLite and esbuild and allows the pinned Windows maker to select its 7-Zip binaries.
+- `electron-installer-common` and `electron-winstaller` use the project's ASAR version. The local [glob](../scripts/installer-glob/index.cjs) and [rimraf](../scripts/installer-rimraf/index.cjs) adapters supply the callback APIs expected by the Debian installer and Windows staging cleanup. Keep the matching devDependencies so npm resolves the local paths from the project root. Retire each adapter and override when its consumer no longer needs it.
+- The [Linux ZIP writer](../scripts/linux-zip.ts) preserves Unix permissions and symlinks. [Squirrel startup](../src/main/squirrel-startup.ts) handles Windows installer events.
+
+Run `npm test -- desktop-package` to check binary selection, archive metadata and staging cleanup. Verify both platform makers with the [build workflows](#releases).
+
 ## Releases
 
 The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/workflows/build-linux.yml) build workflows accept manual runs and pushes to `qa/desktop-*` branches. Those QA branches use the `offline-qa` application ID.
@@ -92,6 +135,11 @@ The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/wor
 - Windows runs a clean install and an upgrade from the pinned 1.12.2 installer on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history.
 - Linux checks the ZIP, desktop launcher, repeat installation and history after a restart.
 
-For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Prepare the [changelog](../CHANGELOG.md) and [in-app release notes](../src/shared/release-notes.ts) for the target version. For example, `npm run check:release-docs -- --next patch` validates an upcoming patch. Use `minor` or `major` for the corresponding version bump.
+For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Before bumping the version, prepare both sets of release notes.
+
+1. Move completed items from `## Unreleased` into a new `## vX.Y.Z` section in the [changelog](../CHANGELOG.md).
+2. Add the newest entry at the top of [`RELEASE_NOTES`](../src/shared/release-notes.ts). Use `X.Y.Z` without the `v`, a short title and two to five highlights for players. Keep technical details in the changelog.
+3. [Translate](#translations) the title and highlights for the [What's new dialog](../src/renderer/components/WhatsNewModal.vue). Add the previous and upcoming version pair to the [release notes test](../src/__tests__/release-notes.test.ts). Run `npm test -- release-notes whats-new-handler`.
+4. Run `npm run check:release-docs -- --next patch` for an upcoming patch. Use `minor` or `major` for the corresponding version bump. The release hook checks both files again after the bump.
 
 The maintainer runs `npm run release` on `main` to bump the version and create a tag with [release-it](../.release-it.json). On a version tag, the [release workflow](../.github/workflows/release.yml) waits for both platform checks, verifies the version and publishes the tested Windows installer, Linux ZIP, SHA-256 checksums and release notes together to [Hulldown-releases](https://github.com/xTurl/Hulldown-releases/releases).
