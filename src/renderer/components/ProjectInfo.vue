@@ -28,11 +28,11 @@ const openExternal = (url: string) => window.api.openExternal(url);
     <h3 class="font-semibold text-fg border-t border-line pt-4">{{ $t('Data sources and credits') }}</h3>
     <dl class="sources text-muted">
       <dt><button @click="openExternal('https://developers.wargaming.net/reference/all/wot/account/info/')">Wargaming ↗</button></dt>
-      <dd>{{ $t('Public player and tank statistics, vehicle details and World of Tanks news.') }}</dd>
+      <dd>{{ $t('Public player and tank statistics, vehicle details, equipment and perk icons, and World of Tanks news.') }}</dd>
       <dt><button @click="openExternal('https://modxvm.com/en/wn8-expected-values/')">XVM ↗</button></dt>
       <dd>{{ $t('Expected values for each tank used to calculate WN8.') }}</dd>
       <dt><button @click="openExternal('https://tomato.gg/wnx')">Tomato.gg ↗</button></dt>
-      <dd>{{ $t('Expected values for each tank used to calculate WNX. We also use the published formula and colour scale.') }}</dd>
+      <dd>{{ $t('Expected values, formula and colour scale for WNX. The built-in guides also use EU equipment and crew perk statistics.') }}</dd>
     </dl>
     <p class="text-muted">{{ $t('Hulldown calculates both ratings on your computer. It sends no player IDs or replays to XVM or Tomato.gg.') }}</p>
     <h3 class="font-semibold text-fg border-t border-line pt-4">{{ $t('Privacy and local data') }}</h3>

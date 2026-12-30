@@ -4,7 +4,8 @@ import { uiEvent } from '../diagnostics';
 import { locale, tr } from '../i18n';
 import Icon from '../components/Icon.vue';
 import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { onBeforeRouteLeave, useRouter } from 'vue-router';
+import { tankGuides } from '../data/tank-setups';
 import type { ReplayTankStat, Tank, TankComparison } from '../../shared/types';
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { DAY } from '../../shared/utils/time';
@@ -19,6 +20,17 @@ import {
 } from '../utils/tankMetrics';
 
 const store = useTanksStore();
+const router = useRouter();
+// Keep the built-in guides reachable without a matching career or local replay.
+const guides = Object.entries(tankGuides).flatMap(([id, guide]) => guide ? [{ id, name: guide.name }] : [])
+  .sort((a, b) => vehicleNames.compare(a.name, b.name));
+function openGuide(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const id = select.value;
+  select.value = '';
+  if (id) void router.push({ path: '/tanks/' + id, query: { tab: 'setup' } });
+}
+
 const modes = ['Career', 'Recent', 'Damage drops'] as const;
 type Mode = typeof modes[number];
 const mode = ref<Mode>('Career');
@@ -220,6 +232,10 @@ function rating(row: Row, key: Column) {
         </div>
       </div>
       <div class="tools">
+        <select class="field guide-picker" :aria-label="$t('Equipment and crew')" @change="openGuide">
+          <option value="" disabled selected>{{ $t('Equipment and crew') }}</option>
+          <option v-for="guide of guides" :key="guide.id" :value="guide.id">{{ guide.name }}</option>
+        </select>
         <button class="btn" :disabled="busy" @click="refresh">{{ busy ? $t('Loading…') : $t('Refresh') }}</button>
         <RouterLink class="btn primary" to="/compare">{{ $t('Compare WG careers') }}</RouterLink>
       </div>
@@ -357,6 +373,7 @@ function rating(row: Row, key: Column) {
 .collection { display: flex; flex-direction: column; height: 100%; min-height: 490px; padding-bottom: 1rem; }
 .collection .page-head { margin-bottom: .5rem; }
 .collection h2 { margin-right: 1rem; }
+.guide-picker { max-width: 205px; }
 .classes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin-top: 1rem; }
 .classes button { position: relative; display: flex; align-items: center; gap: .55rem; background: var(--card); padding: .7rem .95rem .85rem; text-align: left; font-weight: 700; }
 .classes button:hover, .classes button[aria-pressed=true] { color: var(--gold); background: var(--gold-bg); }

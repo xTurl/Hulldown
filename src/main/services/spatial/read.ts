@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BattleMapResult } from '../../../shared/types/battle-map';
-import { replayDate, regionFromServer } from '../replay-parser';
-import { recordingTeams, recordingOpponents, type RecordingTeam } from '../replay-evidence';
+import { normalizeMapName } from '../../../shared/utils/mapNames';
+import { battleTypeLabel, replayDate, regionFromServer } from '../replay-parser';
+import { recordingTeams, recordingOpponents, startingTeams, type RecordingTeam } from '../replay-evidence';
 import { analyseRecording, type Match, type Recording } from './analysis';
 import { withMap } from './map-files';
 
@@ -10,6 +11,7 @@ export interface MapRequest {
   dir: string;
   filename?: string;
   match: Match;
+  garage?: { mapName: string; battleType: string; survived: boolean };
 }
 
 function readSmall(file: string, limit: number) {
@@ -34,19 +36,31 @@ function candidates({ dir, filename, match }: MapRequest) {
 }
 
 function source(request: MapRequest) {
-  const { dir, match } = request;
+  const { dir, match, garage } = request;
   for (const name of candidates(request)) {
     try {
       const file = readSmall(path.join(dir, name), 16 * 1024 * 1024);
-      if (file.readUInt32LE(4) !== 2) continue;
+      const blocks = file.readUInt32LE(4);
+      if (blocks !== 2 && !(blocks === 1 && garage)) continue;
       const offset = 12 + file.readUInt32LE(8);
-      const end = offset + 4 + file.readUInt32LE(offset);
-      if (end + 8 >= file.length) continue;
+      if (offset + 8 >= file.length) continue;
       const header = JSON.parse(file.toString('utf8', 12, offset));
       if (typeof header?.serverName !== 'string' || typeof header.dateTime !== 'string' ||
           (header.playerID !== match.accountId && header.playerID !== 0) || regionFromServer(header.serverName) !== match.region ||
           replayDate(header.dateTime) !== match.playedAt || header.playerVehicle !== match.tankKey ||
           header.battleType !== 1 || typeof header.mapName !== 'string') continue;
+      const setup = { file, map: header.mapName, standard: header.gameplayID === 'ctf', version: header.clientVersionFromExe,
+        build: header.clientVersionFromXml, resumed: header.playerID === 0 };
+      if (blocks === 1 && garage) {
+        if (setup.resumed || typeof header.mapDisplayName !== 'string' || typeof header.gameplayID !== 'string' ||
+            normalizeMapName(header.mapDisplayName) !== garage.mapName ||
+            battleTypeLabel(header.gameplayID) !== garage.battleType) continue;
+        const roster = startingTeams(header.vehicles, header.playerName, match.tankKey, match.lifeTime);
+        if (!roster) continue;
+        return { ...setup, ...roster, garage, opponents: undefined, unseen: undefined };
+      }
+      const end = offset + 4 + file.readUInt32LE(offset);
+      if (end + 8 >= file.length) continue;
       const block = JSON.parse(file.toString('utf8', offset + 4, end).replace(
         /("arenaUniqueID"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"',
       ));
@@ -67,8 +81,7 @@ function source(request: MapRequest) {
       const report = result.personal[personal[0]];
       const opponents = recordingOpponents(report, match.accountId, result.vehicles, roster);
       const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration, result.players);
-      return { file, id, map: header.mapName, standard: header.gameplayID === 'ctf', version: header.clientVersionFromExe, build: header.clientVersionFromXml,
-        resumed: header.playerID === 0, opponents, teams, unseen: report.damageReceivedFromInvisibles };
+      return { ...setup, id, opponents, teams, unseen: report.damageReceivedFromInvisibles, garage: undefined };
     } catch { /* a missing or rewritten replay must never replace a report */ }
   }
 }
@@ -111,7 +124,7 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
   } catch { /* No terrain conclusions across unknown builds. */ }
   try {
     return withMap(request.dir, map, data => {
-      const result = analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams);
+      const result = analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams, replay.garage);
       if (result && !olderMap && replay.standard && data.bases) result.bases = data.bases;
       return result;
     }) ?? { status: 'unsupported' };

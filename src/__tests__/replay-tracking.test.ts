@@ -34,9 +34,9 @@ describe('following vehicles during playback', () => {
     const t = useReplayTracking(map, time, 3, computed(() => playerAt(map.route, time.value)));
     t.selectTank(1);
     expect(t.observation.value?.hp?.current).toBe(1000);
-    expect(t.labels.value.find(v => v.ally)).toMatchObject({ platoon: true, hp: { current: 900, max: 900 } });
+    expect(t.markers.value.find(v => v.ally)).toMatchObject({ platoon: true, hp: { current: 900, max: 900 } });
     t.toggleTeam(true);
-    expect(t.labels.value.some(v => v.platoon)).toBe(false);
+    expect(t.markers.value.some(v => v.platoon)).toBe(false);
     expect(t.support.value?.nearby).toBe(1);
     time.value = 1;
     expect(t.observation.value).toBeUndefined();
@@ -57,17 +57,41 @@ describe('following vehicles during playback', () => {
       route: [[point(0), point(3)]], allies: [ally], contacts: [enemy],
     };
     const time = ref(0);
-    const { labels } = useReplayTracking(map, time, 3, computed(() => undefined));
-    const red = () => labels.value.find(v => v.id === 1)!;
-    const start = red().label;
+    const { markers } = useReplayTracking(map, time, 3, computed(() => undefined));
+    const red = () => markers.value.find(v => v.id === 1)!;
+    const start = red().x;
     expect(red().gunBearing).toBe(0);
-    expect(labels.value.find(v => v.id === 'A')?.gunBearing).toBe(245);
+    expect(markers.value.find(v => v.id === 'A')?.gunBearing).toBe(245);
     time.value = .25;
-    expect(red()).toMatchObject({ label: start, gunBearing: 90 });
+    expect(red()).toMatchObject({ x: start, gunBearing: 90 });
     time.value = 1;
-    expect(labels.value).toEqual([]);
+    expect(markers.value).toEqual([]);
     time.value = 2;
     expect(red().gunBearing).toBeUndefined();
+  });
+
+  it('keeps overlapping icons on their tracks, independently of selection, zoom targets and team switches', () => {
+    const enemy = vehicle([0, .25, .5]), ally = vehicle([0, .5, 1]);
+    enemy.samples[1].x = .41;
+    ally.samples[1].x = .42;
+    const map: BattleMap = {
+      status: 'ready', size: 1000, olderMap: false, shotsVerified: true, shots: [], incoming: [],
+      route: [[point(0), point(1)]], allies: [ally], contacts: [enemy],
+    };
+    const time = ref(.125);
+    const t = useReplayTracking(map, time, 1, computed(() => playerAt(map.route, time.value)));
+    for (const marker of t.markers.value) expect(marker.x).toBeCloseTo(.405);
+    // Tactical data still uses the latest observation.
+    expect(t.contacts.value[0].x).toBe(.4);
+    expect(t.support.value?.vehicles[0].x).toBe(.4);
+    t.selectTank(1);
+    expect(t.markers.value.at(-1)?.id).toBe(1);
+    t.toggleTeam(true);
+    expect(t.markers.value[0].x).toBeCloseTo(.405);
+    time.value = .25;
+    expect(t.markers.value[0].x).toBe(.41);
+    time.value = 0;
+    expect(t.markers.value[0].x).toBe(.4);
   });
 
   it('pins the same roster slot through a gap, a rewind and another tank of the same model', () => {
@@ -79,7 +103,7 @@ describe('following vehicles during playback', () => {
     t.time.value = 1.4;
     expect(t.trace.value.map(p => p.time)).toEqual([1, 1.25]);
     t.time.value = 2;
-    expect(t.labels.value.map(v => v.id)).toEqual([2]);
+    expect(t.markers.value.map(v => v.id)).toEqual([2]);
     expect(t.tracked.value?.id).toBe(1);
     expect(t.observation.value).toBeUndefined();
     expect(t.trace.value).toEqual([]);
@@ -103,7 +127,7 @@ describe('following vehicles during playback', () => {
     expect(t.tracked.value?.id).toBe(1);
     t.time.value = .2;
     expect(t.support.value?.nearby).toBe(1);
-    expect(t.labels.value).toEqual([]);
+    expect(t.markers.value).toEqual([]);
     t.selectTank('B');
     expect(t.showAllies.value).toBe(true);
     expect(t.observation.value?.id).toBe('B');
@@ -114,7 +138,7 @@ describe('following vehicles during playback', () => {
     expect(t.tracked.value).toBeUndefined();
     t.toggleTeam(false);
     expect(t.contacts.value).toHaveLength(1);
-    expect(t.labels.value).toEqual([]);
+    expect(t.markers.value).toEqual([]);
     expect(t.selectTank(2)).toBe(2);
     expect(t.showEnemies.value).toBe(true);
   });

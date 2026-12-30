@@ -18,21 +18,33 @@ export function healthAt(health: VehicleHealth | undefined, time: number) {
   if (current != null) return { current, max };
 }
 
+// Only call inside a continuous segment. Interpolate the drawing coordinates,
+// never the evidence used for support counts, distances, HP or gun direction.
+function between(a: TimedPoint, b: TimedPoint, time: number): MapPoint {
+  const fraction = (time - a.time) / (b.time - a.time);
+  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction };
+}
+
 export function playerAt(route: BattleMap['route'], time: number): (MapPoint & { gunBearing?: number }) | undefined {
   const part = route.findLast(segment => segment[0].time <= time);
   if (!part || part.at(-1)!.time < time) return;
   const i = atOrBefore(part, time);
   const a = part[i], b = part[i + 1];
   if (!b || time === a.time) return a;
-  const fraction = (time - a.time) / (b.time - a.time);
-  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction,
-    gunBearing: time - a.time <= .65 ? a.gunBearing : undefined };
+  return { ...between(a, b, time), gunBearing: time - a.time <= .65 ? a.gunBearing : undefined };
 }
 
 export const enemyGap = .35, allyGap = .65;
 export function continuous(a: TimedPoint, b: TimedPoint, size: number, maxGap = enemyGap) {
   const dt = b.time - a.time;
   return dt > 0 && dt <= maxGap && Math.hypot(a.x - b.x, a.y - b.y) * size <= 12 + 45 * dt;
+}
+
+export function markerAt(tank: VehicleContact, time: number, size: number, ally: boolean) {
+  if (tank.destroyedAt != null && time >= tank.destroyedAt) return;
+  const i = atOrBefore(tank.samples, time);
+  const a = tank.samples[i], b = tank.samples[i + 1];
+  if (a && b && continuous(a, b, size, ally ? allyGap : enemyGap)) return between(a, b, time);
 }
 
 // A visible interval includes its first observation and excludes the last.

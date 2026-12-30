@@ -9,6 +9,7 @@ export const policy = {
   'player:info': 'network',
   'tanks:list': 'network',
   'tanks:details': 'network',
+  'tanks:setup-icons': 'network',
   'tanks:saved-tips': 'data',
   'tanks:local-tips': 'data',
   'battle:local-debrief': 'data',

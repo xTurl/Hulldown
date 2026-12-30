@@ -1,4 +1,5 @@
 import type { SESSION_DAYS } from '../utils/periods';
+import type { TankSetup } from './tank-setup';
 
 export interface UpdateInfo {
   version: string;
@@ -218,6 +219,7 @@ export interface TankAdvice {
 }
 
 export interface TankDetails extends Tank {
+  setup?: TankSetup;
   updatedAt?: number;
   stale?: boolean;
   mapStats: MapStat[];

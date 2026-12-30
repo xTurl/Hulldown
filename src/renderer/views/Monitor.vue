@@ -3,13 +3,12 @@ import { language } from '../i18n';
 import { battleStatus } from '../utils/battleStatus';
 import { computed, ref, shallowRef } from 'vue';
 import { uiEvent } from '../diagnostics';
-import { useBattleSelection } from '../composables/useBattleSelection';
 import type { SessionReview } from '../../shared/types';
 import { normalizeMapName } from '../../shared/utils/mapNames';
 import { clock, date, number } from '../utils/format';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { useScanStore } from '../stores/scan';
-import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import { useBattleStore } from '../stores/battle';
 import BattleSpotlight from '../components/BattleSpotlight.vue';
 import WnxValue from '../components/WnxValue.vue';
 import NextBattle from '../components/NextBattle.vue';
@@ -21,7 +20,7 @@ const review = shallowRef<SessionReview | null>(null);
 const scan = useScanStore();
 const latest = computed(() => review.value?.rows[0]);
 const message = ref('');
-const selected = useBattleSelection(review);
+const { openBattle } = useBattleStore();
 const details = ref(false);
 const previous = ref(false);
 const changed = ref(false);
@@ -84,16 +83,16 @@ useBattlesInvalidation(load);
           monitor
           :class="{ changed }"
           @animationend="changed = false"
-          @open="selected = $event"
+          @open="openBattle"
         >
           <button v-if="review.rows.length > 1" class="action" @click="previous = true">
             {{ $t('Previous battles (') }}{{ review.rows.length - 1 }})
           </button>
         </BattleSpotlight>
-        <NextBattle :review="review" monitor @open="selected = $event" />
+        <NextBattle :review="review" monitor @open="openBattle" />
       </div>
       <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
-        <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="selected = b">
+        <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="openBattle(b)">
           <span>{{ clock.format(b.playedAt) }} · {{ normalizeMapName(b.mapName) }} · {{ b.tankName }}</span>
           <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
           <span v-if="b.result !== 'incomplete'"
@@ -127,7 +126,6 @@ useBattlesInvalidation(load);
       <h3>{{ review ? $t('Waiting for a Random Battle') : $t('Reading your session…') }}</h3>
       <router-link class="action" to="/settings">{{ $t('Check replay settings') }}</router-link>
     </div>
-    <BattleDebriefModal v-if="selected" :battle="selected" @close="selected = null" />
   </div>
 </template>
 <style scoped>

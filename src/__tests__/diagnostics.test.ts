@@ -56,6 +56,7 @@ it.each([
   ['.coach-availability', '', 'coach-help'],
   ['', '[data-battle-report]', 'stats'],
   ['.coach-report', '[data-battle-report]', 'coach'],
+  ['', '[data-battle-report].timeline', 'map'],
   ['', '[data-drill]', 'training'],
 ])('distinguishes problem markers in %s %s as %s without exposing dialog text', async (content, marker, modal) => {
   const log = start();
@@ -66,7 +67,8 @@ it.each([
   };
   vi.stubGlobal('document', {
     documentElement: { lang: 'pl', dataset: { theme: 'dark' } },
-    querySelectorAll: () => [dialog],
+    querySelectorAll: () => marker.startsWith('[data-battle-report]') ? [] : [dialog],
+    querySelector: (selector: string) => selector === '[data-battle-report]' ? dialog : null,
   });
   vi.stubGlobal('innerWidth', 960);
   vi.stubGlobal('innerHeight', 540);
@@ -114,7 +116,7 @@ it('links a player menu error to the failed sync after later scans and keeps onl
   await expect(trace('player:info', () => { throw error; })).rejects.toBe(error);
   diag('ui', 'player-loaded', 'error');
   await trace('replays:scan', () => ({}));
-  vi.stubGlobal('document', { documentElement: { lang: 'pl', dataset: {} }, querySelectorAll: () => [] });
+  vi.stubGlobal('document', { documentElement: { lang: 'pl', dataset: {} }, querySelectorAll: () => [], querySelector: () => null });
   vi.stubGlobal('innerWidth', 960);
   vi.stubGlobal('innerHeight', 540);
   vi.stubGlobal('devicePixelRatio', 1);

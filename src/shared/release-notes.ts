@@ -10,6 +10,17 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.15.0',
+    title: 'Choose your equipment and plan crew training',
+    highlights: [
+      'Open Tanks → Equipment and crew for 30 offline guides. Compare two setups and see their average damage and assistance in EU battles.',
+      'Follow the perk order for each crew member. Highlighted rows show what to train in parallel for a second role.',
+      'Each battle now has its own page. Switch between Statistics and Coach without losing your selected shot.',
+      'Scroll to zoom in up to 8× and drag to move the map. Jump from a shot or incoming hit straight to the timeline.',
+      'Left early? Keep the replay and open the final result in the WoT garage. Coach can recover your route and shots when the two match.',
+    ],
+  },
+  {
     version: '1.14.2',
     title: 'Check remaining HP and find your platoon',
     highlights: [

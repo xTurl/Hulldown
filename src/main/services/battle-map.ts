@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { BattleMapResult } from '../../shared/types/battle-map';
+import { canReadBattleMap } from '../../shared/utils/training';
 import { getBattleByArenaId } from './repos/battles-repo';
 import { indexedReplay } from './replay-parser';
 import type { MapRequest } from './spatial/read';
@@ -18,8 +19,7 @@ let active: { cancel: () => void; worker: Worker; key: string; result: Promise<B
 export async function getBattleMap(config: AppConfig, arenaId: string): Promise<BattleMapResult> {
   const { accountId, region, replaysDir: dir } = config;
   const b = getBattleByArenaId(accountId, arenaId, region);
-  if (!dir || !b || b.source !== 'replay' || b.bonusType !== 1 || b.statsEstimated || b.result === 'incomplete' ||
-      (b.vehicleCount ?? 1) > 1 || b.lifeTime <= 0 || b.lifeTime > b.duration) {
+  if (!dir || !b || !canReadBattleMap(b)) {
     diag('map','ineligible','skip');
     return { status: 'missing' };
   }
@@ -27,7 +27,8 @@ export async function getBattleMap(config: AppConfig, arenaId: string): Promise<
   const { playedAt, tankKey, damageReceived, shots, duration, lifeTime } = b;
   const type = getVehicle(b.tankId ?? resolveTankId(tankKey, b.tankName))?.type;
   const request: MapRequest = {
-    dir, filename: indexedReplay(dir, accountId, region, arenaId),
+    dir, filename: indexedReplay(dir, accountId, region, arenaId, b.source === 'report' ? playedAt : undefined),
+    garage: b.source === 'report' ? { mapName: b.mapName, battleType: b.battleType, survived: b.survived } : undefined,
     match: { accountId, region, arenaId, playedAt, tankKey, damageReceived, shots, duration, lifeTime,
       directFire: directFire({ tankType: type }) },
   };

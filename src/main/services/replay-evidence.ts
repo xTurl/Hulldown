@@ -68,11 +68,42 @@ function readRoster(results: unknown, roster: unknown, player: Personal) {
 }
 
 export type Opponents = Map<number, z.infer<typeof duel>>;
-export type RecordingTeam = Map<number, z.infer<typeof tank> & {
+export type RecordingTeam = Map<number, {
+  key: string; tankId?: number;
   until: number; destroyedAt?: number; maxHp?: number; platoon?: boolean;
 }>;
 
 export interface RecordingTeams { enemies?: RecordingTeam; allies?: RecordingTeam; playerMaxHp?: number }
+
+// A recording saved on return to the garage has only the starting roster.
+// Resolve the recorder inside the worker. Names and battle-local IDs stay here.
+const startingVehicle = rosterRow.extend({ name: z.string(), maxHealth: id.max(32767).optional() });
+export function startingTeams(roster: unknown, name: unknown, tankKey: string, lifeTime: number) {
+  if (!object(roster) || Object.keys(roster).length !== 30 || typeof name !== 'string' || !name.trim()) return;
+  const rows = new Map<number, z.infer<typeof startingVehicle>>();
+  let own: number | undefined;
+  for (const [key, value] of Object.entries(roster)) {
+    const index = Number(key);
+    const row = startingVehicle.safeParse(value).data;
+    if (!row || !Number.isInteger(index) || index < 1 || index > 0xffffffff || String(index) !== key) return;
+    if (row.name === name) {
+      if (own || row.vehicleType !== tankKey.replace(/^([a-z]+)-/, '$1:')) return;
+      own = index;
+    }
+    rows.set(index, row);
+  }
+  if (!own) return;
+  const me = rows.get(own)!;
+  const allies: RecordingTeam = new Map(), enemies: RecordingTeam = new Map();
+  for (const [index, row] of rows) {
+    if (index === own) continue;
+    const team = row.team === me.team ? allies : enemies;
+    team.set(index, { key: row.vehicleType, until: lifeTime, maxHp: row.maxHealth });
+  }
+  if (allies.size === 14 && enemies.size === 15) {
+    return { id: own, teams: { allies, enemies, playerMaxHp: me.maxHealth } };
+  }
+}
 
 const hpReport = z.object({ maxHealth: id.max(32767), damageReceived: count, health: z.int() });
 function reportedMaxHp(report: unknown) {

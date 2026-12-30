@@ -7,6 +7,7 @@ import * as cacheService from './cache';
 import * as wgService from './wargaming';
 import { refreshWnx, wnxUpdatedAt } from './wnx-data';
 import * as wgData from './wg-data';
+import { cachedSetup } from './wg-vehicles';
 
 // Public synchronization may download XVM. Offline coaching reads the saved table directly.
 export async function prepareReplayRatings({ accountId, region }: AppConfig): Promise<void> {
@@ -138,7 +139,8 @@ export async function readTankDetails(config: AppConfig, id: number, force: bool
     verify();
     if (!force && saved && isValidTankDetails(saved, id)) {
       diag('network','tank-fallback','warn',{ageSec:Math.floor((Date.now()-(cached?.updatedAt??0))/1000)});
-      return { ...saved, wnx: saved.wnxUpdatedAt === wnxUpdatedAt() ? saved.wnx : null, recommendations, stale: true, updatedAt: saved.updatedAt ?? cached?.updatedAt };
+      return { ...saved, setup: cachedSetup.parse(saved.setup),
+        wnx: saved.wnxUpdatedAt === wnxUpdatedAt() ? saved.wnx : null, recommendations, stale: true, updatedAt: saved.updatedAt ?? cached?.updatedAt };
     }
     throw error;
   }
@@ -147,6 +149,7 @@ export async function readTankDetails(config: AppConfig, id: number, force: bool
 
   const details: TankDetails = {
     ...wgData.buildTank(tankStat, data.encyclopedia[id]),
+    setup: data.encyclopedia[id]?.setup,
     mapStats: [],
     updatedAt: data.fetchedAt,
     recommendations,

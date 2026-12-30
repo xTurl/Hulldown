@@ -124,6 +124,12 @@ function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam |
     });
     const tankType = vehicleClass?.(tank.key);
     const health = teamHealth(recording[9]?.[id], tank.maxHp, samples, bounds.size);
+    // A one-block recording can keep sending positions for a wreck. Stop
+    // displaying it, without inventing a confirmed death from the roster.
+    const zero = health?.readings.find(r => r.hp === 0);
+    if (zero && tank.tankId == null) {
+      while (samples.length && samples.at(-1)!.time >= zero.time) samples.pop();
+    }
     const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples, ...tankType && { tankType },
       ...health && { health }, ...tank.platoon && { platoon: true } };
     return tank.destroyedAt == null ? contact : { ...contact, destroyedAt: tank.destroyedAt };
@@ -131,11 +137,11 @@ function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam |
 }
 
 export function analyseRecording(recording: Recording, match: Match, map: MapFiles, olderMap: boolean,
-  opponents?: Opponents, unseen?: number, teams?: RecordingTeams): BattleMap | undefined {
+  opponents?: Opponents, unseen?: number, teams?: RecordingTeams, garage?: { survived: boolean }): BattleMap | undefined {
   if (!Array.isArray(recording)) return;
   const [positions, tracers, fired, hp] = recording;
   if (!Array.isArray(positions) || positions.some(p => !Array.isArray(p) || p.length !== 4 || !p.every(Number.isFinite))) return;
-  const { bounds: { left, top, size }, background, elevation } = map;
+  const { bounds: { left, top, size }, background, zoomBackground, elevation } = map;
   const point = (p: Position): MapPoint => ({ x: (p[1] - left) / size, y: (top - p[3]) / size });
   const bearings = recording[8];
   const samples: Position[] = [];
@@ -168,13 +174,22 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   if (samples.length < 2 || samples[0][0] > 2 || samples.at(-1)![0] < match.lifeTime - 2) return;
   if (tail) route.at(-1)!.push(tail);
   const knownHp = healthMatches(hp, match);
+  // Without a result block, require the recording itself to agree with the
+  // saved report. The end of a recording isn't evidence of a destruction.
+  const max = teams?.playerMaxHp;
+  if (garage) {
+    if (!knownHp || !Array.isArray(tracers) || tracers.length !== match.shots ||
+        (max && hp.length && hp[0][1] !== max)) return;
+    const last = hp.at(-1);
+    if (garage.survived ? last?.[2] === 0 : last?.[2] !== 0 || Math.abs(last[0] - match.lifeTime) > 1.5) return;
+  }
   const incoming = knownHp && opponents
     ? incomingHits(recording, samples, opponents, match.damageReceived, unseen, point, olderMap ? undefined : map.rocks)
     : [];
   const contacts = teamPositions(recording, 6, teams?.enemies, map)?.filter(t => t.samples.length >= 2);
   const allies = teamPositions(recording, 7, teams?.allies, map);
-  const base: BattleMap = { status: 'ready', size, background, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
-  const max = teams?.playerMaxHp;
+  const base: BattleMap = { status: 'ready', size, background, zoomBackground, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
+  if (garage) base.partial = true;
   if (max && knownHp && (!hp.length || hp[0][1] === max)) {
     base.health = { max, readings: [{ time: 0, hp: max }, ...hp.map(([time, , after]) => ({ time, hp: after }))] };
   }

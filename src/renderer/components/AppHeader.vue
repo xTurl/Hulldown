@@ -139,7 +139,7 @@ function escape(e: KeyboardEvent) {
 watch(
   () => route.fullPath,
   (_, from) => {
-    if (monitor.value && !from.startsWith('/monitor')) returnPath.value = from;
+    if (monitor.value && !from.startsWith('/monitor') && !from.startsWith('/battle/')) returnPath.value = from;
     close();
   },
 );
@@ -155,7 +155,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div ref="marked" popover="manual" class="mark-notice" role="status">{{ markNotice }}</div>
-  <header class="top">
+  <header v-show="route.name !== 'battle'" class="top">
     <div class="frame">
       <router-link class="brand" to="/" aria-label="Hulldown"
         ><img src="../assets/logo-icon.svg" width="43" height="30" alt="" /><span>HULLDOWN</span></router-link

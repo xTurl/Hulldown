@@ -210,7 +210,7 @@ async function fetchEncyclopediaChunk(
 ): Promise<Record<number, WgVehicle>> {
   const params: Record<string, unknown> = {
     application_id: apiKey,
-    fields: 'tank_id,name,tag,tier,type,nation,is_premium',
+    fields: 'tank_id,name,tag,tier,type,nation,is_premium,crew,provisions',
     language: 'en',
   };
   if (tankIds && tankIds.length > 0) {

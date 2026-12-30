@@ -3,6 +3,7 @@ import path from 'node:path';
 import { crc32, inflateSync } from 'node:zlib';
 import type { BattleMap } from '../../../shared/types/battle-map';
 import type { Position } from './analysis';
+import { detailedMap, minimap } from './minimap';
 import { nearbyRock, rockModels, rockPoints } from './rocks';
 
 // The client uses stored ZIP members in .pkg and in each terrain chunk.
@@ -117,6 +118,7 @@ export interface MapFiles {
   bases?: BattleMap['bases'];
   vehicleClass?: (key: string) => string | undefined;
   background?: Uint8Array;
+  zoomBackground?: Uint8Array;
   elevation?: Elevation;
   rocks?: (at: Position, from: Position) => Position | undefined;
 }
@@ -140,30 +142,6 @@ export function readBounds(xml: Buffer): Bounds {
   if (![left, bottom, right, top].every(v => Number.isFinite(v) && Math.abs(v) <= 4000) ||
       size !== top - bottom || size < 200 || size > 4000) throw Error('Invalid bounds');
   return { left, top, size };
-}
-
-// Raw 512px DXT1 minimaps. Larger maps are downsampled during conversion.
-export function minimap(dds: Buffer) {
-  const size = dds.readUInt32LE(12);
-  if (dds.toString('ascii', 0, 4) !== 'DDS ' || dds.toString('ascii', 84, 88) !== 'DXT1' ||
-      ![512, 1024, 1536].includes(size) || size !== dds.readUInt32LE(16) || dds.length < 128 + size * size / 2)
-    throw Error('Unsupported minimap');
-  const colour = (n: number) => [(n >> 11) * 255 / 31, ((n >> 5) & 63) * 255 / 63, (n & 31) * 255 / 31];
-  const rgba = new Uint8ClampedArray(512 * 512 * 4);
-  const scale = size / 512;
-  for (let y = 0; y < 512; y++) {
-    for (let x = 0; x < 512; x++) {
-      const u = x * scale, v = y * scale;
-      const at = 128 + ((v >> 2) * (size / 4) + (u >> 2)) * 8;
-      const a = dds.readUInt16LE(at), b = dds.readUInt16LE(at + 2);
-      const c = (dds[at + 4 + (v & 3)] >> ((u & 3) * 2)) & 3;
-      const p = colour(a), q = colour(b), i = (y * 512 + x) * 4;
-      const mix = c < 2 ? c : a > b ? (c - 1) / 3 : .5;
-      for (let j = 0; j < 3; j++) rgba[i + j] = p[j] * (1 - mix) + q[j] * mix;
-      rgba[i + 3] = a <= b && c === 3 ? 0 : 255;
-    }
-  }
-  return new Uint8Array(rgba.buffer);
 }
 
 // The terrain's RGBA pixels encode signed millimetres, not display colours.
@@ -206,8 +184,19 @@ export function heightTile(raw: Buffer) {
   };
 }
 
-function terrain(map: string, load: (key: string) => Buffer): Elevation {
-  const [size] = field(load('spaces/' + map + '/space.settings'), 'chunkSize');
+function terrainBounds(settings: Buffer): Bounds {
+  const index = (name: string) => {
+    const { kind, section } = packedValue(settings, 'bounds', name);
+    if (kind !== 2 || ![0, 1, 2, 4].includes(section.length)) throw Error('Unsupported chunk index');
+    return section.length ? section.readIntLE(0, section.length) : 0;
+  };
+  const left = index('minX'), top = index('maxY') + 1, width = index('maxX') + 1 - left;
+  if (width <= 0 || width > 40 || width !== top - index('minY')) throw Error('Unsupported terrain bounds');
+  return { left: left * 100, top: top * 100, size: width * 100 };
+}
+
+function terrain(map: string, load: (key: string) => Buffer, settings: Buffer): Elevation {
+  const [size] = field(settings, 'chunkSize');
   if (size !== 100) throw Error('Unsupported terrain scale');
   const tiles = new Map<string, ReturnType<typeof heightTile> | null>();
   const hex = (n: number) => (n & 65535).toString(16).padStart(4, '0');
@@ -274,7 +263,15 @@ export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles)
     const files: MapFiles = { bounds, bases: standardBases(xml, bounds), vehicleClass: vehicleClasses(scripts) };
     return withPackage(folder, map, load => {
       try { files.background = minimap(load('spaces/' + map + '/mmap.dds')); } catch { /* use grid */ }
-      try { files.elevation = terrain(map, load); } catch { /* no terrain assessment */ }
+      try {
+        const settings = load('spaces/' + map + '/space.settings');
+        files.elevation = terrain(map, load, settings);
+        if (files.background?.length === 512 * 512 * 4) {
+          const space = terrainBounds(settings);
+          const texture = load('spaces/' + map + '/global_AM.dds', 24 * 1024 * 1024);
+          files.zoomBackground = detailedMap(files.background, texture, space, bounds);
+        }
+      } catch { /* Keep the native minimap and any usable elevation data. */ }
       if (files.elevation) files.rocks = rockLookup(folder, map, load, files.elevation);
       return use(files);
     });

@@ -3,6 +3,7 @@ import type { Language } from '../shared/i18n';
 import type { BattleMapResult } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
 import type { Wn8LabData, Wn8Period } from '../shared/types/wn8-lab';
+import type { SetupIcons } from '../shared/types/tank-setup';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
@@ -61,6 +62,7 @@ contextBridge.exposeInMainWorld('api', {
   getPlayerInfo: (force?:boolean): Promise<PlayerInfo> => invoke('player:info',force),
   getTankList: (force?: boolean): Promise<Tank[]> => invoke('tanks:list', force),
   getTankDetails: (tankId: number, force?: boolean): Promise<TankDetails> => invoke('tanks:details', tankId, force),
+  getSetupIcons: (): Promise<SetupIcons> => invoke('tanks:setup-icons'),
   getSavedTankTips: (tankId: number): Promise<TankAdvice | null> => invoke('tanks:saved-tips', tankId),
   getLocalTankTips: (tankId: number, language?: Language): Promise<TankAdvice | null> => invoke('tanks:local-tips', tankId, language),
   clearMemCache: (): Promise<void> => invoke('cache:clearMem'),

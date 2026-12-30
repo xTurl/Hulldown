@@ -1,7 +1,6 @@
 import { computed, ref, type Ref } from 'vue';
 import type { BattleMap, MapPoint, VehicleContact } from '../../shared/types/battle-map';
-import { contactsAt, healthAt, observationTrail, observationWindows, supportAt } from '../../shared/utils/replay-positions';
-import { contactLabels } from '../utils/contact-labels';
+import { contactsAt, healthAt, markerAt, observationTrail, observationWindows, supportAt } from '../../shared/utils/replay-positions';
 
 export type MarkerId = number | string;
 export interface ReplayTank extends VehicleContact {
@@ -41,12 +40,12 @@ export function useReplayTracking(map: BattleMap, time: Ref<number>, end: number
     return new Map([...red, ...green].map(t => [t.id, { ...t, hp: healthAt(t.health, time.value) }]));
   });
   const rows = computed<TeamRow[]>(() => tanks.map(t => active.value.get(t.id) ?? t));
-  const labels = computed(() => {
+  const markers = computed(() => {
     const visible = [...active.value.values()].filter(c => c.ally ? showAllies.value : showEnemies.value);
-    const markers = contactLabels(visible, position.value);
-    // Raise the highlighted icon without changing label placement.
-    const top = selected.value;
-    return top == null ? markers : markers.sort((a, b) => Number(a.id === top) - Number(b.id === top));
+    const positions = visible.map(t => ({ ...t, ...markerAt(t, time.value, map.size, t.ally) }));
+    // Draw the chosen tank last, even when two tracks overlap exactly.
+    const top = hovered.value ?? selected.value;
+    return top == null ? positions : positions.sort((a, b) => Number(a.id === top) - Number(b.id === top));
   });
   const tracked = computed(() => tanks.find(t => t.id === selected.value));
   const observation = computed(() => tracked.value && active.value.get(tracked.value.id));
@@ -69,6 +68,6 @@ export function useReplayTracking(map: BattleMap, time: Ref<number>, end: number
     visible.value = !visible.value;
     if (!visible.value && tracked.value?.ally === ally) selected.value = undefined;
   }
-  return { contacts, support, labels, rows, selected, hovered, tracked, observation, trace,
+  return { contacts, support, markers, rows, selected, hovered, tracked, observation, trace,
     earlier, later, selectTank, showAllies, showEnemies, toggleTeam };
 }

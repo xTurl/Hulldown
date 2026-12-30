@@ -7,7 +7,7 @@ import type { DrillRun } from '../../shared/types/drill';
 import { summarizeAttempts } from '../../shared/utils/training';
 import { attemptLabel, completion, criterion, verdict } from '../utils/drill';
 import { clock, date, number, signed } from '../utils/format';
-import BattleDebriefModal from './BattleDebriefModal.vue';
+import { useBattleStore } from '../stores/battle';
 
 const props = defineProps<{ run: DrillRun; compact?: boolean }>();
 const goal = computed(() => props.run.goal);
@@ -25,12 +25,11 @@ const slots = computed(() =>
     return { b, value, label, symbol: met === null ? '?' : met ? '✓' : '×', met };
   }),
 );
-const selected = ref<{ current: BattleRecord; saved: BattleRecord } | null>(null);
+const { openBattle } = useBattleStore();
 let request = 0;
 const failed = ref(false);
 onDeactivated(() => {
   request++;
-  selected.value = null;
 });
 async function open(b: BattleRecord) {
   const id = ++request;
@@ -41,7 +40,7 @@ async function open(b: BattleRecord) {
     if (id !== request) return;
     const match = current?.arenaId === b.arenaId && current.tankKey === b.tankKey;
     uiEvent('drill-view', !current ? 'empty' : match ? 'ok' : 'warn', { match });
-    if (match) selected.value = { current, saved: b };
+    if (match) openBattle(current, 'coach', props.run.finished ? { battle: b, goal: goal.value } : undefined);
     else failed.value = true;
   } catch {
     if (id === request) failed.value = true;
@@ -99,12 +98,6 @@ async function open(b: BattleRecord) {
       <b v-else>{{ result?.met ?? 0 }} {{ $t('of 4 needed') }}</b> · {{ run.battles.length }}{{ $t('/5 reports') }}
       <span v-if="result && result.known < result.count"> · {{ result.count - result.known }} {{ $t('unscored') }}</span>
     </template>
-    <BattleDebriefModal
-      v-if="selected"
-      :battle="selected.current"
-      :saved-attempt="run.finished ? { battle: selected.saved, goal } : undefined"
-      @close="selected = null"
-    />
   </div>
 </template>
 <style scoped>

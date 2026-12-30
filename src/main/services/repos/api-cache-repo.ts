@@ -61,7 +61,7 @@ export function clearPlayerInfoCache(): void {
 // ---------------------------------------------------------------------------
 
 function cachedVehicles(json: string) {
-  return parseVehicleEncyclopedia(safeJsonParse(json, 'encyclopedia'))?.vehicles ?? null;
+  return parseVehicleEncyclopedia(safeJsonParse(json, 'encyclopedia'), 'cache')?.vehicles ?? null;
 }
 
 /** Replay inspection needs only the dictionary, even if the account totals have expired. */

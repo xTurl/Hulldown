@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.15.0
+
+### Equipment and crew
+
+- Open **Tanks → Equipment and crew** to browse 30 vehicle guides, even offline or before your first battle in a tank. Compare two standard equipment setups and see when to switch between them.
+- Each setup shows its popularity, battle count, average damage and average assistance from a dated review of Tomato.gg EU data. Maps and player skill also affect these figures. The review ships with Hulldown and stays the same until a future update.
+- Follow a six-perk training plan for each crew member. Highlighted rows show the three perks trained in parallel for an additional role. Hulldown suggests the order based on vehicle mechanics and the perks players use.
+- Other tanks can show class suggestions based on compatible equipment and crew roles from your last Wargaming sync. The first time you open a guide online, Hulldown loads the icons from Wargaming. Offline, the names and training plans remain available with fallback symbols.
+
+### Battle reports and maps
+
+- Each battle opens on its own page. Switch between **Statistics** and **Coach** without losing your selected shot. Press Esc to return to the list.
+- Scroll to zoom up to 8× and drag to move the map in **Route and shots** and **Battle timeline**. Use the magnifying glass on the full timeline map to follow a tank at 2× zoom. Compatible maps show more ground detail as you zoom in.
+- Jump from a shot or incoming hit to the timeline. Vehicle markers move smoothly between nearby readings and disappear across gaps in the recording.
+- Left a battle early? Keep the replay and open the final result in the WoT garage. If the full result matches the recording, Coach can recover your route and shots up to the end of your drive after the next scan.
+
 ## v1.14.2
 
 ### Battle timeline

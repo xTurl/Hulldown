@@ -5,11 +5,14 @@ import { fetchPatches } from '../main/services/patches';
 import { matchesBuild } from '../main/services/updater';
 import { getPlayerInfo } from '../main/services/wargaming';
 import type { TankDetails } from '../shared/types';
+import { equipmentTypes, perkIds } from '../shared/types/tank-setup';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
+const iconFetch = vi.hoisted(() => vi.fn<typeof fetch>());
 vi.mock('electron', () => ({
   app: { getPath: () => ':memory:', isPackaged: false },
   ipcMain: { handle: handlers.set.bind(handlers) },
+  net: { fetch: iconFetch },
 }));
 vi.mock('../main/services/config', () => ({ getConfig: () => ({ ...owner }) }));
 vi.mock('better-sqlite3', () => import('./sqlite'));
@@ -45,6 +48,56 @@ describe('public sync through IPC', () => {
     vi.stubGlobal('fetch', fixtures);
   });
   afterEach(() => cache.closeDb());
+
+  it('only serves fixed public WG icons and shares one download between guides', async () => {
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const png = (data: Uint8Array<ArrayBuffer>) => new Response(data, { headers: { 'content-type': 'image/png' } });
+    iconFetch.mockReset().mockImplementation(async url => {
+      if (String(url).endsWith('/turbocharger.png')) throw new Error('Offline');
+      if (String(url).endsWith('/improvedSights.png')) return new Response('Error page');
+      if (String(url).endsWith('/rammer.png')) return png(new Uint8Array(64));
+      if (String(url).endsWith('/coatedOptics.png')) return png(new Uint8Array(33000));
+      return png(Uint8Array.from(Buffer.from(pixel, 'base64')));
+    });
+    await expect(call('tanks:setup-icons', 'https://example.com')).rejects.toThrow();
+    expect(iconFetch).not.toHaveBeenCalled();
+    const [icons, other] = await Promise.all([call('tanks:setup-icons'), call('tanks:setup-icons')]);
+    expect(icons).toEqual(other);
+    expect(icons).toEqual(await call('tanks:setup-icons'));
+    expect(icons).toMatchObject({ Repairs: 'data:image/png;base64,' + pixel, hardening: 'data:image/png;base64,' + pixel });
+    for (const key of ['turbo', 'aiming', 'rammer', 'optics']) expect(icons).not.toHaveProperty(key);
+    const total = equipmentTypes.length + Object.keys(perkIds).length;
+    expect(Object.keys(icons as object)).toHaveLength(total - 4);
+    expect(iconFetch).toHaveBeenCalledTimes(total);
+    expect(new Set(iconFetch.mock.calls.map(([url]) => url)).size).toBe(total);
+    for (const [url, options] of iconFetch.mock.calls) {
+      expect(url).toMatch(/^https:\/\/api\.worldoftanks\.eu\/static\/[\d.]+\/wot\/encyclopedia\/(artefact|tankmen\/skills\/big)\/\w+\.png$/);
+      expect(options).toMatchObject({ redirect: 'error', credentials: 'omit' });
+    }
+  });
+
+  it('carries vehicle compatibility through public sync, disk reads and offline tank details', async () => {
+    let queries = 0;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (!url.includes('/encyclopedia/vehicles/')) return fixtures(url);
+      queries++;
+      const fields = new URL(url).searchParams.get('fields')!.split(',');
+      expect(fields).toEqual(expect.arrayContaining(['crew', 'provisions']));
+      return response({ 71: { tank_id: 71, name: 'Example', tag: 'Example', type: 'heavyTank', tier: 8, nation: 'poland',
+        crew: [{ member_id: 'commander', roles: { commander: 'Commander', radioman: 'Radio Operator' } }],
+        provisions: [24057, 21241, 25593, 3835] } });
+    });
+    const setup = { crew: [['commander', 'radioman']], equipment: ['hardening', 'rammer', 'turbo'] };
+    await call('tanks:list');
+    expect(cache.getCachedEncyclopedia(1, 'EU')?.[71].setup).toEqual(setup);
+    const { clearMemCache } = await import('../main/services/wg-data');
+    clearMemCache();
+    expect(await call('tanks:details', 71)).toMatchObject({ setup });
+    expect(queries).toBe(1);
+    await call('cache:clearMem');
+    vi.stubGlobal('fetch', () => { throw new Error('Offline'); });
+    expect(await call('tanks:details', 71)).toMatchObject({ setup, stale: true });
+  });
 
   it('only returns identifiable players from a mixed search response', async () => {
     vi.stubGlobal('fetch', () => response([null, { account_id: 1, nickname: null },

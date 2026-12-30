@@ -31,6 +31,10 @@ const BATTLE_TYPE_LABELS: Record<string, string> = {
   epic:       'Grand Battle',
 };
 
+export function battleTypeLabel(gameplayID: string) {
+  return Object.hasOwn(BATTLE_TYPE_LABELS, gameplayID) ? BATTLE_TYPE_LABELS[gameplayID] : gameplayID;
+}
+
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
@@ -135,7 +139,7 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
       tankKey: block0.playerVehicle as string,
       tankName: formatTankName(block0.playerVehicle),
       mapName: normalizeMapName(typeof block0.mapDisplayName === 'string' ? block0.mapDisplayName : ''),
-      battleType: Object.hasOwn(BATTLE_TYPE_LABELS, gameplayID) ? BATTLE_TYPE_LABELS[gameplayID] : gameplayID,
+      battleType: battleTypeLabel(gameplayID),
     };
 
     // An unsupported result schema may still have a matching garage report.
@@ -314,6 +318,7 @@ interface FolderIndex {
   dir: string;
   owners: OwnerIndex;
   arenas?: Map<string, string>;
+  partials?: Map<number, string | undefined>;
   // A folder preview is not an import. Only a completed scan for this
   // profile may suppress older files on the next poll.
   imported?: { accountId: number; region?: string; startedAt: number; settled: Set<string> };
@@ -321,9 +326,9 @@ interface FolderIndex {
 let scanned: FolderIndex | undefined;
 
 /** Source names stay in the main process. Revalidate file contents on each open. */
-export function indexedReplay(dir: string, accountId: number, region: string, arenaId: string) {
+export function indexedReplay(dir: string, accountId: number, region: string, arenaId: string, partialStart?: number) {
   if (scanned?.dir !== dir || scanned.imported?.accountId !== accountId || scanned.imported.region !== region) return;
-  return scanned.arenas?.get(arenaId);
+  return scanned.arenas?.get(arenaId) ?? (partialStart == null ? undefined : scanned.partials?.get(partialStart));
 }
 
 export async function inspectReplayFolder(dir: string): Promise<ReplayFolderInfo> {
@@ -438,6 +443,7 @@ export async function scanReplays(
   const previous = scanned?.dir === replayDir ? scanned : undefined;
   const last = previous?.imported;
   const arenas = new Map<string, string>();
+  const partials = new Map<number, string | undefined>();
   const knownFiles = new Map(Array.from(previous?.arenas ?? [], ([arena, file]) => [file, arena]));
   const settled = new Set<string>();
   const owners: OwnerIndex = new Map();
@@ -485,7 +491,10 @@ export async function scanReplays(
       newestVersion = parsed.gameVersion;
       latest = parsed.playedAt;
     }
-    if (parsed.result === 'incomplete') incomplete++;
+    if (parsed.result === 'incomplete') {
+      incomplete++;
+      partials.set(parsed.playedAt, partials.has(parsed.playedAt) ? undefined : file);
+    }
     knownArenaIds.add(parsed.arenaId);
     if (parsed.source === 'replay') arenas.set(parsed.arenaId, file);
     batch.push({ ...parsed, accountId });
@@ -503,6 +512,6 @@ export async function scanReplays(
     total: result.added, incomplete, unverified: result.unverified ?? 0,
     ...(newestVersion && { game: newestVersion }), durationMs: Date.now() - startedAt,
   });
-  scanned = { dir: replayDir, owners, arenas, imported: { accountId, region, startedAt, settled } };
+  scanned = { dir: replayDir, owners, arenas, partials, imported: { accountId, region, startedAt, settled } };
   return result;
 }

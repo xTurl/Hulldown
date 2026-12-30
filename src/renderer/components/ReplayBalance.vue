@@ -36,7 +36,7 @@ const status = {
 
 <style scoped>
 .balance { margin-bottom: 12px; }
-.rotate { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--gold); min-height: 40px; }
+.rotate { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--gold); min-height: 44px; }
 .rotate:hover { text-decoration: underline; }
 .spread { gap: 8px; flex-wrap: wrap; }
 label { min-height: 44px; cursor: pointer; display: flex; align-items: center; gap: 7px; font-weight: bold; }

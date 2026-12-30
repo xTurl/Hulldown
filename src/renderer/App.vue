@@ -29,7 +29,7 @@ const positions = new Map<string, number>();
 watch(
   () => route.fullPath,
   async (to, from) => {
-    if (content.value) positions.set(from, content.value.scrollTop);
+    if (content.value && !from.startsWith('/battle/')) positions.set(from, content.value.scrollTop);
     await nextTick();
     if (content.value) content.value.scrollTop = positions.get(to) ?? 0;
   },
@@ -135,7 +135,7 @@ async function openUpdate() {
   <div class="flex flex-col h-screen bg-surface text-fg overflow-hidden">
     <!-- Update banner -->
     <div
-      v-if="updateInfo && !whatsNew && route.path !== '/monitor'"
+      v-if="updateInfo && !whatsNew && route.path !== '/monitor' && route.name !== 'battle'"
       class="flex items-center justify-between gap-4 px-4 py-2 bg-gold-bg border-b border-gold/30 text-sm shrink-0"
     >
       <span class="text-gold font-medium">
@@ -171,12 +171,12 @@ async function openUpdate() {
       <Setup v-else-if="needsSetup" @complete="onSetupComplete" @diagnostics="diagnosticsOpen = true" />
       <template v-else>
         <AppHeader />
-        <div v-if="scanStore.error" role="alert" class="error-line spread !mb-0 !py-0">
+        <div v-if="scanStore.error && route.name !== 'battle'" role="alert" class="error-line spread !mb-0 !py-0">
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" :title="$t(scanStore.error)">{{ $t(scanStore.error) }}</span>
           <router-link class="action" to="/settings">{{ $t('Check folder') }}</router-link>
           <button class="action" :disabled="scanStore.scanning" @click="scanStore.scan()">{{ $t('Retry') }}</button>
         </div>
-        <main ref="content" class="flex-1 overflow-y-auto">
+        <main ref="content" class="flex-1 overflow-y-auto" :class="{ '[scrollbar-gutter:stable]': route.name === 'battle' }">
           <!-- Cache only the data-heavy list views. TankDetail (per-id data)
                and Settings (fresh form state) remount on each visit. -->
           <router-view v-slot="{ Component }">

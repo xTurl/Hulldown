@@ -3,6 +3,7 @@ import type { Language } from '../i18n';
 import type { BattleMapResult } from './battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from './drill';
 import type { Wn8LabData, Wn8Period } from './wn8-lab';
+import type { SetupIcons } from './tank-setup';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
   ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
@@ -21,6 +22,7 @@ declare global {
       getPlayerInfo(force?:boolean): Promise<PlayerInfo>;
       getTankList(force?: boolean): Promise<Tank[]>;
       getTankDetails(tankId: number, force?: boolean): Promise<TankDetails>;
+      getSetupIcons(): Promise<SetupIcons>;
       getSavedTankTips(tankId: number): Promise<TankAdvice | null>;
       getLocalTankTips(tankId: number, language?: Language): Promise<TankAdvice | null>;
       clearCache(): Promise<void>;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { uiEvent } from '../diagnostics';
+import { useReplayCamera } from '../composables/useReplayCamera';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } from '../../shared/utils/firing-position';
 import { duration, fixed, number } from '../utils/format';
@@ -9,9 +10,9 @@ import Icon from './Icon.vue';
 import ReplayField from './ReplayField.vue';
 
 const props = defineProps<{ map: BattleMap; visible: boolean; preferIncoming?: boolean }>();
+defineEmits<{ watch: [kind: 'hit' | 'shot', index: number] }>();
 const { route, shots, incoming } = props.map;
 const field = ref<InstanceType<typeof ReplayField>>();
-const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
 const selected = ref(focusShot(shots));
 const receiving = ref(!!incoming.length && (props.preferIncoming || !shots.length));
 const received = ref(Math.max(0, incoming.findIndex(h => h.from)));
@@ -53,7 +54,6 @@ function compare() {
   selected.value = index;
   zoom.value = true;
 }
-const zoom = ref(false);
 function switchView(inbound: boolean, index?: number) {
   if (inbound === receiving.value && index == null) return;
   receiving.value = inbound;
@@ -75,21 +75,18 @@ defineExpose({
   showOpening: () => showEvent(false),
   showIncoming: () => showEvent(true),
 });
-const scale = computed(() => zoom.value ? (hit.value ? props.map.size / 100 : 5) : 1);
-const origin = computed(() => {
-  const start = (value: number) => clamp(value * scale.value - .5, scale.value - 1);
-  if (!zoom.value) return { x: 0, y: 0 };
+const { zoom, scale, origin, navigate } = useReplayCamera(() => {
   // Hold the view still while comparing two positions.
   const a = current.value, b = hit.value || alternate.value == null ? a : shots[alternate.value];
-  return { x: start((a.x + b.x) / 2), y: start((a.y + b.y) / 2) };
-});
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}, () => hit.value ? props.map.size / 100 : 5);
 const x = (n: number) => (n * scale.value - origin.value.x) * 500;
 const y = (n: number) => (n * scale.value - origin.value.y) * 500;
 const at = (p: MapPoint) => 'translate(' + x(p.x) + ' ' + y(p.y) + ')';
 const arrowLength = computed(() => hit.value?.from ?
   Math.hypot(hit.value.x - hit.value.from.x, hit.value.y - hit.value.from.y) * 500 * scale.value : 0);
 const recentRoute = computed(() => {
-  if (!zoom.value) return route;
+  if (!zoom.value || !current.value) return route;
   const from = current.value.time - 15;
   const to = Math.min(current.value.time + 4, points.value[active.value + 1]?.time ?? Infinity);
   return route.map(segment => segment.filter(p => p.time >= from && p.time <= to)).filter(segment => segment.length);
@@ -128,7 +125,10 @@ function pick(event: MouseEvent) {
   <section class="replay-map" :aria-label="$t('Route and shots')">
     <div class="spread">
       <h4 class="eyebrow">{{ $t('Route and shots') }}</h4>
-      <button v-if="current" class="action" :aria-pressed="zoom" @click="zoom = !zoom">
+      <button v-if="current" class="action chosen" @click="$emit('watch', hit ? 'hit' : 'shot', active)">
+        <Icon name="play" />{{ $t('Show on timeline') }}
+      </button>
+      <button v-if="current || zoom" class="action" :aria-pressed="zoom" @click="zoom = !zoom">
         <Icon name="coach" /> {{ zoom ? $t('Show full map') : hit ? $t('Zoom in on hit') : $t('Zoom in on shot') }}
       </button>
     </div>
@@ -136,8 +136,9 @@ function pick(event: MouseEvent) {
       <button :aria-pressed="!receiving" @click="switchView(false)">{{ $t('My shots') }}</button>
       <button :aria-pressed="receiving" @click="switchView(true)">{{ $t('Incoming hits') }} ({{ incoming.length }})</button>
     </div>
-    <ReplayField ref="field" :background="map.background" :scale="scale" :origin="origin" :clickable="!!current"
-      :label="hit ? $t('Incoming hits') : $t('Route and shots')" @pick="pick">
+    <ReplayField ref="field" :background="map.background" :zoom-background="map.zoomBackground"
+      :scale="scale" :origin="origin" :max-scale="Math.max(8, map.size / 100)" :clickable="!!current"
+      :label="hit ? $t('Incoming hits') : $t('Route and shots')" @pick="pick" @navigate="navigate">
         <g stroke-linecap="round" stroke-linejoin="round" fill="none">
           <path v-if="zoom" :d="overview" stroke="#68f7ee" opacity=".35" stroke-width="2.5" />
           <path :d="path" stroke="#052832" stroke-width="6" />
@@ -208,80 +209,86 @@ function pick(event: MouseEvent) {
         <Icon name="chev" />
       </button>
     </div>
-    <div v-if="hit" class="position received" aria-live="polite">
-      <p class="spread"><b>{{ hit.name }}</b><b class="negative">−{{ number(hit.lost) }} HP</b></p>
-      <template v-if="source">
-        <p>{{ $t('The shot came from {0}, about {1} m away.', source.sector, number(source.range)) }}</p>
-        <p v-if="source.otherSector" class="tip">{{ $t('You also took a hit from {0} near this spot in the previous 12 seconds. Before peeking again, cut off one of those two angles.', source.otherSector) }}</p>
-        <p v-else-if="source.angle != null && Math.abs(source.angle) >= 45" class="tip">
-          {{ Math.abs(source.angle) >= 135 ? $t('The hit came from behind relative to your shot. Check the opposite approach before peeking again.')
-            : source.angle < 0 ? $t('The hit came from about {0}° to the left of your shot. Keep that side covered next time you peek.', Math.round(-source.angle / 5) * 5)
-              : $t('The hit came from about {0}° to the right of your shot. Keep that side covered next time you peek.', Math.round(source.angle / 5) * 5) }}
-        </p>
-        <p v-if="source.rock">
-          {{ source.rock.left ? $t('Facing the shooter, a rock was on your left. The marked point is about {0} m away.', source.rock.metres)
-            : $t('Facing the shooter, a rock was on your right. The marked point is about {0} m away.', source.rock.metres) }}
-          {{ $t('The model alone cannot tell us whether it would have stopped the shell.') }}
-        </p>
-        <button v-if="source.rock && !zoom" class="action" @click="zoom = true">{{ $t('Show rock on map') }} <Icon name="next" /></button>
-      </template>
-      <p v-else>{{ $t('The replay identifies the tank that hit you, but its firing position is uncertain. Only your position is marked.') }}</p>
-      <button v-if="beforeHit != null" class="action" @click="switchView(false, beforeHit)">
-        {{ $t('Show my shot {0}', beforeHit + 1) }} <Icon name="next" />
-      </button>
-    </div>
-    <template v-else-if="shot">
-      <div class="position" aria-live="polite">
-        <p v-if="shot.lost">
-          <b class="negative">{{ shot.lossDelay != null && shot.lossDelay >= .1
-            ? $t('You lost {0} HP within about {1} s of firing.', number(shot.lost), fixed(shot.lossDelay, 1))
-            : $t('You lost {0} HP shortly after firing.', number(shot.lost)) }}</b>
-          <template v-if="shot.moved != null">{{ ' ' }}
-            {{ shot.moved < 1 ? $t('Your tank barely moved in that time.')
-              : $t('By then you had moved about {0} m from your firing position.', fixed(shot.moved, 1)) }}
-          </template>
-        </p>
-        <p v-else-if="shot.lost === 0">
-          <b class="positive">{{ $t('You took no damage immediately after this shot.') }}</b>
-          <span v-if="shot.moved != null && shot.moved >= 15"> {{ $t('You moved {0} m away after firing.', Math.round(shot.moved)) }}</span>
-        </p>
-        <p v-if="context.count >= 3">{{ $t('In the last minute you fired {0} times within 15 m of this spot.', context.count) }}</p>
-        <p v-if="shot.ridge">{{ $t('About {0} m ahead of the gun, the ground was {1} m higher than under your tank. That rise may have screened the lower hull in the direction you fired.', shot.ridge.distance, fixed(shot.ridge.height, 1)) }}</p>
-        <p v-else-if="shot.ridge === null">{{ $t('The terrain profile shows no clear screen between 5 and 35 m ahead of the gun.') }}</p>
-        <p v-if="incomingAfterShot?.angle != null && Math.abs(incomingAfterShot.angle) >= 45" class="tip">
-          {{ $t('The shot that hit you came from a different direction. Before peeking again, check sector {0} as well.', incomingAfterShot.sector) }}
-        </p>
-        <template v-else-if="context.comparison">
-          <p class="tip">{{ $t('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', context.comparison.metres) }}</p>
+    <Teleport defer to="#shot-analysis">
+      <div v-if="current" class="spread mb-2">
+        <h4 class="eyebrow">{{ stepLabel }}</h4>
+        <b>{{ shotTime(current.time) }} · {{ sector }}</b>
+      </div>
+      <div v-if="hit" class="position received" aria-live="polite">
+        <p class="spread"><b>{{ hit.name }}</b><b class="negative">−{{ number(hit.lost) }} HP</b></p>
+        <template v-if="source">
+          <p>{{ $t('The shot came from {0}, about {1} m away.', source.sector, number(source.range)) }}</p>
+          <p v-if="source.otherSector" class="tip">{{ $t('You also took a hit from {0} near this spot in the previous 12 seconds. Before peeking again, cut off one of those two angles.', source.otherSector) }}</p>
+          <p v-else-if="source.angle != null && Math.abs(source.angle) >= 45" class="tip">
+            {{ Math.abs(source.angle) >= 135 ? $t('The hit came from behind relative to your shot. Check the opposite approach before peeking again.')
+              : source.angle < 0 ? $t('The hit came from about {0}° to the left of your shot. Keep that side covered next time you peek.', Math.round(-source.angle / 5) * 5)
+                : $t('The hit came from about {0}° to the right of your shot. Keep that side covered next time you peek.', Math.round(source.angle / 5) * 5) }}
+          </p>
+          <p v-if="source.rock">
+            {{ source.rock.left ? $t('Facing the shooter, a rock was on your left. The marked point is about {0} m away.', source.rock.metres)
+              : $t('Facing the shooter, a rock was on your right. The marked point is about {0} m away.', source.rock.metres) }}
+            {{ $t('The model alone cannot tell us whether it would have stopped the shell.') }}
+          </p>
+          <button v-if="source.rock && !zoom" class="action" @click="zoom = true">{{ $t('Show rock on map') }} <Icon name="next" /></button>
         </template>
-        <p v-else-if="shot.lost && context.repeatedLoss" class="tip">{{ $t('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.') }}</p>
-        <p v-else-if="shot.lost && shot.moved != null && shot.moved <= 8" class="tip">{{ $t('Next time, leave room to reverse. Pull back behind cover as soon as you fire and reload there.') }}</p>
-        <p v-else-if="shot.lost" class="tip">{{ $t('Before the next shot, choose a spot where you can break the enemy’s line of fire with a short move.') }}</p>
-        <p v-else-if="shot.ridge" class="tip">{{ $t('On a crest like this, ease forward just until you can fire, then reverse down the slope.') }}</p>
-        <p v-else-if="context.count >= 3" class="tip">{{ $t('If you get spotted here, change your angle before the next shot so the enemy has to aim again.') }}</p>
-        <p v-else-if="shot.ridge === null" class="tip">{{ $t('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.') }}</p>
-        <button v-if="afterShot != null" class="action" @click="switchView(true, afterShot)">
-          {{ incoming[afterShot].from ? $t('Show hit from {0}', incoming[afterShot].name)
-            : $t('Review hit from {0}', incoming[afterShot].name) }} <Icon name="next" />
-        </button>
-        <button v-if="alternate != null" class="action" @click="compare">
-          {{ $t('Compare with shot {0}', alternate + 1) }} <Icon name="next" />
+        <p v-else>{{ $t('The replay identifies the tank that hit you, but its firing position is uncertain. Only your position is marked.') }}</p>
+        <button v-if="beforeHit != null" class="action" @click="switchView(false, beforeHit)">
+          {{ $t('Show my shot {0}', beforeHit + 1) }} <Icon name="next" />
         </button>
       </div>
-    </template>
-    <p v-else class="mt-2">{{ map.shotsVerified ? $t('You did not fire in this battle.') : $t('The shots could not be matched reliably to your route.') }}</p>
-    <div class="note mt-2">
-      <p v-if="hit">{{ $t('Only confirmed direct hits that cost you HP are listed. Arrows show the approximate direction of fire.') }}</p>
-      <p v-if="shot?.lost != null">{{ $t('We check up to four seconds after you fire, stopping at your next shot.') }}</p>
-      <p v-if="map.olderMap">{{ $t('The installed map version may differ from the replay, so terrain is not assessed.') }}</p>
-      <p v-else-if="shot?.ridge !== undefined">{{ $t('Only the ground profile in the direction you fired is checked. The coach cannot tell whether a rock, a building or the terrain blocked an incoming shot.') }}</p>
-      <p v-else-if="shot">{{ $t('There is too little information to assess cover for this shot.') }}</p>
-    </div>
+      <template v-else-if="shot">
+        <div class="position" aria-live="polite">
+          <p v-if="shot.lost">
+            <b class="negative">{{ shot.lossDelay != null && shot.lossDelay >= .1
+              ? $t('You lost {0} HP within about {1} s of firing.', number(shot.lost), fixed(shot.lossDelay, 1))
+              : $t('You lost {0} HP shortly after firing.', number(shot.lost)) }}</b>
+            <template v-if="shot.moved != null">{{ ' ' }}
+              {{ shot.moved < 1 ? $t('Your tank barely moved in that time.')
+                : $t('By then you had moved about {0} m from your firing position.', fixed(shot.moved, 1)) }}
+            </template>
+          </p>
+          <p v-else-if="shot.lost === 0">
+            <b class="positive">{{ $t('You took no damage immediately after this shot.') }}</b>
+            <span v-if="shot.moved != null && shot.moved >= 15"> {{ $t('You moved {0} m away after firing.', Math.round(shot.moved)) }}</span>
+          </p>
+          <p v-if="context.count >= 3">{{ $t('In the last minute you fired {0} times within 15 m of this spot.', context.count) }}</p>
+          <p v-if="shot.ridge">{{ $t('About {0} m ahead of the gun, the ground was {1} m higher than under your tank. That rise may have screened the lower hull in the direction you fired.', shot.ridge.distance, fixed(shot.ridge.height, 1)) }}</p>
+          <p v-else-if="shot.ridge === null">{{ $t('The terrain profile shows no clear screen between 5 and 35 m ahead of the gun.') }}</p>
+          <p v-if="incomingAfterShot?.angle != null && Math.abs(incomingAfterShot.angle) >= 45" class="tip">
+            {{ $t('The shot that hit you came from a different direction. Before peeking again, check sector {0} as well.', incomingAfterShot.sector) }}
+          </p>
+          <template v-else-if="context.comparison">
+            <p class="tip">{{ $t('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', context.comparison.metres) }}</p>
+          </template>
+          <p v-else-if="shot.lost && context.repeatedLoss" class="tip">{{ $t('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.') }}</p>
+          <p v-else-if="shot.lost && shot.moved != null && shot.moved <= 8" class="tip">{{ $t('Next time, leave room to reverse. Pull back behind cover as soon as you fire and reload there.') }}</p>
+          <p v-else-if="shot.lost" class="tip">{{ $t('Before the next shot, choose a spot where you can break the enemy’s line of fire with a short move.') }}</p>
+          <p v-else-if="shot.ridge" class="tip">{{ $t('On a crest like this, ease forward just until you can fire, then reverse down the slope.') }}</p>
+          <p v-else-if="context.count >= 3" class="tip">{{ $t('If you get spotted here, change your angle before the next shot so the enemy has to aim again.') }}</p>
+          <p v-else-if="shot.ridge === null" class="tip">{{ $t('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.') }}</p>
+          <button v-if="afterShot != null" class="action" @click="switchView(true, afterShot)">
+            {{ incoming[afterShot].from ? $t('Show hit from {0}', incoming[afterShot].name)
+              : $t('Review hit from {0}', incoming[afterShot].name) }} <Icon name="next" />
+          </button>
+          <button v-if="alternate != null" class="action" @click="compare">
+            {{ $t('Compare with shot {0}', alternate + 1) }} <Icon name="next" />
+          </button>
+        </div>
+      </template>
+      <p v-else class="mt-2">{{ map.shotsVerified ? $t('You did not fire in this battle.') : $t('The shots could not be matched reliably to your route.') }}</p>
+      <div class="note mt-2">
+        <p v-if="hit">{{ $t('Only confirmed direct hits that cost you HP are listed. Arrows show the approximate direction of fire.') }}</p>
+        <p v-if="shot?.lost != null">{{ $t('We check up to four seconds after you fire, stopping at your next shot.') }}</p>
+        <p v-if="map.olderMap">{{ $t('The installed map version may differ from the replay, so terrain is not assessed.') }}</p>
+        <p v-else-if="shot?.ridge !== undefined">{{ $t('Only the ground profile in the direction you fired is checked. The coach cannot tell whether a rock, a building or the terrain blocked an incoming shot.') }}</p>
+        <p v-else-if="shot">{{ $t('There is too little information to assess cover for this shot.') }}</p>
+      </div>
+    </Teleport>
   </section>
 </template>
 
 <style scoped>
-.replay-map { max-width: clamp(350px, 52vh, 510px); margin-inline: auto; }
+.replay-map { max-width: clamp(350px, calc(100vh - 260px), 740px); margin-inline: auto; }
 .position button { color: var(--gold); padding-left: 0; }
 button { min-height: 44px; min-width: 44px; padding-inline: 8px; }
 .grid-label { font-weight: 700; font-size: 15px; fill: #fff; text-anchor: middle; }

@@ -33,7 +33,7 @@ The TXT header includes Polish labels and notes even with the English interface.
 | `scan-complete` | The scan finished. `pending` counts missing results across the account's history. |
 | `scan-unchanged`, `scan-applied` | The interface kept the previous data or received an update. Check the subsequent view event. |
 
-**Coach shows help instead of a review.** Check the marker's `modal` value. `coach-help` identifies help, `stats` identifies details or statistics, `coach` identifies the review and `training` identifies a drill. A `dialog ok` event can mean that help opened. Look for `report-view ok` with `modal=coach` and `match=true` to confirm that the review for the selected battle arrived. Check `map-view` separately if the route is missing.
+**Coach shows help instead of a review.** Check the marker's `modal` value. The battle page logs its route as `/battle/:id` and uses this field for its active tab. `stats` identifies details or statistics, `coach` identifies the review and `map` identifies the timeline. `coach-help` identifies help and `training` identifies a drill. A `dialog ok` event can mean that help opened. Look for `report-view ok` with `modal=coach` and `match=true` to confirm that the review for the selected battle arrived. Check `map-view` separately if the route is missing.
 
 ### Player and tank synchronization
 
@@ -115,7 +115,7 @@ These results describe earlier Linux checks, including simulations and modified 
 
 | Scenario | Expected trace or result | Check and recorded outcome |
 |---|---|---|
-| IPC and routing | 49 channels, two excluded from automatic logging, and 12 routes | `diagnostics` and `diagnostic-bridge` matched the registrations, preload and router. |
+| IPC and routing | 50 channels, two excluded from automatic logging, and 12 routes | `diagnostics` and `diagnostic-bridge` matched the registrations, preload and router. |
 | Early exit | One battle with a changing source and a refreshed Session view | `recovery-flow`, `replay-upgrade` and Electron in `offline-qa` mode. Three automatic scans 30 seconds apart showed pending → 1,337 damage from counters → 1,200 from the garage. The open report updated. |
 | Two instances and interrupted startup | `second-instance`, `unconfirmed-vue` | Launching a second copy and interrupting the test process left both traces after restart. |
 | Missing SQLite module or failed migration | `sqlite-binding` or `sqlite-migration` | Separate test packages with a missing module and a synthetic schema conflict produced distinct TXT entries. |

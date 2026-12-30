@@ -32,6 +32,10 @@ export function hasBattleCoach(b: BattleRecord): b is Report & { bonusType: 1 } 
   return isCoachBattle(b) && isReport(b) && !b.counterGroup;
 }
 
+export function canReadBattleMap(b: BattleRecord) {
+  return hasBattleCoach(b) && validLifetime(b) && (b.source === 'replay' || b.source === 'report');
+}
+
 function matches(b: BattleRecord, g: Goal) {
   return hasBattleCoach(b) && b.tankKey === g.key && (!g.mode || g.mode === b.battleType);
 }

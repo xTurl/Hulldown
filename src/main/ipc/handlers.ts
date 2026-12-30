@@ -21,7 +21,7 @@ import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
   assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema,
+  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo } from '../../shared/types';
 import * as appState from '../services/app-state';
@@ -30,6 +30,7 @@ import { getHistoricalReport, getSavedBattleDebrief, parseSavedAdvice } from '..
 import { getLocalBattleDebrief, getLocalTankTips, getLocalWeeklyReport } from '../coach/local-coach';
 import { getBattleMap } from '../services/battle-map';
 import { prepareReplayRatings, readPlayerInfo, readTankDetails, readTankList } from '../services/public-stats';
+import { readSetupIcons } from '../services/setup-icons';
 
 const ALLOWED_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
@@ -119,6 +120,10 @@ export function registerHandlers(): void {
   handle('tanks:details', (tankId, force) =>
     readTankDetails(configService.getConfig(), assertNumber(tankId, 'tankId'), forceRefresh(force))
   );
+  handle('tanks:setup-icons', (...args) => {
+    setupIconsArgs.parse(args);
+    return readSetupIcons();
+  });
 
   handle('tanks:saved-tips', tankId => {
     const owner = configService.getConfig();

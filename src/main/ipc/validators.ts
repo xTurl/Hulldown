@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppConfig } from '../../shared/types';
 
 export const languageSchema = z.enum(['en', 'pl']).default('en');
+export const setupIconsArgs = z.tuple([]);
 
 export function assertString(value: unknown, name: string): string {
   if (typeof value !== 'string') {

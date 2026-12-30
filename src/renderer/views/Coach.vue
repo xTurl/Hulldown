@@ -11,7 +11,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useGoal } from '../composables/useGoal';
 import { useScanStore } from '../stores/scan';
 import { drillFromInsight, criterion, type Goal } from '../utils/drill';
-import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import { useBattleStore } from '../stores/battle';
 import CoachTimeline from '../components/CoachTimeline.vue';
 import EvidenceList from '../components/EvidenceList.vue';
 import Wn8Lab from '../components/Wn8Lab.vue';
@@ -38,7 +38,7 @@ const selection = computed(
 );
 const report = shallowRef<WeeklyCoachReport | null>(null);
 const review = shallowRef<SessionReview | null>(null);
-const battle = shallowRef<BattleRecord | null>(null);
+const { openBattle } = useBattleStore();
 const highlight = ref<number | null>(null);
 const pendingGoal = shallowRef<Goal | null>(null);
 const week = ref('');
@@ -155,7 +155,7 @@ async function openTop() {
       uiEvent('coach-view', row ? 'warn' : 'empty', { match: false });
       throw new Error();
     }
-    battle.value = row;
+    openBattle(row);
   } catch {
     if (selected === top.value && active.value && tab.value === 'review') error.value = 'This battle is unavailable.';
   }
@@ -172,7 +172,6 @@ onActivated(() => {
 });
 onDeactivated(() => {
   active.value = false;
-  battle.value = null;
   pendingGoal.value = null;
   highlight.value = null;
 });
@@ -209,7 +208,6 @@ watch(
       choice.value = '';
       report.value = null;
       review.value = null;
-      battle.value = null;
       highlight.value = null;
     }
     loading.value = true;
@@ -389,7 +387,7 @@ watch(
                   :goal="goal"
                   :highlight="highlight"
                   @focus="highlight = $event"
-                  @open="battle = $event"
+                  @open="openBattle"
                 />
                 <div v-if="timelineFailed" role="alert" class="error-line">
                   {{ $t('Examples unavailable.') }}
@@ -399,7 +397,7 @@ watch(
                   :key="choice"
                   :drill="drill"
                   :highlight="highlight"
-                  @open="battle = $event"
+                  @open="openBattle"
                   @focus="highlight = $event"
                 />
                 <details class="basis">
@@ -476,7 +474,6 @@ watch(
         </template>
       </template>
     <DrillDialog v-if="pendingGoal" :show-history="tab !== 'history'" :goal="pendingGoal" @close="pendingGoal = null" @started="go('history')" />
-    <BattleDebriefModal v-if="battle" :battle="battle" @close="battle = null" />
   </div>
 </template>
 

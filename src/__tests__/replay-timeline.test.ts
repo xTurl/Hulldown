@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
-import { contactLabels } from '../renderer/utils/contact-labels';
 import { replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
-import { contactsAt, healthAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
+import { contactsAt, healthAt, markerAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
 import { earlierPosition, replayTimeline } from '../shared/utils/replay-timeline';
 
 const match: Match = { accountId: 1, arenaId: '4', region: 'EU', playedAt: 0, tankKey: 'usa:test',
@@ -206,16 +205,18 @@ describe('battle playback', () => {
     expect(replayTimeline({ ...map, shots: [] }).focus.time).toBe(28.5);
   });
 
-  it('separates labels at the edge without changing the map coordinates', () => {
-    const points = Array.from({ length: 10 }, (_, number) => ({ number, x: .99, y: .01 }));
-    const labels = contactLabels(points, points[0]);
-    for (const { point, label, offset } of labels) {
-      expect(point).toEqual({ x: 495, y: 5 });
-      expect(offset).toBe(true);
-      expect(label.x).toBeLessThanOrEqual(477);
-      expect(label.y).toBeGreaterThanOrEqual(23);
-      expect(labels.every(other => other.label === label || Math.hypot(label.x - other.label.x, label.y - other.label.y) >= 44)).toBe(true);
-    }
+  it('smooths only consecutive observations, never a jump, a gap or a destroyed tank', () => {
+    const vehicle = { name: 'Tank', samples: [
+      { time: 0, x: .99, y: .01 }, { time: .25, x: .98, y: .02 }, { time: .75, x: .97, y: .03 },
+      { time: 1, x: .2, y: .5 }, { time: 4, x: .21, y: .5 },
+    ] };
+    const at = (time: number, ally = false) => markerAt(vehicle, time, 1000, ally);
+    expect(at(0)).toEqual({ x: .99, y: .01 });
+    expect(at(.125)).toEqual({ x: .985, y: .015 });
+    expect(at(.5)).toBeUndefined();
+    expect(at(.5, true)).toEqual({ x: .975, y: .025 });
+    for (const t of [-1, .9, 1, 2, 4, 5]) expect(at(t, true)).toBeUndefined();
+    expect(markerAt({ ...vehicle, destroyedAt: .1 }, .1, 1000, false)).toBeUndefined();
   });
 
   it('only compares measured positions with similar fire and a full loss-free window', () => {

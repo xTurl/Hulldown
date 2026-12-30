@@ -53,27 +53,31 @@ Open **Lab** beside a score or go to **Coach → WN8 / WNX lab**. The lab uses f
 
 ## Review a battle
 
-In the battle log, **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. Switch between them without closing the battle or losing your selected shot. Incomplete battles and estimates still show the available details.
+Select a battle in the log to open its own page. **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. Switch tabs without losing your selected shot. Use **Back** or press Esc to return to the list. Incomplete battles and estimates still show the available details.
 
-**Route and shots** needs a supported original recording and the local WoT installation beside the replay folder. Select a firing point, use the arrows or move the slider. The gold arrow shows the initial shot direction. Zoom in to inspect your approach and the first few seconds after firing. Coach can compare nearby firing positions with different terrain profiles.
+**Route and shots** needs a supported original recording and the local WoT installation beside the replay folder. Select a firing point, use the arrows or move the slider. The gold arrow shows the initial shot direction. Zoom in to inspect your approach and the first few seconds after firing. Choose **Show on timeline** to go straight to the selected shot or incoming hit.
 
 **Incoming hits** shows direct hits that cost you HP. A red arrow appears when a recorded enemy position and projectile agree with the hit. Compare that direction with your own recent shot. When the installed map matches the recording and provides a supported collision model, you can zoom in on a nearby rock. The marker identifies part of the rock. It cannot establish where your tank would have been safe. See [supported replay versions and limits](replay-evidence.md#movement-and-shot-locations).
 
 ### Battle timeline
 
-The timeline opens paused at a moment Coach picked for review. This can be near the end, for example when the last hit cost you the most HP. The note under the map explains the choice. Select **Go to start** to rewind to the first recorded position, then press **Play**. Switching tabs keeps your place.
+The **Battle timeline** tab opens paused at a moment Coach picked for review. This can be near the end, for example when the last hit cost you the most HP. The Coach panel explains the choice. Select **Go to start** to rewind to the first recorded position, then press **Play**. Switching tabs keeps your place.
 
-Drag the time slider or jump between events with the arrows. The speed button cycles through 1×, 2× and 4×. Your trail stops at your current position. Playback covers your recorded route, which can end before the battle does.
+Drag the time slider or jump between events with the arrows. The speed button cycles through 1×, 2× and 4×. Playback covers your recorded route, which can end before the battle does.
+
+Point at a group of vehicles and scroll the mouse wheel to zoom in up to 8×. The icons keep their size as the map expands. Hold the left mouse button and drag to move the map, even if you start over a tank. Playback continues in the area you chose. The same gestures work on **Route and shots**.
+
+The magnifying glass returns a zoomed timeline to the full map. From the full map, click it to zoom in 2× and follow your vehicle or the tank you select.
 
 - Pick a key moment such as first contact, a change of position or a hit. **Watch the previous 5 s** plays the approach and pauses at the event. When Coach offers another firing position, compare the two shots and use **Back** to return.
-- Open **Legend** under the map for vehicle classes, routes and shot directions. Allies are green and enemies are red. A short line connects an offset icon to its actual position. The dashed circle marks 150 m around you. Hide either team on the map without changing the advice.
+- Open **Legend** by the team lists for vehicle classes, routes and shot directions. Allies are green and enemies are red. Each icon sits on the vehicle's position. If several overlap, zoom in or select a tank from the list to bring it to the front. The dashed circle marks 150 m around you. Hide either team on the map without changing the advice.
 - Your platoon mates are amber on the map and in the allied list. Their trail uses the same colour. The **Allies** switch includes your platoon, and nearby platoon mates count towards support.
-- The coloured ring around each marker shows the fraction of HP left at the selected time. Select a tank to see its current and maximum HP under the map. A missing ring means the replay could not confirm HP. You can turn off **HP rings** in **Legend**.
+- The coloured ring around each marker shows the fraction of HP left at the selected time. Select a tank to see its current and maximum HP beside its name. A missing ring means the replay could not confirm HP. You can turn off **HP rings** in **Legend**.
 - A small pointer beside a vehicle shows roughly where its gun was pointing at that moment. It disappears when the replay lacks a recent reading. A gun pointing your way does not prove the enemy was targeting you. Turn off **Gun directions** in **Legend** to hide the pointers.
 - Select a vehicle on the map or in the side-by-side lists. A white ring follows it through playback and seeking. The coloured trail shows up to 20 seconds of continuous movement. Letters for allies and numbers for enemies distinguish identical tanks in the lists. An allied count of 5/8 means five teammates have recorded positions out of eight with no confirmed loss.
 - Check **Entire replay** to pick a vehicle that is absent now. The coloured bar above the slider marks its recorded appearances. Use the arrows beside its name to revisit a sighting or skip to the next one. When updates stop, the marker and trail disappear. Tracking resumes automatically if the vehicle reappears. Select it again or press the cross beside its name to stop tracking.
 - **Moving away from the team** and **Consider falling back** link to a moment when nearby help may have dropped off. Select **With allies** to compare the formation a few seconds earlier. The coach can point to a nearby allied sector to check. You still need to judge cover, firing lanes and whether a retreat was possible.
-- **Flanks** compares your side, including you, with recorded opponents. Teams starting north and south usually get west, centre and east bands. Teams starting west and east get north, centre and south. Use **Change split** for diagonal starts or unusual layouts. This also updates **Outnumbered** in Key moments. Select a band to highlight it, or untick **Flanks** to hide the shading. A band with no recorded enemies can still be dangerous.
+- Turn on **Flanks** to shade the map and compare your side, including you, with recorded opponents. Teams starting north and south usually get west, centre and east bands. Teams starting west and east get north, centre and south. Use **Change split** for diagonal starts or unusual layouts. This also updates **Outnumbered** in Key moments. Select a band to highlight it. A band with no recorded enemies can still be dangerous.
 - Expand **Support over time** to see how nearby numbers changed. Each timestamp jumps to that formation. **Watch change** replays the approach and pauses at the decision. A fall from three nearby allies to one can be worth reviewing even if the coach has no reason to suggest a retreat.
 - When a manoeuvre is available, select the key moment to see a dashed gold arrow and an outlined sector. The **Manoeuvre** button toggles the arrow. The distance is measured directly to an ally at the time of the decision. The arrow disappears when playback resumes.
 
@@ -97,9 +101,21 @@ An unfinished drill carries over between sessions. If you have attempts, **End d
 - **Trends** covers sessions, economy, maps and career progress. Select a session, map or day to view the underlying battles.
 - **News** brings together official WoT news and patch updates.
 
+### Equipment and crew
+
+Open a tank and choose **Equipment and crew**. You can also use the **Equipment and crew** menu in **Tanks** to open any of the 30 built-in guides, even offline or before playing that vehicle. The suggestions cover Random Battles and standard equipment. Hulldown does not inspect your installed loadout or your crew's current perks.
+
+The vehicle guides include two setups and explain when to switch. **Class suggestions** use equipment and crew roles from the last public WG sync. If the data is missing, refresh **Tanks** while online. The guide hides incompatible sets and only shows a second option when it can fill every slot with a distinct combination. Tier I has no equipment slots. Expand **What does each item do?** to see how individual items help.
+
+The 30 vehicle guides show a dated review of Tomato.gg EU data. Popularity is the rank and share of battles using those three equipment types. Damage and assistance are averages for that combination. Player skill and map choice also affect the numbers. A less popular setup may better suit the role you want to play. Class suggestions have no sample.
+
+Read each crew row from left to right. Highlighted rows belong to the preceding crew member and show three additional perks that train alongside the six main perks. Crew members with the same main role follow the same training order. The order is Hulldown's recommendation based on vehicle mechanics and the perks players had in their garages. The review is bundled with the app and stays available offline. Refreshing WG data does not update it.
+
+The first time you open a guide online, Hulldown loads the equipment and perk icons from Wargaming. If the images are unavailable in the cache while offline, you will see simple outline symbols alongside the same names.
+
 ## Missing results
 
-**Left early?** Wait for the match to end. Try opening that battle's result from a notification in the WoT garage. Wait for the next scan or choose **Retry scan**. Opening **Statistics** in Hulldown shows the data already imported. Session totals alone cannot unlock Coach.
+**Left early?** Keep the original replay. After the match ends, open that battle's result from a notification in the WoT garage. Wait for the next scan or choose **Retry scan**. When the full garage result matches the recording, Coach can show the route and shots up to the end of your recorded drive. Without the replay's final result, the map cannot confirm who hit you, platoon membership or team losses. Session totals alone cannot unlock Coach.
 
 If Coach still shows help, check your account, region and replay folder. Keep the original file. Recovery depends on WoT providing a readable result that can be matched to that battle. The [Windows recovery test](windows-recovery.md) checks which actions may help.
 
@@ -127,7 +143,7 @@ The local reader supports the tested WoT EU 2.4.2.2 Random Battle garage report 
 
 ## Local data and privacy
 
-Replay files and analyses stay on your computer. The app contacts WG for public account and vehicle data and game news, XVM and Tomato.gg for rating values, and GitHub for updates. Coaching runs locally without prompts, AI credentials or usage checks.
+Replay files and analyses stay on your computer. The app contacts WG for public account and vehicle data, icons and game news, XVM and Tomato.gg for rating values, and GitHub for updates. Coaching runs locally without prompts, AI credentials or usage checks.
 
 **Settings → About → Data sources and credits** links to Wargaming, XVM and Tomato.gg and explains what each provides.
 

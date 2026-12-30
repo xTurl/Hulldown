@@ -50,9 +50,9 @@ export async function checkViews(folder, mode, fromBaseline) {
     await wait('migrated history', imported);
     if (find(log + ' button.coach') || find('#whats-new-title')) throw new Error('Unexpected Coach or repeated release notes');
     await click(log + ' button.stats');
-    await wait('migrated statistics', () => find('dialog[open] .battle-stats')?.innerText.includes('2,345'));
-    await click('dialog[open] button[aria-label="Close"]');
-    await wait('migrated statistics closed', () => !find('dialog[open]'));
+    await wait('migrated statistics', () => find('[data-battle-report] .battle-stats')?.innerText.includes('2,345'));
+    await click('[data-battle-report] button.back');
+    await wait('migrated statistics closed', () => !find('[data-battle-report]'));
     return 'saved history in the library, unknown mode, original damage';
   }
   await wait('single battle card with saved damage', () =>
@@ -65,40 +65,40 @@ export async function checkViews(folder, mode, fromBaseline) {
   await click('dialog[open] button[aria-label="Close"]');
   await wait('guidance closed', () => !find('dialog[open]'));
   if (!find(log).innerText.includes('5:00 / 5:00')) throw new Error('Missing survival or battle time');
-  const statistics = 'dialog[open] .battle-stats';
-  const coaching = 'dialog[open] .coach-report';
+  const statistics = '[data-battle-report] .battle-stats';
+  const coaching = '[data-battle-report] .coach-report';
   await click(log + ' button.stats');
   await wait('statistics and per-opponent damage', () =>
     find(statistics)?.innerText.includes('2,345') &&
-    find('dialog[open] .context details[open] table')?.innerText.includes('1,400'));
+    find('[data-battle-report] .context details[open] table')?.innerText.includes('1,400'));
   const wnx = find(statistics + ' .wnx-value')?.innerText;
   if (!wnx || !/^\d+$/.test(wnx)) throw new Error('Missing WNX in the battle statistics');
-  if (find(coaching) || find('dialog .map-status')) throw new Error('Statistics opened the coach');
-  await click('dialog[open] header .tabs button:nth-child(2)');
+  if (find(coaching) || find('[data-battle-report] .map-status')) throw new Error('Statistics opened the coach');
+  await click('[data-battle-report] header .tabs button:nth-child(2)');
   await wait('switch to coach', () => find(coaching) && !find(statistics));
-  await click('dialog[open] header .tabs button:nth-child(3)');
+  await click('[data-battle-report] header .tabs button:nth-child(3)');
   await wait('timeline explains missing recording', () =>
-    find('dialog[open].timeline .map-status')?.innerText.includes('The full replay file is needed') && !find(coaching));
-  await click('dialog[open] header .tabs button:first-child');
+    find('[data-battle-report].timeline .map-status')?.innerText.includes('The original replay file is needed') && !find(coaching));
+  await click('[data-battle-report] header .tabs button:first-child');
   await wait('switch back to statistics', () => find(statistics) && !find(coaching));
-  await click('dialog[open] button[aria-label="Close"]');
-  await wait('statistics closed', () => !find('dialog[open]'));
+  await click('[data-battle-report] button.back');
+  await wait('statistics closed', () => !find('[data-battle-report]'));
   await click(log + ' button.coach');
-  await wait('battle details', () => find('dialog[open]')?.innerText.includes('Mines'));
+  await wait('battle details', () => find('[data-battle-report]')?.innerText.includes('Mines'));
   await click(coaching + ' .comparisons summary');
   await wait('coach using the imported damage and assistance', () =>
-    find('dialog[open]')?.innerText.includes('Damage and assistance totalled 2,515.'));
+    find('[data-battle-report]')?.innerText.includes('Damage and assistance totalled 2,515.'));
   await wait('replay coaching and kills', () => {
-    const text = find('dialog[open]').innerText;
+    const text = find('[data-battle-report]').innerText;
     return text.includes('Unseen opponents took 900') && text.includes('If an unseen enemy hits you')
       && text.includes('You destroyed Demo 16') && text.includes('2:50');
   });
   await wait('map worker handling a report without a recording', () =>
-    find('dialog[open] .map-status')?.innerText.includes('The full replay file is needed'));
-  await click('dialog[open] .context summary');
-  await wait('damage by opponent', () => find('dialog[open] .context table')?.innerText.includes('1,400'));
-  await click('dialog[open] button[aria-label="Close"]');
-  await wait('dialog closed', () => !find('dialog[open]'));
+    find('[data-battle-report] .map-status')?.innerText.includes('The original replay file is needed'));
+  await click('[data-battle-report] .context summary');
+  await wait('damage by opponent', () => find('[data-battle-report] .context table')?.innerText.includes('1,400'));
+  await click('[data-battle-report] button.back');
+  await wait('battle page closed', () => !find('[data-battle-report]'));
   if (mode === 'restart') return 'session and replay coaching restored without original file';
   await click(log + ' a[href="#/?period=library"]');
   await wait('replay library', () => find('main h2')?.textContent.includes('Replay library') && imported());
@@ -125,12 +125,12 @@ export async function checkViews(folder, mode, fromBaseline) {
   // statistics and the lab. Read the same battle again from a fresh session.
   if (labWnx !== wnx) {
     await click('.spotlight.monitor button.btn');
-    await click('dialog[open] header .tabs button:first-child');
+    await click('[data-battle-report] header .tabs button:first-child');
     await wait('refreshed WNX in battle statistics', () => find(statistics + ' .wnx-value'));
     const refreshedWnx = find(statistics + ' .wnx-value').innerText;
     if (labWnx !== refreshedWnx) throw new Error(`WNX mismatch: lab ${labWnx}, battle ${refreshedWnx} (initially ${wnx})`);
-    await click('dialog[open] button[aria-label="Close"]');
-    await wait('statistics closed', () => !find('dialog[open]'));
+    await click('[data-battle-report] button.back');
+    await wait('statistics closed', () => !find('[data-battle-report]'));
   }
   await click('header a[href*="/coach"]');
   await wait('return to lab', () => find('[aria-label="WN8 / WNX lab"]'));
@@ -191,10 +191,10 @@ export async function checkSessionScan(partial, fromBaseline) {
   }
   if (find('.coach-recovery')) throw new Error('Stale garage instructions after receiving the full report');
   lake().querySelector('button.coach').click();
-  await wait('Lakeville analysis', () => find('dialog[open] h3')?.textContent.includes('Lakeville') &&
-    find('dialog[open] .coach-report')?.innerText.includes('You destroyed Demo 16'));
-  find('dialog[open] button[aria-label="Close"]').click();
-  await wait('Lakeville analysis closed', () => !find('dialog[open]'));
+  await wait('Lakeville analysis', () => find('[data-battle-report] h2')?.textContent.includes('Lakeville') &&
+    find('[data-battle-report] .coach-report')?.innerText.includes('You destroyed Demo 16'));
+  find('[data-battle-report] button.back').click();
+  await wait('Lakeville analysis closed', () => !find('[data-battle-report]'));
   if (fromBaseline) return;
   find('th[data-field="wnx"] button').click();
   await wait('WNX sort', () => find('th[data-field="wnx"][aria-sort="descending"]') && find('main [aria-busy="false"]'));
@@ -205,12 +205,12 @@ export async function checkSessionScan(partial, fromBaseline) {
   second.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 }));
   if (document.activeElement !== first) throw new Error('Hover moved keyboard selection');
   first.click();
-  await wait('selected report', () => find('dialog[open] h3')?.textContent.includes('Mines'));
-  find('dialog[open] button[aria-label="Close"]').click();
-  await wait('return to chart', () => !find('dialog[open]'));
+  await wait('selected report', () => find('[data-battle-report] h2')?.textContent.includes('Mines'));
+  find('[data-battle-report] button.back').click();
+  await wait('return to chart', () => !find('[data-battle-report]'));
   second.click();
-  await wait('upgraded report', () => find('dialog[open] h3')?.textContent.includes('Lakeville'));
-  find('dialog[open] button[aria-label="Close"]').click();
+  await wait('upgraded report', () => find('[data-battle-report] h2')?.textContent.includes('Lakeville'));
+  find('[data-battle-report] button.back').click();
 }
 
 // A synthetic WoT file tests discovery and matching, not which game action writes it.
@@ -225,7 +225,7 @@ export async function checkGarage(available) {
     }
   }
   if (!available) {
-    await wait('scan', () => !find('dialog[open]') && find('header .scan:enabled'));
+    await wait('scan', () => !find('[data-battle-report], dialog[open]') && find('header .scan:enabled'));
     find('header .scan').click();
     await wait('pending battle', () => row()?.querySelector('button.coach-help'));
     row().querySelector('button.coach-help').click();
@@ -238,6 +238,6 @@ export async function checkGarage(available) {
   await wait('full result in the open dialog and log', () =>
     find(help + ' button.primary') && row()?.querySelector('button.coach') && row().innerText.includes('1,200'));
   find(help + ' button.primary').click();
-  await wait('individual Coach analysis', () => find('dialog[open] h3')?.innerText.includes('T7 · Steppes') &&
-    find('dialog[open] .coach-report')?.innerText.includes('The garage report has no route'));
+  await wait('individual Coach analysis', () => find('[data-battle-report] h2')?.innerText.includes('T7 · Steppes') &&
+    find('[data-battle-report] .coach-report') && find('[data-battle-report] .map-status')?.innerText.includes('The report lacks a reliable survival time'));
 }

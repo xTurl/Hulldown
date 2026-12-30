@@ -28,11 +28,12 @@ Choose your download from [GitHub Releases](https://github.com/xTurl/Hulldown-re
 - **[Review a battle](docs/player-guide.md#review-a-battle)** to see the damage breakdown by opponent when available. Supported recordings also show your route, firing positions and incoming hits.
 - **[Try a five-battle drill](docs/player-guide.md#following-a-drill)** based on your recent openings or shooting. Follow each attempt in Monitor and revisit the results in Coach.
 - **[Explore WN8 and WNX](docs/wn8-lab.md)** by changing past results or planning your next 5, 10 or 20 battles. See how much damage you would need to reach a target.
+- **[Plan equipment and crew training](docs/player-guide.md#equipment-and-crew)** with 30 offline guides. Compare two setups for your vehicle and see which perks to train first.
 - **[Compare tanks and trends](docs/player-guide.md#tanks-and-trends)** across sessions, maps and days. Open the battles behind a change in performance or credits.
 
 ## Privacy and local analysis
 
-Replays stay on your computer. Hulldown stores history in a local SQLite database and uses local rules to [analyze a battle](docs/battle-analysis.md) and [choose a drill](docs/insights.md). It contacts Wargaming for public statistics and news, XVM and Tomato.gg for rating values, and GitHub for updates.
+Replays stay on your computer. Hulldown stores history in a local SQLite database and uses local rules to [analyze a battle](docs/battle-analysis.md) and [choose a drill](docs/insights.md). It contacts Wargaming for public statistics, vehicle details, icons and news, XVM and Tomato.gg for rating values, and GitHub for updates.
 
 If something goes wrong, press **Ctrl+Shift+M** in the affected report. [Preview the diagnostic report](docs/diagnostics.md#save-a-report) before deciding what to share in a [bug report](https://github.com/xTurl/Hulldown/issues).
 

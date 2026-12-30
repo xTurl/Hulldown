@@ -135,7 +135,6 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
                 class="tank flex items-center gap-1"
                 @focus="$emit('focus', b.id)"
                 :aria-label="$t('Open ') + battleLabel(b)"
-                aria-haspopup="dialog"
               >
                 <img
                   v-if="tankTypeIcon(b.tankType)"
@@ -178,7 +177,6 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
               <div class="report-actions" @focusin="$emit('focus', b.id)">
                 <button
                   class="stats"
-                  aria-haspopup="dialog"
                   :aria-label="$t(b.result === 'incomplete' ? 'Details for {0}' : 'Statistics for {0}', battleLabel(b))"
                   @click="$emit('open', b, 'stats')"
                 >
@@ -187,7 +185,6 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
                 <button
                   v-if="hasBattleCoach(b)"
                   class="coach"
-                  aria-haspopup="dialog"
                   :aria-label="$t('Coach report for {0}', battleLabel(b))"
                   :title="$t('Coach report')"
                   @click="$emit('open', b, 'coach')"

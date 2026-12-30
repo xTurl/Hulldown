@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { describe, it, expect } from 'vitest';
 import { analyseRecording, type Recording, type Match } from '../main/services/spatial/analysis';
-import { heightTile, minimap, readBounds, vehicleClasses, withMap } from '../main/services/spatial/map-files';
+import { heightTile, readBounds, vehicleClasses, withMap } from '../main/services/spatial/map-files';
+import { detailedMap, minimap } from '../main/services/spatial/minimap';
+import { startingTeams } from '../main/services/replay-evidence';
 import { readBattleMap } from '../main/services/spatial/read';
 import { focusShot, openingReturn, positionContext } from '../shared/utils/firing-position';
 import { indexedReplay, scanReplays } from '../main/services/replay-parser';
@@ -121,6 +123,70 @@ describe('post-battle map', () => {
   });
 });
 
+describe('early return to the garage', () => {
+  const garage = { mapName: BLOCK0_NORMAL.mapDisplayName, battleType: 'Standard', survived: false };
+  const vehicles = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, {
+    name: i === 0 ? BLOCK0_NORMAL.playerName : 'PrivateName' + i,
+    team: i < 15 ? 1 : 2, vehicleType: i === 0 ? 'usa:test' : 'usa:A1_Sample', maxHealth: 800,
+  }]));
+  const setup = { ...BLOCK0_NORMAL, playerVehicle: 'usa-test', dateTime: '15.10.2026 11:12:00', vehicles,
+    mapName: '01_test', battleType: 1, clientVersionFromExe: '99.0.0' };
+
+  it('only considers one-block files for matching garage results, including renamed recordings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hd-garage-map-'));
+    const filename = 'renamed.wotreplay';
+    const module = new WebAssembly.Module(new Uint8Array(readFileSync('assets/replay-reader.wasm')));
+    const request = { dir, filename, match: { ...match, tankKey: 'usa-test' } };
+    const write = (change = {}) => writeFileSync(join(dir, filename),
+      Buffer.concat([buildReplayBuffer({ ...setup, ...change }), Buffer.alloc(20)]));
+    try {
+      write();
+      await scanReplays(dir, match.accountId, new Set(), () => {}, undefined, 'EU');
+      const lookup = (region: string, id = match.accountId) => indexedReplay(dir, id, region, match.arenaId, match.playedAt);
+      expect(lookup('EU')).toBe(filename);
+      expect(lookup('NA')).toBeUndefined();
+      expect(lookup('EU', 222)).toBeUndefined();
+      expect(indexedReplay(dir, match.accountId, 'EU', match.arenaId)).toBeUndefined();
+      expect(readBattleMap(request, module).status).toBe('missing');
+      // Only a matching setup can reach the version check.
+      expect(readBattleMap({ ...request, garage }, module).status).toBe('unsupported');
+      for (const change of [{ playerID: 0 }, { playerID: 5 }, { serverName: 'NA1' }, { mapDisplayName: 'Other' },
+        { dateTime: '15.10.2026 11:12:01' }, { playerVehicle: 'usa-other' }, { battleType: 27 },
+        { playerName: 'unknown' }, { gameplayID: 'assault' }, { vehicles: { ...vehicles, 2: vehicles[1] } },
+        { vehicles: { ...vehicles, 2: vehicles[16] } }, { vehicles: { ...vehicles, 1: { ...vehicles[1], vehicleType: 'usa:B' } } }]) {
+        write(change);
+        expect(readBattleMap({ ...request, garage }, module).status).toBe('missing');
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('checks HP, final loss time and shots against the report, trims wrecks and drops personal identifiers', () => {
+    const { id, teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, match.lifeTime)!;
+    expect(id).toBe(1);
+    expect(teams.enemies.size).toBe(15);
+    expect(teams.allies.size).toBe(14);
+    const input = recording();
+    input[3].push([10, 350, 0]);
+    input[6] = { 16: [[2, 0, 0], [2.25, 1, 0], [3, 10, 0], [3.25, 10, 0]] };
+    input[7] = { 2: [[2, 0, 0], [2.5, 1, 0]] };
+    input[9] = { 16: [[2, 800], [3, 0]] };
+    const read = (changes: Partial<Match> = {}) => analyseRecording(input, { ...match, damageReceived: 800, ...changes },
+      files, false, undefined, undefined, teams, garage);
+    const map = read()!;
+    expect(map).toMatchObject({ status: 'ready', partial: true, shotsVerified: true, incoming: [] });
+    expect(map.contacts![0].samples).toHaveLength(2);
+    expect(map.allies![0].samples).toHaveLength(2);
+    expect(map.contacts![0].destroyedAt).toBeUndefined();
+    expect(JSON.stringify(map)).not.toContain('PrivateName');
+    expect(read({ shots: 1 })).toBeUndefined();
+    expect(read({ damageReceived: 799 })).toBeUndefined();
+    input[3].pop();
+    expect(read({ damageReceived: 450 })).toBeUndefined();
+    input[3].push([8, 350, 0]);
+    expect(read()).toBeUndefined();
+  });
+});
+
 describe('local recording boundaries', () => {
   it('reads one unambiguous class from the installed list and tolerates missing or damaged entries', () => {
     function list(tags: string) {
@@ -187,6 +253,48 @@ describe('local recording boundaries', () => {
     expect(() => minimap(raw.subarray(0, 256))).toThrow();
     expect(() => readBounds(raw)).toThrow();
     expect(() => withMap('.', '01_../../map', () => null)).toThrow('Invalid arena name');
+  });
+  it.each([1024, 1536])('retains the last texel of a native %i px minimap', size => {
+    const raw = Buffer.alloc(128 + size * size / 2);
+    raw.write('DDS '); raw.write('DXT1', 84);
+    raw.writeUInt32LE(size, 12); raw.writeUInt32LE(size, 16);
+    raw.writeUInt16LE(0x07e0, raw.length - 6);
+    raw[raw.length - 1] = 1 << 6;
+    const pixels = minimap(raw);
+    expect(pixels.length).toBe(size * size * 4);
+    expect([...pixels.slice(-8)]).toEqual([0, 0, 0, 255, 0, 255, 0, 255]);
+  });
+  it('crops terrain detail to the playable area without moving the tactical layer', () => {
+    const raw = Buffer.alloc(128 + 4096 * 4096 * 4 / 3);
+    raw.write('DDS '); raw.write('DXT5', 84);
+    raw.writeUInt32LE(124, 4); raw.writeUInt32LE(32, 76);
+    raw.writeUInt32LE(4096, 12); raw.writeUInt32LE(4096, 16); raw.writeUInt32LE(13, 28);
+    const space = { left: -800, top: 800, size: 1600 };
+    const arena = { left: -400, top: 200, size: 800 };
+    const base = new Uint8Array(512 * 512 * 4).fill(120);
+    // The top-left playable texel is at (1024, 1536) on the ground texture.
+    // Ordinary ground detail at (1124, 1736), plus an extreme white patch
+    // and a neighbour that would otherwise leave a halo around the patch.
+    const block = (x: number, colour: number) => raw.writeUInt16LE(colour, 128 + (1736 / 4 * 1024 + x / 4) * 16 + 8);
+    block(1124, 0x18e3);
+    block(1440, 0xffff);
+    block(1436, 0x18e3);
+    base[(10 * 512 + 20) * 4 + 3] = 255;
+    const original = base.slice();
+    const hd = detailedMap(base, raw, space, arena);
+    const at = (x: number, y: number) => hd[(y * 2048 + x) * 4];
+    expect(hd.length).toBe(2048 * 2048 * 4);
+    expect(at(101, 201)).toBeGreaterThan(120);
+    expect(at(105, 201)).toBe(120);
+    expect(at(201, 101)).toBe(120);
+    expect(at(417, 201)).toBe(120);
+    expect(at(413, 201)).toBe(120);
+    expect(base.every((v, i) => v === original[i])).toBe(true);
+    expect(hd[(41 * 2048 + 81) * 4 + 3]).toBeGreaterThan(240);
+    expect(() => detailedMap(base, raw.subarray(0, 256), space, arena)).toThrow('Unsupported terrain texture');
+    expect(() => detailedMap(base, raw, space, { ...arena, top: 850 })).toThrow('Arena outside terrain');
+    raw.write('DXT1', 84);
+    expect(() => detailedMap(base, raw, space, arena)).toThrow('Unsupported terrain texture');
   });
   it('reads signed terrain millimetres after the border and enforces the declared height range', () => {
     const rows = Buffer.alloc(69 * (1 + 69 * 4));

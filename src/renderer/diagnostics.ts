@@ -10,7 +10,7 @@ export function screenRoute(path?: string) {
 }
 
 function activeModal(): UiFields['modal'] {
-  const dialog = [...document.querySelectorAll('dialog[open],[aria-modal=true]')].at(-1);
+  const dialog = [...document.querySelectorAll('dialog[open],[aria-modal=true]')].at(-1) ?? document.querySelector('[data-battle-report]');
   if (!dialog) return 'none';
   if (dialog.querySelector('.coach-availability')) return 'coach-help';
   if (dialog.matches('[data-battle-report].timeline')) return 'map';

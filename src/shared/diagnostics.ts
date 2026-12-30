@@ -16,6 +16,7 @@ export type Outcome = (typeof outcomes)[number];
 
 export const routes = [
   '/',
+  '/battle/:id',
   '/monitor',
   '/tanks',
   '/tanks/:id',

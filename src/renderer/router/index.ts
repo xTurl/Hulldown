@@ -7,6 +7,7 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', component: Dashboard },
+    { path: '/battle/:id', name: 'battle', component: () => import('../views/Battle.vue') },
     { path: '/monitor', component: () => import('../views/Monitor.vue') },
     { path: '/tanks', component: () => import('../views/TankList.vue') },
     { path: '/tanks/:id', component: () => import('../views/TankDetail.vue'), props: true },

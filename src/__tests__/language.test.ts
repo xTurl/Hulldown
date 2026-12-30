@@ -5,6 +5,7 @@ import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach } from '../r
 import { date, fixed } from '../renderer/utils/format';
 import { tutorials } from '../renderer/data/tutorials';
 import { scanSummary } from '../renderer/stores/scan-summary';
+import { canReadBattleMap } from '../shared/utils/training';
 import type { BattleRecord } from '../shared/types';
 
 afterEach(() => {
@@ -68,6 +69,17 @@ describe('battle log', () => {
     expect(tr('Statistics')).toBe('Statystyki');
     expect(tr('Coach report for {0}', 'Outpost')).toBe('Raport trenera · Outpost');
   });
+  it('requires a full personal result with reliable timing before opening a recording', () => {
+    const report = { ...b, bonusType: 1, source: 'report' as const, abandoned: true };
+    expect(canReadBattleMap(report)).toBe(true);
+    expect(canReadBattleMap({ ...report, source: 'replay' })).toBe(true);
+    for (const change of [
+      { lifeTime: 0 }, { lifeTime: b.duration + 1 }, { result: 'incomplete' },
+      { source: 'wg' }, { source: 'dossier' }, { statsEstimated: true }, { source: undefined },
+      { vehicleCount: 2 }, { bonusType: 27 },
+    ] as const) expect(canReadBattleMap({ ...report, ...change })).toBe(false);
+  });
+
   it('explains why the coach is unavailable and accepts full garage reports after an early exit', () => {
     const random = { ...b, bonusType: 1, abandoned: true };
     const hint = (changes: Partial<BattleRecord>, now = 300_000) => tr(battleCoachHint({ ...random, ...changes }, now));

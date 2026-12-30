@@ -14,6 +14,7 @@ const props = defineProps<{
   hovered?: MarkerId;
   time: number;
   located: boolean;
+  partial?: boolean;
 }>();
 defineEmits<{ select: [id: MarkerId]; hover: [id?: MarkerId] }>();
 const all = ref(false);
@@ -53,7 +54,7 @@ watch([() => props.selected, all, selectedIndex], () => {
         <h4>
           <span>{{ $t(team.ally ? 'Allies' : 'Enemies') }}</span>
           <b v-if="all">{{ team.available }}</b>
-          <b v-else-if="team.ally && support" :title="$t('Recorded allies / allies still alive')">{{ team.count }}/{{ support.alive }}</b>
+          <b v-else-if="team.ally && support && !partial" :title="$t('Recorded allies / allies still alive')">{{ team.count }}/{{ support.alive }}</b>
           <b v-else>{{ team.count }}</b>
         </h4>
         <div v-if="team.tanks.length" class="roster">

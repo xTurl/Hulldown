@@ -14,13 +14,13 @@ import { useScanStore } from '../stores/scan';
 import { useConfigStore } from '../stores/config';
 import { useToastStore } from '../stores/toast';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
-import { type BattleView, hasBattleCoach, isCoachBattle, battleCoachHint, battleStatus, battleTimes } from '../utils/battleStatus';
+import { hasBattleCoach, isCoachBattle, battleCoachHint, battleStatus, battleTimes } from '../utils/battleStatus';
 import { masteryLabel } from '../utils/tankDisplay';
 import SessionDetails from '../components/SessionDetails.vue';
 import SessionCard from '../components/SessionCard.vue';
 import RecentBattles from '../components/RecentBattles.vue';
 import BattleChart from '../components/BattleChart.vue';
-import BattleDebriefModal from '../components/BattleDebriefModal.vue';
+import { useBattleStore } from '../stores/battle';
 import CoachAvailability from '../components/CoachAvailability.vue';
 import NextBattle from '../components/NextBattle.vue';
 import PanelDialog from '../components/PanelDialog.vue';
@@ -41,11 +41,7 @@ const review = shallowRef<SessionReview | null>(null);
 const loading = ref(false),
   error = ref('');
 const selected = useBattleSelection(review);
-const initialView = ref<BattleView>('coach');
-function openBattle(battle: BattleRecord, view: BattleView = 'coach') {
-  initialView.value = view;
-  selected.value = battle;
-}
+const { openBattle } = useBattleStore();
 const info = ref<'details' | 'coach'>();
 function explainCoach(battle?: BattleRecord) {
   selected.value = battle ?? null;
@@ -512,7 +508,6 @@ onDeactivated(() => {
       @close="closeCoachHelp"
       @open="info = undefined; openBattle($event, 'coach')"
     />
-    <BattleDebriefModal v-else-if="selected" :battle="selected" :initial-view="initialView" @close="selected = null" />
   </div>
 </template>
 <style scoped>

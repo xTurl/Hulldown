@@ -60,7 +60,8 @@ const showHealth = defineModel<boolean>('showHealth', { required: true });
         <span><i class="ring" />{{ $t('Tracked vehicle') }}</span>
       </div>
       <p>{{ $t('The coloured trail shows up to 20 s of recorded movement. The bar under the map marks when the selected tank was visible.') }}</p>
-      <p>{{ $t('Only positions recorded by your client are shown. The replay does not tell us who spotted each tank.') }}</p>
+      <p>{{ $t('Zoom with the mouse wheel. Hold the left mouse button and drag to move the map. Use the magnifying glass to return to the full map.') }}</p>
+      <p>{{ $t('Icons move between consecutive recorded positions and disappear during gaps. The replay does not tell us who spotted each tank.') }}</p>
       <p>{{ $t('Some positions may be missing. A nearby ally may have no clear shot.') }}</p>
     </section>
   </div>
@@ -69,7 +70,7 @@ const showHealth = defineModel<boolean>('showHealth', { required: true });
 <style scoped>
 .legend, span, label, button { display: flex; align-items: center; justify-content: center; gap: 5px; }
 .legend { flex-wrap: wrap; column-gap: 16px; }
-button, label { min-height: 40px; cursor: pointer; }
+button, label { min-height: 44px; cursor: pointer; }
 .green { color: var(--good); }
 .red { color: var(--bad); }
 .platoon { color: var(--gold); }
@@ -80,7 +81,7 @@ input { accent-color: currentColor; color: inherit; width: 14px; height: 14px; }
 section { margin: auto; width: min(440px, 92vw); max-height: 85vh; padding: 8px 18px 18px;
   color: var(--fg); border: 1px solid var(--control); border-radius: 8px; background: var(--card); }
 section::backdrop { background: #02070baf; }
-section button { min-width: 40px; }
+section button { min-width: 44px; }
 .key { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
   padding: 14px 0; border-top: 1px solid var(--line); }
 .key span { justify-content: start; gap: 9px; }

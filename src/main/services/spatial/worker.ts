@@ -5,7 +5,9 @@ let failure = 'wasm-invalid';
 try {
   const wasm = new WebAssembly.Module(workerData.reader);
   failure = 'analysis-failed';
-  parentPort!.postMessage({ map: readBattleMap(workerData.request, wasm) });
+  const map = readBattleMap(workerData.request, wasm);
+  const pixels = map.status === 'ready' ? [map.background?.buffer, map.zoomBackground?.buffer] : [];
+  parentPort!.postMessage({ map }, pixels.filter(buffer => buffer instanceof ArrayBuffer));
 } catch {
   parentPort!.postMessage({ map: { status: 'unavailable' }, failure });
 }

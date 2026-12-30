@@ -11,7 +11,8 @@ export interface VehicleHealth {
   readings: { time: number; hp: number | null }[];
 }
 export interface VehicleContact {
-  tankId: number;
+  /** Only final vehicle results supply the compact descriptor. */
+  tankId?: number;
   name: string;
   tankType?: string;
   destroyedAt?: number;
@@ -43,8 +44,12 @@ export interface FiringPosition extends TimedPoint {
 
 export interface BattleMap {
   status: 'ready';
+  /** One-block recording paired with an individual garage result. */
+  partial?: boolean;
   size: number;
   background?: Uint8Array;
+  /** Optional terrain detail for magnified views. The overview keeps the game's minimap. */
+  zoomBackground?: Uint8Array;
   route: VehiclePoint[][];
   health?: VehicleHealth;
   /** Standard battle bases on a matching map build. Never vehicle positions. */
