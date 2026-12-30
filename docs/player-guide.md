@@ -16,7 +16,20 @@ Hulldown scans at startup and when you change the player or folder. In **Setting
 
 The update banner opens the matching download or the [release page](https://github.com/xTurl/Hulldown-releases/releases). Earlier releases may have only a Windows installer. Follow the [installation steps](../README.md#installing-and-updating) after closing the app.
 
-On Linux, `bash install.sh` runs without root privileges. It copies a new build into `${XDG_DATA_HOME:-$HOME/.local/share}/hulldown-desktop` and then switches the `current` link. Extract each new ZIP into a separate folder and run its installer. You can remove the previous build directory after closing the old app.
+Both Linux packages use the same [profile](#profile-files) under your account. Close Hulldown before switching packages. You can keep your settings and battle history without copying any files.
+
+**AppImage (recommended for Linux x64).** Download the file and make it executable in your file manager. Alternatively, open a terminal in the download folder and use the exact filename you downloaded. For example, for version 1.16.0 run
+
+```sh
+chmod +x hulldown-linux-x64-1.16.0.AppImage
+./hulldown-linux-x64-1.16.0.AppImage
+```
+
+To update, replace the AppImage and repeat the permission step. The 1.16.0 update banner offers the ZIP. For your first AppImage update, choose the new `.AppImage` file from [GitHub Releases](https://github.com/xTurl/Hulldown-releases/releases/latest).
+
+If FUSE cannot mount the image, try `./hulldown-linux-x64-1.16.0.AppImage --appimage-extract-and-run` with your filename, or use the ZIP. To remove the AppImage, delete the file. If you also installed the ZIP, its menu entry still opens that separate copy.
+
+**ZIP and application menu.** On Linux, `bash install.sh` runs without root privileges. It copies a new build into `${XDG_DATA_HOME:-$HOME/.local/share}/hulldown-desktop` and then switches the `current` link. Extract each new ZIP into a separate folder and run its installer. You can remove the previous build directory after closing the old app.
 
 To uninstall a desktop menu installation, remove the following entries from `$XDG_DATA_HOME` (by default `~/.local/share`). Your profile and replay files remain on disk.
 

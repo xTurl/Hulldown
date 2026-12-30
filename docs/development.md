@@ -141,13 +141,14 @@ TZ=America/Los_Angeles npm test
 | `npm run package` | Package the app under `out/` for the current platform. Use `npm run start:packaged` to run the Linux x64 build. |
 | `npm run make` | Run the platform maker. Forge uses Squirrel for Windows, a [streaming ZIP writer](../scripts/linux-zip.ts) for Linux and a ZIP maker for macOS. Published builds target Windows and Linux x64. |
 | `npm run make:windows` | Build and check the x64 Windows installer. |
-| `npm run make:linux` | Build and check the x64 Linux ZIP without a system ZIP command. |
-| `npm run test:linux-install` | Install the ZIP matching the version in `package.json` in a temporary home, exercise the interface, reinstall and verify saved history. |
+| `npm run make:linux` | Build the x64 Linux ZIP and package the same Electron files as an AppImage. |
+| `npm run make:appimage` | Create the AppImage under `out/make/appimage/linux/x64/` from the ZIP matching `package.json` in `out/make/zip/linux/x64/`. |
+| `npm run test:linux-install` | Check ZIP installation, the launcher and the AppImage. Test fresh profiles and saved history in both formats. |
 | `npm run make:deb` | Build an optional Debian package with `dpkg` and `fakeroot`. The default makers skip this target. |
 
 Both platform-specific make commands require a configured WG ID or the QA value. [Package checks](../scripts/check-windows-build.mjs) verify the embedded ID, local analysis channels and map reader, and check bundled scripts for online analysis clients.
 
-After renderer or packaging changes on Linux x64, install `unzip` and `desktop-file-utils`. Rebuild before testing because the [installer test](../scripts/test-linux-install.sh) reads the ZIP from `out/make`.
+After renderer or packaging changes on Linux x64, install `unzip`, `desktop-file-utils`, `curl` and `sha256sum` (coreutils). Rebuild before testing because the [installer test](../scripts/test-linux-install.sh) reads both artifacts from `out/make`.
 
 ```sh
 npm run make:linux && npm run test:linux-install
@@ -163,6 +164,7 @@ When upgrading Forge or a maker, check the overrides and `allowScripts` in [pack
 - The `@electron/rebuild@4.2.1` override selects node-gyp 13 for tar 8 support. Recheck it when upgrading Forge. The npm 12 script policy uses supplied binaries for SQLite and esbuild and allows the pinned Windows maker to select its 7-Zip binaries.
 - `electron-installer-common` and `electron-winstaller` use the project's ASAR version. The local [glob](../scripts/installer-glob/index.cjs) and [rimraf](../scripts/installer-rimraf/index.cjs) adapters supply the callback APIs expected by the Debian installer and Windows staging cleanup. Keep the matching devDependencies so npm resolves the local paths from the project root. Retire each adapter and override when its consumer no longer needs it.
 - The [Linux ZIP writer](../scripts/linux-zip.ts) preserves Unix permissions and symlinks. [Squirrel startup](../src/main/squirrel-startup.ts) handles Windows installer events.
+- The [AppImage builder](../scripts/make-appimage.sh) downloads fixed releases of appimagetool and the type 2 runtime. Update their URLs and SHA-256 digests together. CI runs AppImage with `APPIMAGE_EXTRACT_AND_RUN=1` so it works without a FUSE mount. For a desktop check, also launch the file directly on a machine with FUSE.
 
 Run `npm test -- desktop-package` to check binary selection, archive metadata and staging cleanup. Verify both platform makers with the [build workflows](#releases).
 
@@ -171,7 +173,7 @@ Run `npm test -- desktop-package` to check binary selection, archive metadata an
 The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/workflows/build-linux.yml) build workflows accept manual runs and pushes to `qa/desktop-*` branches. Those QA branches use the `offline-qa` application ID.
 
 - Windows runs a clean install and an upgrade from the pinned 1.12.2 installer on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history.
-- Linux checks the ZIP, desktop launcher, repeat installation and history after a restart.
+- Linux checks the ZIP, desktop launcher, repeat installation and AppImage. Both formats must restore history after a restart. The AppImage runtime sets `APPIMAGE`, which lets the update banner select the matching format.
 
 For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Before bumping the version, prepare both sets of release notes.
 
@@ -180,4 +182,4 @@ For an official release, configure the GitHub Actions secrets `WG_API_KEY` for b
 3. [Translate](#translations) the title and highlights for the [What's new dialog](../src/renderer/components/WhatsNewModal.vue). Add the previous and upcoming version pair to the [release notes test](../src/__tests__/release-notes.test.ts). Run `npm test -- release-notes whats-new-handler`.
 4. Run `npm run check:release-docs -- --next patch` for an upcoming patch. Use `minor` or `major` for the corresponding version bump. The release hook checks both files again after the bump.
 
-The maintainer runs `npm run release` on `main` to bump the version and create a tag with [release-it](../.release-it.json). On a version tag, the [release workflow](../.github/workflows/release.yml) waits for both platform checks, verifies the version and publishes the tested Windows installer, Linux ZIP, SHA-256 checksums and release notes together to [Hulldown-releases](https://github.com/xTurl/Hulldown-releases/releases).
+The maintainer runs `npm run release` on `main` to bump the version and create a tag with [release-it](../.release-it.json). On a version tag, the [release workflow](../.github/workflows/release.yml) waits for both platform checks, verifies the version and publishes the tested Windows installer, Linux AppImage, Linux ZIP, SHA-256 checksums and release notes together to [Hulldown-releases](https://github.com/xTurl/Hulldown-releases/releases).

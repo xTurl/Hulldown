@@ -10,10 +10,13 @@ Hulldown is a free, [open-source](LICENSE) desktop companion for **World of Tank
 
 ## Installing and updating
 
-Choose your download from the [latest release](https://github.com/xTurl/Hulldown-releases/releases/latest) or follow the update banner in the app. Each release includes `SHA256SUMS` to verify your download. Updates are manual. Close Hulldown before installing a new version.
+Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). GitHub also provides `SHA256SUMS` to verify your file. Updates are manual. Close Hulldown before installing a new version.
 
 - **Windows 10 or 11 (x64)** — Run `Hulldown-Setup.exe`. Install over the previous version to keep your history.
-- **Linux (x64)** — Extract the entire `hulldown-linux-x64-<version>.zip` into a new folder. From that folder, run `bash install.sh` to add Hulldown to the application menu or `./hulldown` to run it directly. [Linux update and uninstall instructions](docs/player-guide.md#updates-and-linux-installation)
+- **Linux x64 · AppImage (recommended)** — Download `hulldown-linux-x64-<version>.AppImage`. In the file properties, allow it to run as a program and double-click it. To update, replace the file and give the new one execute permission.
+- **Linux x64 · ZIP** — For a menu shortcut or a system without FUSE, extract `hulldown-linux-x64-<version>.zip` into a new folder. Run `bash install.sh` there to add Hulldown to the application menu or `./hulldown` to run it directly.
+
+Both Linux packages use the same local settings and battle history. [Linux updates, troubleshooting and uninstall instructions](docs/player-guide.md#updates-and-linux-installation)
 
 ## Your first battle
 
