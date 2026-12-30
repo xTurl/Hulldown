@@ -21,7 +21,7 @@ import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
   assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs,
+  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo } from '../../shared/types';
 import * as appState from '../services/app-state';
@@ -31,6 +31,7 @@ import { getLocalBattleDebrief, getLocalTankTips, getLocalWeeklyReport } from '.
 import { getBattleMap } from '../services/battle-map';
 import { prepareReplayRatings, readPlayerInfo, readTankDetails, readTankList } from '../services/public-stats';
 import { readSetupIcons } from '../services/setup-icons';
+import { readBattleIcons, readFieldIcons } from '../services/game-icons';
 
 const ALLOWED_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
@@ -122,7 +123,16 @@ export function registerHandlers(): void {
   );
   handle('tanks:setup-icons', (...args) => {
     setupIconsArgs.parse(args);
-    return readSetupIcons();
+    return readSetupIcons(configService.getConfig().replaysDir);
+  });
+
+  handle('battle:icons', (...args) => {
+    const [key] = battleIconsArgs.parse(args);
+    return readBattleIcons(configService.getConfig().replaysDir, key);
+  });
+  handle('tanks:field-icons', (...args) => {
+    setupIconsArgs.parse(args);
+    return readFieldIcons(configService.getConfig().replaysDir);
   });
 
   handle('tanks:saved-tips', tankId => {

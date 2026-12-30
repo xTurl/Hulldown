@@ -11,7 +11,8 @@ import { getWrColor } from '../../shared/utils/wn8';
 import { DAY } from '../../shared/utils/time';
 import TankMetrics from '../components/TankMetrics.vue';
 import TankSetupGuide from '../components/TankSetupGuide.vue';
-import { tankGuides } from '../data/tank-setups';
+import FieldModifications from '../components/FieldModifications.vue';
+import { fieldVehicleById } from '../data/field-vehicles';
 import CoachShooting from '../components/CoachShooting.vue';
 import CoachLesson from '../components/CoachLesson.vue';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
@@ -40,7 +41,9 @@ const selectedKey = computed({
 const recent = computed(() => (selectedKey.value
   ? variants.value.find(t => t.tankKey === selectedKey.value)
   : variants.value[0]) ?? null);
-const title = computed(() => tank.value?.name ?? recent.value?.tankName ?? tankGuides[Number(props.id)]?.name ?? tr('Tank details'));
+const catalogueTank = computed(() => fieldVehicleById.get(Number(props.id)));
+const identity = computed(() => tank.value && tank.value.type !== 'unknown' ? tank.value : catalogueTank.value ?? tank.value);
+const title = computed(() => tank.value?.name ?? recent.value?.tankName ?? catalogueTank.value?.name ?? tr('Tank details'));
 const loading = ref(false);
 const localLoading = ref(false);
 const hasOlder = ref(false);
@@ -51,10 +54,11 @@ const tipsError = ref('');
 const mapsError = ref('');
 const maps = ref<Awaited<ReturnType<Window['api']['getTankMapStats']>>>([]);
 const tips = ref<TankAdvice | null>(null);
-const tab = computed<'stats' | 'maps' | 'setup'>({
-  get: () => route.query.tab === 'setup' || route.query.tab === 'maps' ? route.query.tab : 'stats',
+const tab = computed<'stats' | 'maps' | 'setup' | 'fm'>({
+  get: () => route.query.tab === 'setup' || route.query.tab === 'fm' || route.query.tab === 'maps' ? route.query.tab : 'stats',
   set: value => { void router.replace({ query: { ...route.query, tab: value === 'stats' ? undefined : value } }); },
 });
+const showReports = computed(() => tab.value === 'stats' || tab.value === 'maps');
 const archive = shallowRef<TankAdvice | null>(null);
 const archiveError = ref('');
 const history = computed(() => tankHistory(recent.value?.tankKey ?? '', period.value));
@@ -160,21 +164,30 @@ watch(() => store.tankList, list => {
   details.value = null;
   loading.value = false;
   error.value = '';
-  if (list.some(t => t.tankId === Number(props.id))) void loadDetails();
+  if (tab.value !== 'fm' && list.some(t => t.tankId === Number(props.id))) void loadDetails();
 });
 useBattlesInvalidation(loadReplays);
 onBeforeUnmount(() => {
   request++;
   localRequest++;
 });
+// The catalogue works without a WG career. Played tanks can also have
+// updated compatibility and crew details in the public sync.
+const offlineGuide = computed(() => tab.value === 'fm' ||
+  (tab.value === 'setup' && catalogueTank.value && !store.tankList.some(t => t.tankId === Number(props.id))));
+watch([() => props.id, offlineGuide], ([id, offline], [previous]) => {
+  if (id !== previous) {
+    request++;
+    loading.value = false;
+    error.value = '';
+    details.value = null;
+  }
+  if (!offline && !loading.value && !details.value && !error.value) void loadDetails();
+}, { immediate: true });
 watch([() => props.id, period, language], ([id], [previous]) => {
   reports.value = [];
   maps.value = [];
-  if (id !== previous) {
-    details.value = null;
-    tips.value = null;
-    void loadDetails();
-  }
+  if (id !== previous) tips.value = null;
   void loadReplays();
 }, { immediate: true });
 </script>
@@ -184,10 +197,10 @@ watch([() => props.id, period, language], ([id], [previous]) => {
     <div class="page-head">
       <div>
         <h2>{{ title }}</h2>
-        <p v-if="tank" class="identity">
-          <img v-if="tankTypeIcon(tank.type)" :src="tankTypeIcon(tank.type, tank.isPremium)" alt="" />
-          {{ $t('Tier') }} {{ tank.tier || '—' }} · {{ $t(TANK_TYPE_LABELS[tank.type] ?? tank.type) }} · {{ $t(nationName(tank.nation)) }}
-          <span v-if="tank.isPremium" class="text-gold">Premium</span>
+        <p v-if="identity" class="identity">
+          <img v-if="tankTypeIcon(identity.type)" :src="tankTypeIcon(identity.type, tank?.isPremium)" alt="" />
+          {{ $t('Tier') }} {{ identity.tier || '—' }} · {{ $t(TANK_TYPE_LABELS[identity.type] ?? identity.type) }} · {{ $t(nationName(identity.nation)) }}
+          <span v-if="tank?.isPremium" class="text-gold">Premium</span>
         </p>
       </div>
       <div class="tools">
@@ -199,25 +212,26 @@ watch([() => props.id, period, language], ([id], [previous]) => {
       </div>
     </div>
 
-    <p v-if="tab !== 'setup' && (error || store.error || details?.stale)" role="alert" class="error-line">
+    <p v-if="showReports && (error || store.error || details?.stale)" role="alert" class="error-line">
       {{ $error(error || store.error) || $t('Wargaming is unavailable.') }} {{ tank ? $t('Showing the last available career results.') : '' }}
     </p>
-    <p v-if="tab !== 'setup' && replayError" role="alert" class="error-line">{{ $t(replayError) }}</p>
+    <p v-if="showReports && replayError" role="alert" class="error-line">{{ $t(replayError) }}</p>
 
-    <div :class="{ layout: tab !== 'setup' }">
+    <div :class="{ layout: showReports }">
       <section>
         <div class="spread">
           <div class="tabs">
             <button :aria-pressed="tab === 'stats'" @click="tab = 'stats'">{{ $t('Performance') }}</button>
             <button :aria-pressed="tab === 'maps'" @click="tab = 'maps'">{{ $t('Maps') }}</button>
             <button :aria-pressed="tab === 'setup'" @click="tab = 'setup'">{{ $t('Equipment and crew') }}</button>
+            <button :aria-pressed="tab === 'fm'" @click="tab = 'fm'">{{ $t('Field modifications') }}</button>
           </div>
-          <select v-if="tab !== 'setup'" v-model="period" class="field" :aria-label="$t('Local report period')">
+          <select v-if="showReports" v-model="period" class="field" :aria-label="$t('Local report period')">
             <option v-for="days in tankPeriods" :key="days" :value="days">{{ $t(tankPeriodLabel(days)) }}</option>
           </select>
-          <RouterLink v-if="tab !== 'setup' && recent" class="action" :to="history">{{ $t('Review') }} {{ recent.battles }} {{ $noun(recent.battles, 'battle') }} <Icon name="next" class="size-4" /></RouterLink>
+          <RouterLink v-if="showReports && recent" class="action" :to="history">{{ $t('Review') }} {{ recent.battles }} {{ $noun(recent.battles, 'battle') }} <Icon name="next" class="size-4" /></RouterLink>
         </div>
-        <label v-if="tab !== 'setup' && (variants.length > 1 || (selectedKey && !recent && variants.length))" class="tools my-2">
+        <label v-if="showReports && (variants.length > 1 || (selectedKey && !recent && variants.length))" class="tools my-2">
           {{ $t('Replay variant') }}
           <select v-model="selectedKey" class="field">
             <option value="">{{ $t('Most played in period') }}</option>
@@ -225,10 +239,13 @@ watch([() => props.id, period, language], ([id], [previous]) => {
             <option v-for="v of variants" :key="v.tankKey" :value="v.tankKey">{{ v.tankKey }} · {{ v.battles }}</option>
           </select>
         </label>
-        <div v-if="tab !== 'setup' && !recent && !localLoading && !replayError" class="tools my-3">
+        <div v-if="showReports && !recent && !localLoading && !replayError" class="tools my-3">
           <p class="note">{{ selectedKey && variants.length ? $t('No full local reports for this variant in the selected period.') : $t('No full local reports for this tank in the selected period.') }}</p>
           <button v-if="hasOlder" class="action" @click="period = 0">{{ $t('Show all time') }} <Icon name="next" /></button>
         </div>
+        <KeepAlive :key="id">
+          <FieldModifications v-if="tab === 'fm'" :tank-id="Number(id)" :tier="tank?.tier" />
+        </KeepAlive>
         <TankSetupGuide v-if="tab === 'setup'" :tank-id="Number(id)" :type="tank?.type" :tier="tank?.tier"
           :setup="details?.setup" :loading="loading" :stale="details?.stale" />
         <template v-else-if="tab === 'stats'">
@@ -245,7 +262,7 @@ watch([() => props.id, period, language], ([id], [previous]) => {
           </p>
         </template>
 
-        <template v-else>
+        <template v-else-if="tab === 'maps'">
           <p class="note my-3">{{ $t(periodLabel) }} {{ $t('· 10 most played maps with at least 2 full local Random Battle reports each.') }}</p>
           <p v-if="mapsError" class="error-line" role="alert">{{ $t(mapsError) }}</p>
           <table v-if="maps.length" class="data-table">
@@ -265,7 +282,7 @@ watch([() => props.id, period, language], ([id], [previous]) => {
         </template>
       </section>
 
-      <aside v-if="tab !== 'setup'" class="practice">
+      <aside v-if="showReports" class="practice">
         <h3 class="eyebrow">{{ $t('Practice') }}</h3>
         <p class="my-2">{{ $t('Up to 20 latest local reports · all dates') }}
           <b v-if="period" class="block text-gold">{{ $t('The period filter does not apply to practice.') }}</b>

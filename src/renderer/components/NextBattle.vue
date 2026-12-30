@@ -203,9 +203,10 @@ h4 {
   text-wrap: balance;
 }
 .monitor .lesson {
-  background: linear-gradient(110deg, var(--card), var(--card-hover));
+  background: var(--card);
   padding: clamp(14px, 1.65vw, 32px);
-  border-top: 3px solid var(--gold);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .monitor .lesson > h3 {
   font-size: max(0.8em, 13px);

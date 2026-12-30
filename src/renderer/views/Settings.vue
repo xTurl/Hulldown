@@ -283,7 +283,20 @@ async function clearCache() {
 .columns {
   display: grid;
   grid-template-columns: 215px minmax(0, 1fr);
-  gap: clamp(24px, 4vw, 70px);
+  gap: clamp(18px, 2vw, 32px);
+}
+nav, .columns > div {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  align-self: start;
+  min-width: 0;
+}
+.columns > div {
+  padding: 6px var(--panel-pad);
+}
+nav {
+  padding: 6px;
 }
 nav button {
   display: flex;
@@ -291,7 +304,7 @@ nav button {
   align-items: center;
   justify-content: space-between;
   padding: 15px 14px;
-  border-bottom: 1px solid var(--line);
+  border-radius: 7px;
   font-weight: bold;
   color: var(--muted);
 }
@@ -301,8 +314,15 @@ nav button[aria-pressed='true'] {
   background: var(--gold-bg);
 }
 section {
-  padding: 18px 0 24px;
-  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+}
+section + section {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 820px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  nav { display: grid; grid-template-columns: repeat(2, 1fr); }
+  nav button { padding: 10px; min-height: 44px; }
 }
 .note {
   margin-top: 7px;

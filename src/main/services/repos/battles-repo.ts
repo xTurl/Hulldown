@@ -121,10 +121,10 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
   const legacy = getDb().prepare(`
     SELECT arena_id FROM battles WHERE account_id = ? AND arena_id = ? AND played_at = ? AND tank_key = ? AND ${REGION_MATCH}
   `);
-  // Partial IDs use filenames. Renaming a copy must not create another
-  // attempt. Keep the original file as the anchor for late reports.
+  // Match legacy filename IDs and setups that now supply a missing mode.
+  // Keep the original row and arena ID when enriching a pending result.
   const duplicate = getDb().prepare(`
-    SELECT 1 FROM battles WHERE account_id = ? AND played_at = ? AND tank_key = ?
+    SELECT arena_id AS arenaId FROM battles WHERE account_id = ? AND played_at = ? AND tank_key = ?
       AND ${REGION_MATCH}
       AND map_name = ? AND battle_type = ? AND (bonus_type IS NULL OR ? IS NULL OR bonus_type = ?)
       AND arena_id != ?
@@ -163,11 +163,16 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
     for (const b of rows) {
       const region = b.region ?? null;
       const bonus = b.bonusType ?? null;
-      if (b.result === 'incomplete' && duplicate.get(b.accountId, b.playedAt, b.tankKey,
-        region, b.mapName, b.battleType, bonus, bonus, b.arenaId)) continue;
-      const rounded = String(Number(b.arenaId));
-      const arena = rounded !== b.arenaId && /^\d+$/.test(b.arenaId) &&
-        legacy.get(b.accountId, rounded, b.playedAt, b.tankKey, region) ? rounded : b.arenaId;
+      let arena = b.arenaId;
+      if (b.result === 'incomplete') {
+        const copy = duplicate.get(b.accountId, b.playedAt, b.tankKey, region, b.mapName,
+          b.battleType, bonus, bonus, arena) as { arenaId: string } | undefined;
+        if (copy && !copy.arenaId.startsWith('partial_')) continue;
+        if (copy) arena = copy.arenaId;
+      } else if (/^\d+$/.test(arena)) {
+        const rounded = String(Number(arena));
+        if (rounded !== arena && legacy.get(b.accountId, rounded, b.playedAt, b.tankKey, region)) arena = rounded;
+      }
       const change = stmt.run(
         b.accountId, arena, b.playedAt, b.tankKey, b.tankName, b.mapName, b.battleType,
         b.result, b.damage, b.assist, b.kills, b.shots, b.hits, b.pens, b.spotted,
@@ -272,7 +277,7 @@ function preparePartialRemoval(accountId: number) {
  * WoT writes a 1-block replay when a player joins, then rewrites the same
  * file with block 2 (full stats) once the battle ends — even if the player
  * left early. The scan inserts the complete version under its real arenaUniqueID
- * while the original partial_<filename> record stays, causing duplicates.
+ * while the original partial record stays, causing duplicates.
  *
  * Match account, tank, start time, map and battle format. A pending
  * replay may not carry the full report's mode or server.

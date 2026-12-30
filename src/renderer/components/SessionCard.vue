@@ -20,7 +20,7 @@ const labQuery = computed(() => {
 <template>
   <dl
     class="figures"
-    :class="{ monitor }"
+    :class="{ monitor, changes: change }"
     aria-live="polite"
     :aria-label="$t('Results and change after the latest battle')"
   >
@@ -82,7 +82,7 @@ const labQuery = computed(() => {
       <dd>
         {{ stats.battles ? fixed(stats.winRate, stats.winRate === 100 ? 0 : 1) + '%' : '—' }}
         <span class="balance"
-          >{{ stats.wins }} {{ $t('W ·') }} {{ stats.losses }} {{ $t('L') }}{{ stats.draws ? ' · ' + stats.draws + $t(' D') : '' }}</span
+          ><b class="win">{{ stats.wins }} {{ $t('W ·') }}</b> <b class="loss">{{ stats.losses }} {{ $t('L') }}</b>{{ stats.draws ? ' · ' + stats.draws + $t(' D') : '' }}</span
         >
       </dd>
     </div>
@@ -101,16 +101,37 @@ const labQuery = computed(() => {
   padding-inline: clamp(8px, 1.2vw, 22px);
 }
 .figures:not(.monitor) {
-  --delta-size: clamp(13px, 1.1vw, 18px);
-  padding-block: clamp(6px, 1.1vh, 12px);
+  --delta-size: clamp(12px, 0.96vw, 15px);
+  border: 0;
+  padding: 0;
+  grid-template-columns: 1fr 1.13fr 1.32fr 1.05fr 1.5fr;
 }
 .figures:not(.monitor) dd {
-  margin-top: 0;
-  font-size: clamp(31px, 2.85vw, 50px);
+  margin-top: 3px;
+  gap: 0 .2em;
+  font-size: clamp(34px, 3.4vw, 58px);
+  letter-spacing: -.015em;
+  line-height: 1;
 }
 .figures:not(.monitor) dt {
-  letter-spacing: .06em;
+  align-content: end;
+  letter-spacing: .045em;
+  font-size: clamp(11px, .87vw, 14px);
+  line-height: 1.4;
 }
+.changes dd {
+  flex-direction: column;
+}
+.figures.changes:not(.monitor) dd {
+  gap: 5px;
+}
+.figures:not(.monitor) div {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+}
+.figures:not(.monitor) strong:has(small) { font-size: .85em; }
 .figures div:first-child {
   padding-left: 0;
 }
@@ -169,6 +190,7 @@ strong {
     700 var(--delta-size)/1.3 Open,
     sans-serif;
   color: var(--muted);
+  letter-spacing: 0;
 }
 .monitor {
   --delta-size: clamp(18px, min(2vw, 3.5vh), 32px);
@@ -190,15 +212,26 @@ strong {
     font-size: min(6.6vw, 10.4vh);
   }
 }
-@media (max-width: 860px) {
-  .figures {
+@media (max-width: 1210px) {
+  .figures:not(.monitor) div:not(:first-child) { padding-left: 1vw; }
+  .figures:not(.monitor) div:not(:last-child) { padding-right: .55vw; }
+}
+@media (max-width: 1050px) {
+  .monitor dt { font-size: 13px; letter-spacing: .04em; }
+}
+@media (max-height: 740px) {
+  .figures:not(.monitor) dd { font-size: clamp(30px, 3vw, 44px); }
+}
+@media (max-width: 760px) {
+  .figures, .figures:not(.monitor) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 12px;
+    row-gap: 0;
   }
   .figures div:nth-child(odd) {
     padding-left: 0;
     border-left: 0;
   }
   .figures div:last-child { grid-column: span 2; }
+  .figures div:nth-child(n+3) { margin-top: 12px; }
 }
 </style>

@@ -238,12 +238,27 @@ describe('parseReplay — playerAccountId', () => {
     expect(result?.result).toBe('incomplete');
   });
 
+  it('identifies a pending setup across copies without conflating players, regions or battle formats', () => {
+    function identity(change = {}, file = '1') {
+      setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, battleType: 1, ...change }));
+      return parseReplay('/fake/' + file + '.wotreplay')!.arenaId;
+    }
+    const original = identity();
+    expect(identity({ serverName: 'EU2' }, 'copy')).toBe(original);
+    for (const change of [{ playerID: 222 }, { serverName: 'NA1' }, { mapDisplayName: 'Mines' },
+      { playerVehicle: 'test:A' }, { gameplayID: 'encounter' }, { battleType: 2 },
+      { dateTime: '03.04.2026 12:16:10' }]) {
+      expect(identity(change)).not.toBe(original);
+    }
+  });
+
   it.each(['health', 'damageDealt', 'damageAssistedTrack', 'directEnemyHits', 'piercings', 'shots'])(
     'retains the setup but withholds a report missing %s', field => {
       const personal = { ...BLOCK1_WIN.personal['112233'], lifeTime: 80, [field]: undefined };
       setupReplayFile(buildReplayBuffer({ ...BLOCK0_NORMAL, battleType: 1 }, { ...BLOCK1_WIN, personal: { tank: personal } }));
       expect(parseReplay('/fake/result.wotreplay')).toMatchObject({
-        arenaId: 'partial_result', result: 'incomplete', lifeTime: 0, bonusType: 1, playerAccountId: 112233,
+        arenaId: expect.stringMatching(/^partial_v2:[0-9a-f]{64}$/),
+        result: 'incomplete', lifeTime: 0, bonusType: 1, playerAccountId: 112233,
       });
     },
   );

@@ -36,6 +36,12 @@ export function canReadBattleMap(b: BattleRecord) {
   return hasBattleCoach(b) && validLifetime(b) && (b.source === 'replay' || b.source === 'report');
 }
 
+// A recording can supply timestamps even before a result is available.
+// Playback is separate from eligibility for coaching and scoring.
+export function canReadRecordingEvents(b: BattleRecord) {
+  return isCoachBattle(b) && (b.result === 'incomplete' || !!b.statsEstimated) && b.arenaId.startsWith('partial_');
+}
+
 function matches(b: BattleRecord, g: Goal) {
   return hasBattleCoach(b) && b.tankKey === g.key && (!g.mode || g.mode === b.battleType);
 }

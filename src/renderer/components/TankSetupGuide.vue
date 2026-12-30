@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
 import type { SetupIcons, TankSetup } from '../../shared/types/tank-setup';
-import { guideReviewDate, guideVersion } from '../data/tank-setups';
+import { guideVersion } from '../data/tank-setups';
 import { dateFormatter, fixed, number } from '../utils/format';
 import { equipmentEffects, equipmentNames, roleNames, tankSetup } from '../utils/tankSetup';
 import SetupIcon from './SetupIcon.vue';
@@ -36,9 +36,12 @@ onMounted(async () => {
     </div>
     <template v-else>
       <div class="spread">
-        <h3 class="eyebrow">{{ $t('Standard equipment') }}</h3>
+        <h3 class="eyebrow">
+          {{ $t('Standard equipment') }}
+          <template v-if="guide.role"> · {{ $t(guide.role) }}</template>
+        </h3>
         <span class="note">
-          {{ guide.byClass ? $t('Class suggestions') : $t('Vehicle guide') }} · WoT PC {{ guideVersion }}
+          {{ $t(guide.role ? 'Role suggestions' : guide.byClass ? 'Class suggestions' : 'Vehicle guide') }} · WoT PC {{ guideVersion }}
           <template v-if="stale && setup"> · {{ $t('Cached vehicle data') }}</template>
         </span>
       </div>
@@ -59,13 +62,14 @@ onMounted(async () => {
             <div><dt>{{ $t('Avg. damage dealt') }}</dt><dd>{{ number(build.sample.damage) }}</dd></div>
             <div><dt>{{ $t('Avg. assisted damage') }}</dt><dd>{{ number(build.sample.assist) }}</dd></div>
           </dl>
+          <div v-else-if="guide.role" class="note unavailable">{{ $t('No Tomato.gg battle sample for this setup.') }}</div>
           <p>{{ $t(build.reason) }}</p>
         </article>
       </div>
       <p v-else class="note">{{ $t(guide.noSlots ? 'Tier I vehicles have no equipment slots.' : 'No complete set of compatible equipment found.') }}</p>
-      <div v-if="guide.sampleSize" class="spread note review">
+      <div v-if="guide.sampleSize && guide.sampleDate" class="spread note review">
         <span>{{ $t('These are battle averages for each combination of equipment types. Maps and player skill also affect results.') }}</span>
-        <b>{{ $t('Reviewed {0} · Tomato.gg EU', reviewDate.format(Date.parse(guideReviewDate))) }}</b>
+        <b>{{ number(guide.sampleSize) }} {{ $noun(guide.sampleSize, 'battle') }} · Tomato.gg · {{ reviewDate.format(Date.parse(guide.sampleDate)) }}</b>
       </div>
       <details v-if="equipment.length">
         <summary>{{ $t('What does each item do?') }}</summary>
@@ -92,7 +96,7 @@ onMounted(async () => {
             <tbody v-for="(seat, index) of guide.crew" :key="index">
               <tr>
                 <th scope="row">
-                  <div><SetupIcon :name="seat.role" />{{ $t(roleNames[seat.role]) }} {{ seat.number ?? '' }}</div>
+                  <div><SetupIcon :name="seat.role" :original="originals[seat.role]" />{{ $t(roleNames[seat.role]) }} {{ seat.number ?? '' }}</div>
                 </th>
                 <td v-for="perk of seat.order" :key="perk">
                   <div><SetupIcon :name="perk" :original="originals[perk]" />{{ $t(perk) }}</div>
@@ -100,7 +104,7 @@ onMounted(async () => {
               </tr>
               <tr v-for="bonus of seat.bonus" :key="bonus.role" class="bonus">
                 <th scope="row">
-                  <div><SetupIcon :name="bonus.role" /><span>{{ $t(roleNames[bonus.role]) }}<small>{{ $t('Extra role') }}</small></span></div>
+                  <div><SetupIcon :name="bonus.role" :original="originals[bonus.role]" /><span>{{ $t(roleNames[bonus.role]) }}<small>{{ $t('Extra role') }}</small></span></div>
                 </th>
                 <td v-for="perk of bonus.order" :key="perk" colspan="2">
                   <div><SetupIcon :name="perk" :original="originals[perk]" />{{ $t(perk) }}</div>
@@ -111,7 +115,7 @@ onMounted(async () => {
         </div>
         <p v-if="hasExtra" class="note">{{ $t('Each bonus perk trains alongside two main perks. Read the highlighted rows in pairs of columns.') }}</p>
         <p v-if="hasDuplicates" class="note">{{ $t('Train matching perks on crew members with the same role. Their training levels are averaged.') }}</p>
-        <p v-if="!guide.byClass" class="note">{{ $t('Hulldown training order based on crew perks seen in EU garages and the role of this vehicle.') }}</p>
+        <p v-if="!guide.byClass && !guide.role" class="note">{{ $t('Hulldown training order based on crew perks seen in EU garages and the role of this vehicle.') }}</p>
       </template>
       <p v-else class="note">{{ $t('Crew roles are unavailable for this vehicle.') }}</p>
       <p class="note source">{{ $t('Hulldown suggestions for Random Battles. Your installed equipment and current perks are not read.') }}</p>
@@ -122,7 +126,14 @@ onMounted(async () => {
 <style scoped>
 .guide { margin-top: 20px; }
 .builds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr)); gap: 16px; margin-top: 10px; }
-article { container-type: inline-size; background: var(--card); padding: 14px 18px; border-top: 2px solid var(--bar); }
+article {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  padding: 14px 18px;
+  border-top: 2px solid var(--bar);
+}
 article:first-child { border-color: var(--gold); }
 h4, li, dt, th div, td div { display: flex; align-items: center; gap: 10px; }
 h4 { font: 800 20px/1.1 var(--display); }
@@ -131,14 +142,16 @@ article:first-child b { background: var(--gold-bg); color: var(--gold); }
 ul { display: flex; margin: 14px 0; gap: 10px; }
 li { flex: 1; min-width: 0; font-size: 13px; font-weight: bold; line-height: 1.35; overflow-wrap: anywhere; }
 svg, img { flex: none; color: var(--gold); }
-li svg, li img { width: 44px; height: 44px; }
+li svg, li img { width: 48px; height: 48px; }
 li svg { padding: 6px; }
+th img { width: 26px; height: 26px; }
 dt img, td img, td svg { width: 32px; height: 32px; }
 article p { color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
 summary { color: var(--gold); cursor: pointer; font-size: 13px; font-weight: bold; width: fit-content; padding: 8px 0; }
 .sample { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 10px 0; }
 .sample dt { font-size: 12px; color: var(--muted); }
 .sample dd { font-weight: bold; font-variant-numeric: tabular-nums; }
+.unavailable { flex: 1; display: flex; align-items: center; border-top: 1px solid var(--line); padding: 10px 0; }
 .review { margin-top: 10px; }
 .effects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 12px 24px; padding: 8px 0 12px; }
 .effects dt { font-weight: bold; margin-bottom: 4px; }

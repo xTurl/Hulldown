@@ -1,6 +1,11 @@
 import type { CrewRole, CrewSeat, Equipment, Perk, TankSetup } from '../../shared/types/tank-setup';
 import { plans, type Training } from '../data/crew-training';
-import { tankGuides, type Build } from '../data/tank-setups';
+import { fieldTrees } from '../data/field-modifications';
+import { fieldVehicleById } from '../data/field-vehicles';
+import { loadoutReviewDate, loadoutStats, type EquipmentTable } from '../data/loadout-stats';
+import { roleSetups, slowSetup, type EquipmentPriorities } from '../data/role-setups';
+import { magazineOnly, slowFrontline, vehicleCrews, vehicleEquipment } from '../data/vehicle-setups';
+import { guideReviewDate, tankGuides, type Build } from '../data/tank-setups';
 
 export const equipmentNames: Record<Equipment, string> = {
   hardening: 'Improved Hardening', rammer: 'Gun Rammer', stabilizer: 'Vertical Stabilizer',
@@ -84,7 +89,7 @@ export const equipmentEffects: Record<Equipment, string> = {
 };
 
 // Rank standard equipment by class. A missing rammer alone does not prove a magazine.
-const classProfiles: Record<string, { style: Style; primary: Equipment[]; alternative: Equipment[] }> = {
+const classProfiles: Record<string, EquipmentPriorities & { style: Style }> = {
   heavyTank: {
     style: 'frontline',
     primary: ['hardening', 'rammer', 'stabilizer', 'vents', 'rotation', 'aiming', 'drive', 'turbo', 'optics'],
@@ -112,15 +117,16 @@ const classProfiles: Record<string, { style: Style; primary: Equipment[]; altern
   },
 };
 
-function classBuilds(profile: typeof classProfiles[string], allowed: Equipment[], tier: number): Build[] {
+function rankedBuilds(profile: EquipmentPriorities, allowed: Equipment[], tier: number): Build[] {
   if (!Number.isInteger(tier) || tier < 2 || tier > 11) return [];
   const slots = Math.min(tier - 1, 3);
   const preferred = profile.primary.filter(item => allowed.includes(item));
-  const first = preferred.slice(0, slots);
+  const alternative = profile.alternative.filter(item => allowed.includes(item));
+  const first = [...new Set([...preferred, ...alternative])].slice(0, slots);
   if (first.length < slots) return [];
-  const builds = [{ items: first, reason: equipmentEffects[first[0]] }];
+  const builds = [{ items: first, reason: profile.reason ?? equipmentEffects[first[0]] }];
   // Put the first meaningful change ahead of shared items, even with just one or two slots.
-  const options = [...new Set([...profile.alternative.filter(item => allowed.includes(item)), ...preferred])];
+  const options = [...new Set([...alternative, ...preferred])];
   const change = options.find(item => !first.includes(item));
   if (change) {
     const second = [change, ...options.filter(item => item !== change)].slice(0, slots);
@@ -129,19 +135,76 @@ function classBuilds(profile: typeof classProfiles[string], allowed: Equipment[]
   return builds;
 }
 
+// An observation belongs to all three devices together. Slot order can vary.
+// Reserve exact matches for both slots before choosing any substitute.
+export function withLoadoutStats(builds: Build[], allowed: Equipment[], table: EquipmentTable): Build[] {
+  const [, ...rows] = table;
+  const candidates = rows.map(([rank, battles, damage, assist, ...items]) => ({
+    items, sample: { rank, battles, damage, assist },
+  })).filter(row => row.items.every(item => allowed.includes(item)));
+  const matches = builds.map(build => candidates.find(row => row.items.every(item => build.items.includes(item))));
+  const available = candidates.filter(row => !matches.includes(row));
+
+  const selected = builds.map((build, index) => {
+    if (matches[index] || !available.length) return matches[index];
+    // Keep as much of the suggested setup as possible. Rows arrive in
+    // popularity order, so the more popular combination wins a tie.
+    const overlap = (row: typeof available[number]) => row.items.filter(item => build.items.includes(item)).length;
+    const best = available.reduce((a, b) => overlap(b) > overlap(a) ? b : a);
+    available.splice(available.indexOf(best), 1);
+    return best;
+  });
+
+  return builds.map((build, index) => {
+    const row = selected[index];
+    if (!row) return build;
+    const kept = build.items.filter(item => row.items.includes(item));
+    const added = row.items.filter(item => !kept.includes(item));
+    // When a set changes, explain what distinguishes it from the other
+    // displayed set. The previous tip can describe a device they now share.
+    const other = selected[1 - index]?.items ?? builds[1 - index]?.items ?? [];
+    const highlight = [...added, ...kept].find(item => !other.includes(item));
+    const changed = added.length > 0 || (index === 1 && other.includes(build.items[0]));
+    const reason = changed && highlight ? equipmentEffects[highlight] : build.reason;
+    return { items: [...kept, ...added], reason, sample: row.sample };
+  });
+}
+
+function roleTraining(id: number, plan: Training) {
+  if (!magazineOnly.has(id) || plan.loader.includes('Mag Mastery')) return plan;
+  if (plan === plans.heavy || plan === plans.superHeavy) return plans.magazine;
+  // Retain the role's group perks. Keep Mag Mastery in the first three
+  // loader skills so a crew member with a second qualification gets it too.
+  const loader: Perk[] = [plan.loader[0], 'Mag Mastery', ...plan.loader.slice(1, -1)];
+  return { ...plan, loader };
+}
+
 export function tankSetup(id: number, type?: string, tier?: number, setup?: TankSetup) {
-  const guide = tankGuides[id];
+  const entry = fieldVehicleById.get(id);
+  const vehicle = entry && (!tier || entry.tier === tier) && (!type || type === 'unknown' || entry.type === type) ? entry : undefined;
+  const guide = vehicle && tankGuides[id];
+  const role = vehicle && !guide ? roleSetups[vehicle.role] : undefined;
   const profile = type && Object.hasOwn(classProfiles, type) ? classProfiles[type] : undefined;
-  const plan = guide ? plans[guide.plan] : profile && classTraining(profile.style);
-  const seats = setup?.crew ?? guide?.crew;
-  const tailored = guide?.builds.filter(build => build.items.every(item => setup?.equipment?.includes(item) ?? true));
-  const builds: Build[] = tailored?.length ? tailored
-    : profile && setup?.equipment && tier ? classBuilds(profile, setup.equipment, tier) : [];
-  const crew = seats && plan ? trainingPlan(seats, plan) : [];
+
+  // Public metadata can update either field independently. An explicit empty
+  // list means no devices are permitted, even when an offline guide exists.
+  const seats = setup?.crew ?? guide?.crew ?? (vehicle && vehicleCrews.get(id));
+  const allowed = setup?.equipment ?? (vehicle && vehicleEquipment.get(id));
+  const plan = guide ? plans[guide.plan] : role ? roleTraining(id, plans[role.plan])
+    : profile && classTraining(profile.style);
+  const tailored = guide?.builds.filter(build => build.items.every(item => allowed?.includes(item)));
+  const ranking = role && slowFrontline.has(id) && allowed?.includes('turbo') ? slowSetup : role ?? profile;
+  const level = vehicle?.tier ?? tier;
+  const suggestions = tailored?.length ? tailored
+    : ranking && allowed && level ? rankedBuilds(ranking, allowed, level) : [];
+  const table = role && loadoutStats[id];
+  const builds = table && allowed ? withLoadoutStats(suggestions, allowed, table) : suggestions;
+  const sampleSize = tailored?.length ? guide?.sampleSize : builds.some(build => build.sample) ? table?.[0] : undefined;
   return {
-    builds, crew, priority: plan?.priority,
-    sampleSize: tailored?.length ? guide?.sampleSize : undefined,
-    byClass: !guide || (!tailored?.length && builds.length > 0),
+    builds, crew: seats && plan ? trainingPlan(seats, plan) : [], priority: plan?.priority,
+    sampleSize, sampleDate: sampleSize ? (guide ? guideReviewDate : loadoutReviewDate) : undefined,
+    role: role && vehicle ? fieldTrees[vehicle.role].role : undefined,
+    byClass: !role && (!guide || (!tailored?.length && builds.length > 0)),
     noSlots: tier === 1,
   };
 }

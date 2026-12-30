@@ -3,9 +3,11 @@ import { language, localizedError, noun, tr } from '../renderer/i18n';
 import { ratedBattles } from '../renderer/components/trend-values';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach } from '../renderer/utils/battleStatus';
 import { date, fixed } from '../renderer/utils/format';
+import { priorScore } from '../renderer/utils/drill';
+import { shotDescription, shotEffectLabel, shotOutcomeLabel, withAmmo, zeroHitDescription } from '../renderer/utils/shot-effects';
 import { tutorials } from '../renderer/data/tutorials';
 import { scanSummary } from '../renderer/stores/scan-summary';
-import { canReadBattleMap } from '../shared/utils/training';
+import { canReadBattleMap, canReadRecordingEvents } from '../shared/utils/training';
 import type { BattleRecord } from '../shared/types';
 
 afterEach(() => {
@@ -14,6 +16,45 @@ afterEach(() => {
 });
 
 describe('language selection', () => {
+  it('compares only scored attempts and shows the full sample separately when it differs', () => {
+    const previous = { met: 5, known: 30, count: 30 };
+    expect(priorScore(previous)).toBe('Target met in 5 of 30 scored battles');
+    expect(priorScore({ met: 1, known: 1, count: 2 })).toBe('Target met in the only scored battle · 2 reports');
+    expect(priorScore({ met: 0, known: 0, count: 1 })).toBe('No scored attempts · 1 report');
+    language.value = 'pl';
+    expect(priorScore(previous)).toBe('Cel osiągnięty w 5 z 30 ocenionych bitew');
+    expect(priorScore({ met: 0, known: 1, count: 1 })).toBe('Cel nieosiągnięty w jedynej ocenionej bitwie');
+    expect(priorScore({ met: 1, known: 2, count: 3 })).toBe('Cel osiągnięty w 1 z 2 ocenionych bitew · 3 raporty');
+    expect(priorScore({ met: 0, known: 0, count: 12 })).toBe('Brak ocenionych prób · 12 raportów');
+  });
+  it('translates zero-damage explanations without changing the model or the HP amount', () => {
+    language.value = 'pl';
+    const tank = { name: 'IS-7', dealt: 0 };
+    expect(shotDescription({ ...tank, effects: ['ricochet'] })).toBe('Trafienie w IS-7 za 0 HP · Rykoszet');
+    expect(withAmmo(shotDescription(tank), 'HEAT')).toBe('Trafienie w IS-7 za 0 HP · HEAT');
+    expect(withAmmo('Strzał nr 1')).toBe('Strzał nr 1');
+    expect(tr('Armor-piercing composite rigid shell')).toBe('Pocisk podkalibrowy');
+    expect(zeroHitDescription({ time: 2, attacker: tank, effects: ['blocked', 'trackHit'] }))
+      .toBe('IS-7 · 0 HP · Brak przebicia · Trafienie w gąsienicę');
+    expect(shotEffectLabel({ ...tank, effects: ['blocked', 'trackDamaged'] })).toBe('Brak przebicia · Uszkodzona gąsienica');
+    expect(shotEffectLabel({ ...tank, effects: ['trackHit'] })).toBe('Trafienie w gąsienicę');
+    expect(shotEffectLabel({ ...tank, dealt: 10, effects: ['blocked'] })).toBeUndefined();
+    language.value = 'en';
+    expect(shotDescription({ ...tank, effects: ['blocked'] })).toBe('Hit IS-7 for 0 HP · No penetration');
+    expect(shotDescription(tank)).toBe('Hit IS-7 for 0 HP');
+    expect(zeroHitDescription({ time: 2, attacker: tank, effects: ['ricochet'] })).toBe('IS-7 · 0 HP · Ricochet');
+  });
+  it('distinguishes confirmed misses, surface impacts and unknown shot outcomes in both languages', () => {
+    const outcomes = ['ground', 'obstacle', 'stone', 'water', 'miss', undefined] as const;
+    language.value = 'pl';
+    expect(outcomes.map(shotOutcomeLabel)).toEqual([
+      'Trafienie w ziemię', 'Trafienie w przeszkodę', 'Trafienie w kamień', 'Trafienie w wodę', 'Pudło', 'Wynik nieznany',
+    ]);
+    language.value = 'en';
+    expect(outcomes.map(shotOutcomeLabel)).toEqual([
+      'Hit the ground', 'Hit an obstacle', 'Hit a stone surface', 'Hit water', 'Miss', 'Unknown shot outcome',
+    ]);
+  });
   it('switches labels, counts and dates immediately and saves only the language code', () => {
     const setItem = vi.fn();
     vi.stubGlobal('localStorage', { setItem });
@@ -69,7 +110,17 @@ describe('battle log', () => {
     expect(tr('Statistics')).toBe('Statystyki');
     expect(tr('Coach report for {0}', 'Outpost')).toBe('Raport trenera · Outpost');
   });
-  it('requires a full personal result with reliable timing before opening a recording', () => {
+  it('allows recorded event playback after an early exit without unlocking the coach or scoring the battle', () => {
+    const partial = { ...b, bonusType: 1, arenaId: 'partial_recording', result: 'incomplete' as const };
+    expect(canReadRecordingEvents(partial)).toBe(true);
+    expect(canReadRecordingEvents({ ...partial, result: 'win', source: 'dossier', statsEstimated: true })).toBe(true);
+    expect(canReadRecordingEvents({ ...partial, bonusType: 27 })).toBe(false);
+    expect(canReadRecordingEvents({ ...partial, arenaId: '123' })).toBe(false);
+    expect(canReadBattleMap(partial)).toBe(false);
+    expect(hasBattleCoach(partial)).toBe(false);
+  });
+
+  it('requires a full personal result with reliable timing before opening a battle map', () => {
     const report = { ...b, bonusType: 1, source: 'report' as const, abandoned: true };
     expect(canReadBattleMap(report)).toBe(true);
     expect(canReadBattleMap({ ...report, source: 'replay' })).toBe(true);

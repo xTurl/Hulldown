@@ -158,7 +158,7 @@ onUnmounted(() => {
   <header v-show="route.name !== 'battle'" class="top">
     <div class="frame">
       <router-link class="brand" to="/" aria-label="Hulldown"
-        ><img src="../assets/logo-icon.svg" width="43" height="30" alt="" /><span>HULLDOWN</span></router-link
+        ><img src="../assets/logo-icon.svg" width="40" height="30" alt="" /><span>HULLDOWN</span></router-link
       >
       <nav v-if="!monitor" :aria-label="$t('Main')">
         <router-link
@@ -179,18 +179,19 @@ onUnmounted(() => {
         class="action scan"
         :class="{ failed: scan.error, paused: config.config?.autoRefresh === false }"
         :disabled="scan.scanning"
-        :title="scan.error || $t('Scan replays now')"
+        :title="scan.error || $t(status) + ' · ' + $t('Scan replays now')"
         :aria-label="$t('Scan replays')"
         @click="manualScan"
       >
-        <i />{{ $t(status) }} <Icon name="scan" />
+        <i /><span>{{ $t(status) }}</span> <Icon name="scan" />
       </button>
       <router-link class="btn" :to="monitor ? returnPath : '/monitor'"
         ><Icon name="monitor" />{{ monitor ? $t('Exit monitor') : 'Monitor' }}</router-link
       >
       <details ref="menu" @toggle="menuOpen = !!menu?.open" @click="($event.target as HTMLElement).closest('a') && close()">
         <summary class="action" :aria-label="$t('Player and settings')">
-          <Icon name="person" /><span>{{ config.config?.username || $t('Account') }}</span
+          <b class="avatar" aria-hidden="true">{{ config.config?.username?.[0]?.toUpperCase() || 'H' }}</b>
+          <span>{{ config.config?.username || $t('Account') }}</span
           ><Icon name="down" />
         </summary>
         <div class="sheet">
@@ -260,7 +261,7 @@ onUnmounted(() => {
   box-shadow: 0 6px 25px #0005;
 }
 .top {
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 72%, var(--surface));
   border-bottom: 1px solid var(--line);
   z-index: 10;
   flex-shrink: 0;
@@ -273,14 +274,15 @@ nav a,
   align-items: center;
 }
 .frame {
-  height: 60px;
+  height: 68px;
   gap: clamp(10px, 1.35vw, 22px);
 }
 .brand {
-  font: 800 26px/1 var(--display);
-  letter-spacing: -0.7px;
-  gap: 6px;
-  margin-right: 1vw;
+  font: 800 28px/1 var(--display);
+  letter-spacing: -0.02em;
+  gap: 8px;
+  margin-right: 1.5vw;
+  min-height: 44px;
 }
 nav {
   height: 100%;
@@ -288,9 +290,9 @@ nav {
 }
 nav a {
   height: 100%;
-  gap: 7px;
+  gap: 9px;
   position: relative;
-  padding-inline: clamp(6px, 1vw, 18px);
+  padding-inline: clamp(6px, 1.25vw, 22px);
   font-weight: bold;
   color: var(--muted);
 }
@@ -298,10 +300,13 @@ nav a:hover,
 nav a.active {
   color: var(--gold);
 }
+nav a.active {
+  background: linear-gradient(transparent 25%, var(--gold-bg));
+}
 nav a.active:after {
   content: '';
   position: absolute;
-  inset: auto 8px -1px;
+  inset: auto 0 -1px;
   height: 3px;
   background: var(--gold);
 }
@@ -316,24 +321,41 @@ nav a.active:after {
   height: 7px;
   border-radius: 50%;
   background: var(--good);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 10%, transparent);
+  margin-right: 3px;
 }
-.scan.paused i {
+.scan.paused i, .scan.failed i {
+  box-shadow: none;
   background: var(--muted);
 }
 .scan.failed i {
   background: var(--bad);
 }
 .scan svg {
-  width: 14px;
+  width: 16px;
+}
+.frame > .btn {
+  background-color: var(--sub);
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  width: 32px;
+  border-radius: 50%;
+  background-color: var(--gold-bg);
+  color: var(--gold);
+  border: 1px solid color-mix(in srgb, var(--gold) 36%, transparent);
 }
 details {
   position: relative;
 }
-summary {
+summary.action {
   list-style: none;
   cursor: pointer;
   padding: 0;
   color: var(--fg);
+  gap: 10px;
 }
 summary span {
   white-space: nowrap;
@@ -350,7 +372,7 @@ summary span {
   padding: 14px 18px;
   background: var(--card);
   border: 1px solid var(--control);
-  border-radius: 6px;
+  border-radius: var(--radius);
   box-shadow: 0 24px 46px #0006;
   max-height: 80vh;
   overflow: auto;
@@ -383,6 +405,7 @@ summary span {
 .sheet a {
   display: block;
   width: 100%;
+  min-height: 44px;
   text-align: left;
   padding-block: 10px;
 }
@@ -395,7 +418,7 @@ hr {
 }
 @media (max-width: 1210px) {
   summary span {
-    max-width: 76px;
+    max-width: 130px;
   }
   .brand {
     margin: 0;
@@ -408,7 +431,6 @@ hr {
   }
 }
 @media (max-width: 1080px) {
-  nav svg,
   summary span {
     display: none;
   }
@@ -419,11 +441,15 @@ hr {
     width: 34px;
   }
 }
+@media (max-width: 980px) {
+  nav svg { display: none; }
+}
 @media (max-width: 900px) {
   .brand span,
-  .scan svg {
+  .scan span {
     display: none;
   }
+  .scan { min-width: 44px; }
 }
 @media (max-height: 800px) {
   .frame {
@@ -437,9 +463,10 @@ hr {
   .frame .btn { padding-inline: 8px }
   .frame .btn svg { display: none }
   summary.action { padding-inline: 0 }
+  .frame .brand img { width: 36px }
+  .frame .brand span { display: inline; }
 }
 @media (max-width: 365px) {
-  .brand { display: none }
-  .scan { margin-left: 0; margin-right: auto }
+  .frame .brand span { display: none }
 }
 </style>

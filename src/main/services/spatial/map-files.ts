@@ -1,56 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { crc32, inflateSync } from 'node:zlib';
+import { inflateSync } from 'node:zlib';
+import { archive, withPackage } from '../wot-package';
 import type { BattleMap } from '../../../shared/types/battle-map';
 import type { Position } from './analysis';
 import { detailedMap, minimap } from './minimap';
 import { nearbyRock, rockModels, rockPoints } from './rocks';
-
-// The client uses stored ZIP members in .pkg and in each terrain chunk.
-// Read only requested slices. No package is unpacked on disk.
-type Slice = (start: number, size: number) => Buffer;
-function archive(size: number, read: Slice) {
-  const end = read(size - 22, 22);
-  if (end.readUInt32LE() !== 0x06054b50 || end.readUInt16LE(20)) throw Error('Unsupported directory');
-  const bytes = end.readUInt32LE(12);
-  const offset = end.readUInt32LE(16);
-  if (bytes > 16 * 1024 * 1024 || offset + bytes > size - 22) throw Error('Invalid directory');
-  const dir = read(offset, bytes);
-  const files = new Map<string, number>();
-  for (let i = 0; i < bytes;) {
-    if (dir.readUInt32LE(i) !== 0x02014b50) throw Error('Invalid entry');
-    const n = dir.readUInt16LE(i + 28);
-    if (n < 256) files.set(dir.toString('utf8', i + 46, i + 46 + n), i);
-    i += 46 + n + dir.readUInt16LE(i + 30) + dir.readUInt16LE(i + 32);
-  }
-  return (key: string, limit = 4 * 1024 * 1024) => {
-    const i = files.get(key);
-    if (i == null || dir.readUInt16LE(i + 10) !== 0) throw Error('Missing map entry');
-    const at = dir.readUInt32LE(i + 42), length = dir.readUInt32LE(i + 20);
-    const header = read(at, 30);
-    const first = at + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
-    if (header.readUInt32LE() !== 0x04034b50 || length > limit || first + length > offset)
-      throw Error('Invalid member');
-    const data = read(first, length);
-    if (crc32(data) !== dir.readUInt32LE(i + 16)) throw Error('Corrupt map entry');
-    return data;
-  };
-}
-
-function withPackage<T>(folder: string, key: string, use: (load: ReturnType<typeof archive>) => T) {
-  const file = path.join(folder, key + '.pkg');
-  if (!fs.lstatSync(file).isFile()) throw Error('Invalid package');
-  const fd = fs.openSync(file, 'r');
-  try {
-    const size = fs.fstatSync(fd).size;
-    return use(archive(size, (start, length) => {
-      if (start < 0 || start + length > size) throw Error('Invalid offset');
-      const buf = Buffer.alloc(length);
-      if (fs.readSync(fd, buf, 0, length, start) !== length) throw Error('Incomplete file');
-      return buf;
-    }));
-  } finally { fs.closeSync(fd); }
-}
 
 // BigWorld packed XML. Follow a short, fixed path through the field table.
 function packedValue(xml: Buffer, ...keys: string[]) {
@@ -88,11 +43,36 @@ export function field(xml: Buffer, ...keys: string[]) {
   return section.toString().trim().split(/\s+/).map(Number);
 }
 
+// Little-endian GNU message catalogues have a sorted table of original
+// strings. Read only the requested model name from its translation table.
+function modelName(data: Buffer, key: string) {
+  if (data.readUInt32LE() !== 0x950412de || data.readUInt32LE(4) !== 0) return;
+  const count = data.readUInt32LE(8), keys = data.readUInt32LE(12), values = data.readUInt32LE(16);
+  if (count > 16384 || Math.max(keys, values) + 8 * count > data.length) return;
+  const entry = (offset: number) => {
+    const length = data.readUInt32LE(offset), start = data.readUInt32LE(offset + 4);
+    if (start + length >= data.length || data[start + length] !== 0) throw Error('Invalid vehicle label');
+    return data.toString('utf8', start, start + length);
+  };
+  let low = 0, high = count;
+  while (low < high) {
+    const mid = (low + high) >>> 1, name = entry(keys + mid * 8);
+    if (name < key) low = mid + 1;
+    else if (name > key) high = mid;
+    else {
+      const label = entry(values + mid * 8).trim();
+      if (label.length <= 80 && /^[\p{L}\p{M}\p{N}\p{P}\p{Zs}+]+$/u.test(label)) return label;
+      return;
+    }
+  }
+}
+
 // Most tanks in a battle are absent from the player's cached encyclopedia.
-// Read the class only, from the exact roster tag in the installed vehicle list.
-export function vehicleClasses(load: ReturnType<typeof archive>) {
+// The display key can differ from the internal tag and from the nation code.
+export function vehicleLookups(load: ReturnType<typeof archive>, catalogue?: (nation: string) => Buffer) {
   const lists = new Map<string, Buffer | null>();
-  return (key: string) => {
+  const text = new Map<string, Buffer | null>();
+  function fieldFor(key: string, field: string) {
     const match = /^([a-z]{2,12}):([A-Za-z0-9_.-]{1,96})$/.exec(key);
     if (!match) return;
     const [, nation, tag] = match;
@@ -103,11 +83,39 @@ export function vehicleClasses(load: ReturnType<typeof archive>) {
     const xml = lists.get(nation);
     if (!xml) return;
     try {
-      const { kind, section } = packedValue(xml, tag, 'tags');
-      if (kind !== 1 || section.length > 4096) return;
-      const types = section.toString().split(/\s+/).filter(t => /^(lightTank|mediumTank|heavyTank|AT-SPG|SPG)$/.test(t));
-      if (types.length === 1) return types[0];
-    } catch { /* Missing or unfamiliar class keeps the marker generic. */ }
+      const { kind, section } = packedValue(xml, tag, field);
+      if (kind === 1 && section.length <= 4096) return section.toString();
+    } catch { /* Unknown vehicle or optional field. */ }
+  }
+  const vehicles = new Map<string, { type: string; wheeled: boolean } | undefined>();
+  function vehicleInfo(key: string) {
+    if (!vehicles.has(key)) {
+      const tags = fieldFor(key, 'tags')?.split(/\s+/) ?? [];
+      const types = tags.filter(t => /^(lightTank|mediumTank|heavyTank|AT-SPG|SPG)$/.test(t));
+      vehicles.set(key, types.length === 1 ? { type: types[0], wheeled: tags.includes('wheeledVehicle') } : undefined);
+    }
+    return vehicles.get(key);
+  }
+  return {
+    vehicleClass(key: string) {
+      return vehicleInfo(key)?.type;
+    },
+    vehicleWheeled(key: string) {
+      return vehicleInfo(key)?.wheeled;
+    },
+    vehicleName(key: string) {
+      if (!catalogue) return;
+      const label = /^#([a-z]{2,12})_vehicles:([A-Za-z0-9_.-]{1,128})$/.exec(fieldFor(key, 'userString') ?? '');
+      if (!label) return;
+      const [, nation, id] = label;
+      if (!text.has(nation)) {
+        try { text.set(nation, catalogue(nation)); } catch { text.set(nation, null); }
+      }
+      const data = text.get(nation);
+      if (data) {
+        try { return modelName(data, id); } catch { /* Fall back to the formatted roster tag. */ }
+      }
+    },
   };
 }
 
@@ -117,6 +125,8 @@ export interface MapFiles {
   bounds: Bounds;
   bases?: BattleMap['bases'];
   vehicleClass?: (key: string) => string | undefined;
+  vehicleWheeled?: (key: string) => boolean | undefined;
+  vehicleName?: (key: string) => string | undefined;
   background?: Uint8Array;
   zoomBackground?: Uint8Array;
   elevation?: Elevation;
@@ -254,13 +264,13 @@ function rockLookup(folder: string, map: string, local: ReturnType<typeof archiv
   };
 }
 
-export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles) => T): T {
+export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles) => T, catalogue?: (nation: string) => Buffer): T {
   if (!/^[0-9]{2,4}_[a-zA-Z0-9_]{1,64}$/.test(map)) throw Error('Invalid arena name');
   const folder = path.resolve(replayDir, '..', 'res', 'packages');
   return withPackage(folder, 'scripts', scripts => {
     const xml = scripts('scripts/arena_defs/' + map + '.xml');
     const bounds = readBounds(xml);
-    const files: MapFiles = { bounds, bases: standardBases(xml, bounds), vehicleClass: vehicleClasses(scripts) };
+    const files: MapFiles = { bounds, bases: standardBases(xml, bounds), ...vehicleLookups(scripts, catalogue) };
     return withPackage(folder, map, load => {
       try { files.background = minimap(load('spaces/' + map + '/mmap.dds')); } catch { /* use grid */ }
       try {

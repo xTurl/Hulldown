@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RecordingEvents } from '../../shared/types/battle-map';
 
 // Read only the optional fields in the result JSON. No account IDs, names,
 // chat or raw roster records are retained. The per-battle IDs used to join
@@ -69,11 +70,19 @@ function readRoster(results: unknown, roster: unknown, player: Personal) {
 
 export type Opponents = Map<number, z.infer<typeof duel>>;
 export type RecordingTeam = Map<number, {
-  key: string; tankId?: number;
+  key: string; tankId?: number; slot?: number; model?: string; wheeled?: boolean;
   until: number; destroyedAt?: number; maxHp?: number; platoon?: boolean;
 }>;
 
-export interface RecordingTeams { enemies?: RecordingTeam; allies?: RecordingTeam; playerMaxHp?: number }
+export interface RecordingTeams {
+  enemies?: RecordingTeam;
+  allies?: RecordingTeam;
+  playerMaxHp?: number;
+  playerWheeled?: boolean;
+  incomingReport?: RecordingEvents['incomingReport'];
+  /** Battle-local IDs, only for validating the recording inside the worker. */
+  ricochetsByEnemy?: Map<number, number>;
+}
 
 // A recording saved on return to the garage has only the starting roster.
 // Resolve the recorder inside the worker. Names and battle-local IDs stay here.
@@ -126,6 +135,38 @@ function platoonMembers(players: unknown, rows: Map<number, Entry>, player: Pers
   if (members.size === 2 || members.size === 3) return members;
 }
 
+const received = z.object({ directHitsReceived: count, noDamageDirectHitsReceived: count });
+// The misspelling is part of WoT's per-vehicle result format.
+const receivedDetail = received.extend({ rickochetsReceived: count });
+const vehicleSlot = /^\(([1-9]\d{0,15}), 0\)$/;
+
+// Fast bursts can produce fewer impact events than the number of shells WoT
+// counted. Keep these totals separate and never reconstruct individual times.
+function incomingCounts(personal: unknown, enemies: RecordingTeam) {
+  const total = received.safeParse(personal).data;
+  if (!total || !object(personal) || !object(personal.details) || Object.keys(personal.details).length > 30) return;
+  const ricochetsByEnemy = new Map<number, number>();
+  let direct = 0, zeroHits = 0, ricochets = 0;
+  for (const [key, value] of Object.entries(personal.details)) {
+    const slot = vehicleSlot.exec(key);
+    const row = receivedDetail.safeParse(value).data;
+    if (!slot || !row || row.rickochetsReceived > row.noDamageDirectHitsReceived ||
+        row.noDamageDirectHitsReceived > row.directHitsReceived) return;
+    const index = Number(slot[1]);
+    if (!enemies.has(index)) {
+      if (row.directHitsReceived) return;
+      continue;
+    }
+    direct += row.directHitsReceived;
+    zeroHits += row.noDamageDirectHitsReceived;
+    ricochets += row.rickochetsReceived;
+    ricochetsByEnemy.set(index, row.rickochetsReceived);
+  }
+  if (direct === total.directHitsReceived && zeroHits === total.noDamageDirectHitsReceived) {
+    return { incomingReport: { zeroHits, ricochets }, ricochetsByEnemy };
+  }
+}
+
 // A position doesn't require a duel. Keep both teams separate from the player's route.
 export function recordingTeams(personal: unknown, owner: number, results: unknown, roster: unknown, duration: number,
   players?: unknown): RecordingTeams | undefined {
@@ -148,7 +189,7 @@ export function recordingTeams(personal: unknown, owner: number, results: unknow
     team.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
   }
   return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined,
-    playerMaxHp: reportedMaxHp(personal) };
+    playerMaxHp: reportedMaxHp(personal), ...enemies.size === 15 && incomingCounts(personal, enemies) };
 }
 
 function readDuels(details: unknown, rows: Map<number, Entry>, player: Personal) {
@@ -156,7 +197,7 @@ function readDuels(details: unknown, rows: Map<number, Entry>, player: Personal)
   const duels: Opponents = new Map();
   for (const [key, value] of Object.entries(details)) {
     // Random battles use a (vehicle ID, respawn index) pair.
-    const match = /^\(([1-9]\d{0,15}), 0\)$/.exec(key);
+    const match = vehicleSlot.exec(key);
     const target = match && rows.get(Number(match[1]));
     if (!target) return;
     if (target.team === player.team) continue;

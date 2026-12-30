@@ -64,7 +64,7 @@ export const useScanStore = defineStore('scan', () => {
       lastScan.value = now.getTime();
       partial.value = result.errors > 0;
       error.value = partial.value ? scanSummary(result) : '';
-      if (partial.value) toast.clearScan();
+      if (partial.value || !quiet || result.added || result.backfilled) toast.clearScan();
       if (changedDay || result.added || result.backfilled || result.countersChanged || !quiet) invalidateBattles();
       void uiEvent(info.version === battlesVersion.value ? 'scan-unchanged' : 'scan-applied',
         partial.value ? 'warn' : 'ok', { ...info, count: result.added + result.backfilled,

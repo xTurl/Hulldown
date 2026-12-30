@@ -1,8 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import type { RecordingEvents } from '../../shared/types/battle-map';
 import type { BattleContext } from '../../shared/types';
 import { duration, number } from '../utils/format';
 
-defineProps<{ context: BattleContext; statsOnly?: boolean; hideUnseen?: boolean }>();
+const props = defineProps<{ context: BattleContext; statsOnly?: boolean; hideUnseen?: boolean;
+  duels?: RecordingEvents['duels']; highlighted?: number }>();
+// Saved reports may predate a corrected result. Only use the live roster
+// when every sorted per-vehicle total agrees with the displayed report.
+const opponents = computed(() => {
+  const saved = props.context.opponents, live = props.duels;
+  return live && live.length === saved.length && live.every((d, i) => {
+    const row = saved[i];
+    return d.dealt === row.dealt && d.taken === row.taken && d.hits === row.hits && d.pens === row.pens && d.incoming === row.incoming;
+  }) ? live : saved;
+});
 </script>
 
 <template>
@@ -35,7 +47,7 @@ defineProps<{ context: BattleContext; statsOnly?: boolean; hideUnseen?: boolean 
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, i) in context.opponents" :key="i">
+          <tr v-for="(row, i) in opponents" :key="i" :class="{ matched: highlighted != null && 'slot' in row && row.slot === highlighted }">
             <th scope="row">{{ row.name }}</th>
             <td :class="{ positive: row.dealt }">{{ number(row.dealt) }}</td>
             <td :class="{ negative: row.taken }">{{ number(row.taken) }}</td>
@@ -57,6 +69,8 @@ li b, summary { color: var(--gold); }
 .death b { color: var(--bad); }
 .score { white-space: nowrap; }
 summary { display: list-item; padding-block: .65rem; min-height: 44px; cursor: pointer; font-weight: bold; }
+.matched { background: var(--gold-bg); box-shadow: inset 3px 0 var(--gold); }
+.matched th { color: var(--gold); padding-left: 7px; }
 table { width: 100%; margin-bottom: .45rem; line-height: 1.3; font-size: .875rem; }
 td, th { text-align: right; padding: .32rem .15rem; border-top: 1px solid var(--line); }
 td { white-space: nowrap; }

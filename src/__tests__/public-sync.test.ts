@@ -49,6 +49,34 @@ describe('public sync through IPC', () => {
   });
   afterEach(() => cache.closeDb());
 
+  it('takes no path or URL for field icons and works without a configured installation', async () => {
+    await expect(call('tanks:field-icons', '/tmp/other')).rejects.toThrow();
+    await expect(call('tanks:field-icons', 'https://example.com')).rejects.toThrow();
+    await expect(call('tanks:field-icons')).resolves.toEqual({});
+    await expect(call('battle:icons', 'france-EBR')).resolves.toEqual({});
+    await expect(call('battle:icons', '../france-EBR')).rejects.toThrow();
+    await expect(call('battle:icons', 'france-EBR', 'extra')).rejects.toThrow();
+  });
+
+  it('uses the game offline, fetches only missing icons and prefers local images over cached WG images', async () => {
+    const game = await import('../main/services/game-icons');
+    const local = Object.fromEntries([...equipmentTypes, ...Object.keys(perkIds), 'driver'].map(key => [key, 'local']));
+    vi.spyOn(game, 'localSetupIcons').mockReturnValue(local);
+    iconFetch.mockReset();
+    await expect(call('tanks:setup-icons')).resolves.toEqual(local);
+    expect(iconFetch).not.toHaveBeenCalled();
+
+    delete local.Repairs;
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    iconFetch.mockResolvedValueOnce(new Response(bytes, { headers: { 'content-type': 'image/png' } }));
+    await expect(call('tanks:setup-icons')).resolves.toEqual({ ...local, Repairs: 'data:image/png;base64,' + bytes.toString('base64') });
+    expect(iconFetch).toHaveBeenCalledTimes(1);
+    expect(iconFetch.mock.calls[0][0]).toMatch(/\/tankmen\/skills\/big\/repair\.png$/);
+    local.Repairs = 'restored';
+    await expect(call('tanks:setup-icons')).resolves.toEqual(local);
+    expect(iconFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('only serves fixed public WG icons and shares one download between guides', async () => {
     const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const png = (data: Uint8Array<ArrayBuffer>) => new Response(data, { headers: { 'content-type': 'image/png' } });

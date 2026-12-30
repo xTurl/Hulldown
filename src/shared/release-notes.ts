@@ -10,6 +10,17 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.16.0',
+    title: 'A new look for your session and battle reports',
+    highlights: [
+      'Look for the orange tank icon. The redesigned session overview puts WN8, WNX, damage, assistance and win rate together.',
+      'Hover over a bar to compare damage or assistance with your previous battles in that tank. Select the bar to open the report.',
+      'Open Statistics → Recorded events to filter your shots and incoming hits. Select an event to jump to it when playback is available.',
+      'On the timeline, check the last known positions of enemies and see how long ago they were spotted.',
+      'Compare equipment, plan crew training and preview field modifications offline for 702 Tier VI–X vehicles.',
+    ],
+  },
+  {
     version: '1.15.0',
     title: 'Choose your equipment and plan crew training',
     highlights: [

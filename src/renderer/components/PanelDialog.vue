@@ -8,7 +8,7 @@ onMounted(() => dialog.value?.showModal());
 onBeforeUnmount(() => dialog.value?.close());
 </script>
 <template>
-  <dialog ref="dialog" :aria-label="title" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
+  <dialog ref="dialog" :class="{ 'has-actions': $slots.actions }" :aria-label="title" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
     <article>
       <header>
         <h3 class="section-title">{{ title }}</h3>
@@ -16,6 +16,7 @@ onBeforeUnmount(() => dialog.value?.close());
       </header>
       <slot />
     </article>
+    <footer v-if="$slots.actions"><slot name="actions" /></footer>
   </dialog>
 </template>
 <style scoped>
@@ -25,14 +26,30 @@ dialog {
   max-height: 90vh;
   background: var(--card);
   border: 1px solid var(--control);
-  border-radius: 8px;
+  border-radius: var(--radius);
+  box-shadow: 0 20px 70px #0005;
   color: var(--fg);
 }
 dialog::backdrop {
-  background: #02070bcb;
+  background: #080a0fb8;
+  backdrop-filter: blur(5px);
 }
 article {
   padding: 0 24px 24px;
+}
+dialog.has-actions[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.has-actions article {
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+footer {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 14px 24px;
 }
 header {
   display: flex;
@@ -47,6 +64,7 @@ header {
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
+header .action { width: 44px; }
 header h3 { margin-right: auto; overflow-wrap: anywhere; flex: 1 1 0; }
 header button {
   min-width: 44px;

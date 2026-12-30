@@ -1,7 +1,7 @@
 import type { BattleMap, IncomingHit, MapPoint } from '../types/battle-map';
 import { sectorOf } from './firing-position';
 import { flankChanges, type FlankAxis, type FlankChange, type TacticalFrame } from './replay-flanks';
-import { contactsAt, playerAt, supportAt, supportRadius } from './replay-positions';
+import { contactsAt, enemyTracks, lostContactsAt, playerAt, recentContacts, supportAt, supportRadius } from './replay-positions';
 
 export interface Maneuver extends MapPoint {
   sector: string;
@@ -39,20 +39,20 @@ type SupportDecision = Decision & { support: SupportChange };
 type FlankDecision = Decision & { flank: FlankChange };
 
 const distance = (a: MapPoint, b: MapPoint) => Math.hypot(a.x - b.x, a.y - b.y);
-function frameAt(map: BattleMap, part: BattleMap['route'][number], time: number): Frame {
+function formationAt(map: BattleMap, part: BattleMap['route'][number], time: number) {
   const player = playerAt([part], time)!;
   const group = supportAt(map, time, player)!;
   const isolated = !group.nearby && !group.uncertain && (group.vehicles.length > 0 || !group.alive);
-  return { time, player, group, isolated, enemies: contactsAt(map, time) };
+  return { time, player, group, isolated };
 }
 
-// A bearing towards a recorded ally, never a path. Avoid directions towards
-// observed enemies, including contacts close to the proposed destination.
-export function maneuverAt({ player, group, enemies }: TacticalFrame, size: number): Maneuver | undefined {
+// A recent sighting can rule out a direction without establishing a live threat.
+export function maneuverAt({ player, group, enemies, recent }: TacticalFrame, size: number): Maneuver | undefined {
+  const risks = [...enemies, ...recent];
   const candidates = group.vehicles.filter(v => v.distance! >= Math.max(60, size * .08) && v.distance! <= 300 && v.sector !== sectorOf(player))
     .sort((a, b) => a.distance! - b.distance!);
   for (const ally of candidates) {
-    const blocked = enemies.some(enemy => {
+    const blocked = risks.some(enemy => {
       if (enemy.sector === ally.sector || distance(enemy, ally) * size <= supportRadius) return true;
       const dot = (enemy.x - player.x) * (ally.x - player.x) + (enemy.y - player.y) * (ally.y - player.y);
       return distance(enemy, player) * size <= 300 && dot > 0;
@@ -150,7 +150,7 @@ function supportDecisions(map: BattleMap, frames: Frame[], part: BattleMap['rout
         .sort((a, b) => distance(player, a) - distance(player, b))[0]?.sector;
       if (j !== start && !threat) continue;
       const hit = map.incoming.find(h => h.time >= time + 3 && h.time <= time + 15 &&
-        h.time < frames[i].time + 1 && h.time <= part.at(-1)!.time && frameAt(map, part, h.time).isolated);
+        h.time < frames[i].time + 1 && h.time <= part.at(-1)!.time && formationAt(map, part, h.time).isolated);
       const score = hit ? 3 : threat ? 2 : advanced || retreat ? 1 : 0;
       if (score) {
         const maneuver = maneuverAt(frames[j], map.size);
@@ -188,21 +188,22 @@ function nearbyDrop(map: BattleMap, frames: Frame[]): SupportReview | undefined 
   return best;
 }
 
-export function tacticalDecisions(map: BattleMap, axis: FlankAxis) {
+export function tacticalDecisions(map: BattleMap, axis: FlankAxis, tracks = enemyTracks(map)) {
   if (!map.allies?.length) return {};
-  const losses = map.allies.map(t => t.destroyedAt);
   const local: (SupportDecision & { score: number })[] = [];
   const flanks: (FlankDecision & { score: number })[] = [];
   let review: SupportReview | undefined;
   for (const part of map.route) {
     const frames: Frame[] = [];
-    for (let t = Math.ceil(part[0].time); t <= part.at(-1)!.time; t++) frames.push(frameAt(map, part, t));
+    for (let t = Math.ceil(part[0].time); t <= part.at(-1)!.time; t++) {
+      frames.push({ ...formationAt(map, part, t), enemies: contactsAt(map, t), recent: recentContacts(lostContactsAt(tracks, t), t) });
+    }
     local.push(...supportDecisions(map, frames, part));
     if (!local.length) {
       const drop = nearbyDrop(map, frames);
       if (drop && (!review || drop.count - drop.remaining > review.count - review.remaining)) review = drop;
     }
-    for (const change of flankChanges(frames, losses, axis)) {
+    for (const change of flankChanges(frames, axis)) {
       const frame = frames[change.time - frames[0].time];
       flanks.push({ ...change, maneuver: maneuverAt(frame, map.size) });
     }

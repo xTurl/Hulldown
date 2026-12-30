@@ -56,79 +56,95 @@ void load();
 useBattlesInvalidation(load);
 </script>
 <template>
-  <div class="page screen">
-    <header class="spread">
-      <div class="tools">
-        <h2 class="view-title">{{ $t('Monitor · Last session') }}</h2>
-        <span class="dim" v-if="review?.startedAt"
-          >{{ date.format(review.startedAt) }} · {{ clock.format(review.startedAt) }} {{ $t('start ·') }}
-          {{ review.combined.battles }}/{{ review.total }} {{ $t('included') }}</span
-        >
-      </div>
-      <div v-if="latest" class="tools">
-        <span v-if="review?.lastChange" class="dim"
-          >{{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
-        >
-        <button class="btn" @click="details = true">{{ $t('Details') }}</button>
-      </div>
-    </header>
-    <div v-if="message" class="error-line">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
-    <template v-if="review && latest">
-      <SessionCard :review="review" monitor />
-      <div class="layout">
-        <BattleSpotlight
-          :single="review.count === 1"
-          :battle="latest"
-          latest
-          monitor
-          :class="{ changed }"
-          @animationend="changed = false"
-          @open="openBattle"
-        >
-          <button v-if="review.rows.length > 1" class="action" @click="previous = true">
-            {{ $t('Previous battles (') }}{{ review.rows.length - 1 }})
-          </button>
-        </BattleSpotlight>
-        <NextBattle :review="review" monitor @open="openBattle" />
-      </div>
-      <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
-        <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="openBattle(b)">
-          <span>{{ clock.format(b.playedAt) }} · {{ normalizeMapName(b.mapName) }} · {{ b.tankName }}</span>
-          <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
-          <span v-if="b.result !== 'incomplete'"
-            >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ b.wn8 ?? '—' }} WN8 ·
-            <WnxValue :value="b.wnx" :estimated="b.statsEstimated" :fallback="b.wnxFallback" /> WNX</span
+  <div class="monitor-view">
+    <div class="page screen">
+      <header class="spread">
+        <div class="tools">
+          <h2 class="view-title">{{ $t('Monitor · Last session') }}</h2>
+          <span class="dim" v-if="review?.startedAt"
+            >{{ date.format(review.startedAt) }} · {{ clock.format(review.startedAt) }} {{ $t('start ·') }}
+            {{ review.combined.battles }}/{{ review.total }} {{ $t('included') }}</span
           >
-        </button>
-      </PanelDialog>
-      <PanelDialog v-if="details" :title="$t('Last session · All tanks')" @close="details = false">
-        <div class="space-y-3">
-          <SessionDetails
-            v-if="review.combined.battles"
-            :stats="review.combined"
-            :full="review.reports.battles"
-            :estimated="review.wnxEstimated"
-          />
-          <p>
-            {{ review.reports.battles }} {{ $noun(review.reports.battles, 'full report') }} ·
-            {{ review.combined.battles - review.reports.battles }} {{ $t('recovered from counters ·') }}
-            {{ review.total - review.combined.battles }} {{ $t('unresolved') }}
-          </p>
-          <p>
-            {{ $t('Session credit totals and drills use full reports. Changes compare this session with and without its latest battle, only when all reports are complete.') }}
-          </p>
-          <p class="note">{{ $t('A gap of more than 30 minutes between Random Battle starts begins a new session.') }}</p>
         </div>
-      </PanelDialog>
-    </template>
-    <div v-else-if="!message && !scan.error" class="blank">
-      <img src="../assets/ridge.svg" alt="" class="mx-auto max-h-44" />
-      <h3>{{ review ? $t('Waiting for a Random Battle') : $t('Reading your session…') }}</h3>
-      <router-link class="action" to="/settings">{{ $t('Check replay settings') }}</router-link>
+        <div v-if="latest" class="tools">
+          <span v-if="review?.lastChange" class="dim"
+            >{{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
+          >
+          <button class="btn" @click="details = true">{{ $t('Details') }}</button>
+        </div>
+      </header>
+      <div v-if="message" class="error-line">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
+      <template v-if="review && latest">
+        <SessionCard :review="review" monitor />
+        <div class="layout">
+          <BattleSpotlight
+            :single="review.count === 1"
+            :battle="latest"
+            latest
+            monitor
+            :class="{ changed }"
+            @animationend="changed = false"
+            @open="openBattle"
+          >
+            <button v-if="review.rows.length > 1" class="action" @click="previous = true">
+              {{ $t('Previous battles (') }}{{ review.rows.length - 1 }})
+            </button>
+          </BattleSpotlight>
+          <NextBattle :review="review" monitor @open="openBattle" />
+        </div>
+        <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
+          <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="openBattle(b)">
+            <span>{{ clock.format(b.playedAt) }} · {{ normalizeMapName(b.mapName) }} · {{ b.tankName }}</span>
+            <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
+            <span v-if="b.result !== 'incomplete'"
+              >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ b.wn8 ?? '—' }} WN8 ·
+              <WnxValue :value="b.wnx" :estimated="b.statsEstimated" :fallback="b.wnxFallback" /> WNX</span
+            >
+          </button>
+        </PanelDialog>
+        <PanelDialog v-if="details" :title="$t('Last session · All tanks')" @close="details = false">
+          <div class="space-y-3">
+            <SessionDetails
+              v-if="review.combined.battles"
+              :stats="review.combined"
+              :full="review.reports.battles"
+              :estimated="review.wnxEstimated"
+            />
+            <p>
+              {{ review.reports.battles }} {{ $noun(review.reports.battles, 'full report') }} ·
+              {{ review.combined.battles - review.reports.battles }} {{ $t('recovered from counters ·') }}
+              {{ review.total - review.combined.battles }} {{ $t('unresolved') }}
+            </p>
+            <p>
+              {{ $t('Session credit totals and drills use full reports. Changes compare this session with and without its latest battle, only when all reports are complete.') }}
+            </p>
+            <p class="note">{{ $t('A gap of more than 30 minutes between Random Battle starts begins a new session.') }}</p>
+          </div>
+        </PanelDialog>
+      </template>
+      <div v-else-if="!message && !scan.error" class="blank">
+        <img src="../assets/ridge.svg" alt="" class="mx-auto max-h-44" />
+        <h3>{{ review ? $t('Waiting for a Random Battle') : $t('Reading your session…') }}</h3>
+        <router-link class="action" to="/settings">{{ $t('Check replay settings') }}</router-link>
+      </div>
     </div>
   </div>
 </template>
 <style scoped>
+.monitor-view {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+/* The panorama fills only the space the live results leave on the monitor. */
+.monitor-view::after {
+  content: '';
+  flex: 1;
+  z-index: -1;
+  background: url('../assets/convoy.webp') center 79% / cover no-repeat;
+  mask-image: linear-gradient(transparent, black 62%);
+}
 .screen {
   padding-block: clamp(12px, 2.45vh, 60px);
   display: grid;
@@ -141,7 +157,7 @@ header .dim {
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 4vw;
+  gap: clamp(24px, 3vw, 48px);
   margin-top: 0.8vh;
   font-size: clamp(16px, 1.5vw, 26px);
   align-items: start;

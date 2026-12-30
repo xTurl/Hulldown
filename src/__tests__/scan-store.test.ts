@@ -31,7 +31,7 @@ describe('Replay poller', () => {
     await store.scan();
     expect(store.error).toBe('');
   });
-  it('combines consecutive manual scans without recounting files with no owner', () => {
+  it('shows only the latest manual scan and resets its expiry without recounting unverified files', () => {
     vi.useFakeTimers();
     const toast = useToastStore();
     toast.scan({ ...noChange, added: 2, pending: 1, unverified: 3 });
@@ -39,13 +39,26 @@ describe('Replay poller', () => {
     toast.scan({ ...noChange, added: 3, pending: 2, backfilled: 1, unverified: 3 });
     vi.advanceTimersByTime(3100);
     expect(toast.toasts).toHaveLength(1);
-    expect(toast.toasts[0].message).toContain('5 added (3 pending) · 1 updated · 3 skipped');
+    expect(toast.toasts[0].message).toContain('3 added (2 pending) · 1 updated · 3 skipped');
     vi.advanceTimersByTime(2000);
     expect(toast.toasts).toHaveLength(0);
     toast.scan({ ...noChange, added: 1 });
     expect(toast.toasts[0].message).toContain('1 added');
     useScanStore().resetStatus();
     expect(toast.toasts).toHaveLength(0);
+  });
+  it('removes a stale pending count when the next scan completes the import', async () => {
+    vi.useFakeTimers();
+    const toast = useToastStore();
+    toast.success('Drill started');
+    toast.scan({ ...noChange, added: 1, pending: 1 });
+    vi.advanceTimersByTime(1000);
+    toast.scan({ ...noChange, pending: 0, backfilled: 1 });
+    expect(toast.toasts.map(t => t.message)).toEqual(['Drill started', '0 added (0 pending) · 1 updated']);
+    toast.scan({ ...noChange, added: 1, pending: 1 });
+    vi.stubGlobal('window', { api: { scanReplays: vi.fn().mockResolvedValue({ ...noChange, backfilled: 1 }) } });
+    await useScanStore().scan(true);
+    expect(toast.toasts.map(t => t.message)).toEqual(['Drill started']);
   });
   it('removes earlier scan notifications on failure without leaking technical exceptions', async () => {
     vi.useFakeTimers();

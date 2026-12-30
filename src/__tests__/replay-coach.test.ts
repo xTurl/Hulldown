@@ -8,6 +8,7 @@ import { getLocalBattleDebrief, getLocalTankTips } from '../main/coach/local-coa
 import { getBattleByArenaId, getReplayEvidence, insertBattles } from '../main/services/repos/battles-repo';
 import { parseReplay } from '../main/services/replay-parser';
 import { readReplayEvidence, recordingTeams, recordingOpponents } from '../main/services/replay-evidence';
+import { recordingEvents, type Recording } from '../main/services/spatial/analysis';
 
 let profile: string;
 vi.mock('electron', () => ({ app: { getPath: () => profile, isPackaged: false } }));
@@ -71,6 +72,44 @@ afterEach(() => {
 });
 
 describe('replay coaching', () => {
+  it('uses the verified burst total without inventing timestamps, losses or additional effects', () => {
+    const { personal, info, result } = fixture();
+    info[16].vehicleType = 'czech:Cz34_Vz_71_Tesak';
+    const report = { ...personal, directHitsReceived: 35, noDamageDirectHitsReceived: 24,
+      details: {
+        '(16, 0)': { directHitsReceived: 34, noDamageDirectHitsReceived: 24, rickochetsReceived: 0 },
+        '(18, 0)': { directHitsReceived: 1, noDamageDirectHitsReceived: 0, rickochetsReceived: 0 },
+      } };
+    const teams = recordingTeams(report, owner, result.vehicles, info, 500)!;
+    const impacts: Recording[4] = Array.from({ length: 12 }, (_, i) => [254.2 + i / 10, 16, [[3, 1]], 'AP']);
+    const events = recordingEvents([[[260, 0, 0, 0]], [], [], [], impacts], teams);
+    expect(events.incomingReport).toEqual({ zeroHits: 24, ricochets: 0 });
+    expect(events.zeroHits?.map(h => h.time)).toEqual(impacts.map(h => h[0]));
+    expect(events.losses).toEqual([]);
+    expect(events).not.toHaveProperty('ricochetsByEnemy');
+    expect(recordingEvents([[], [], [], []], { playerMaxHp: 1700 })).not.toHaveProperty('incomingReport');
+  });
+
+  it('counts WoT ricochets separately by opponent and rejects partial or inconsistent hit totals', () => {
+    const { personal, info, result } = fixture();
+    const a = { directHitsReceived: 4, noDamageDirectHitsReceived: 2, rickochetsReceived: 1 };
+    const b = { directHitsReceived: 1, noDamageDirectHitsReceived: 1, rickochetsReceived: 1 };
+    const lookup = (changes = {}) => recordingTeams({ ...personal, directHitsReceived: 5, noDamageDirectHitsReceived: 3,
+      details: { '(16, 0)': a, '(18, 0)': b }, ...changes }, owner, result.vehicles, info, 500)!;
+    expect(lookup().incomingReport).toEqual({ zeroHits: 3, ricochets: 2 });
+    expect(lookup().ricochetsByEnemy).toEqual(new Map([[16, 1], [18, 1]]));
+    for (const changes of [
+      { directHitsReceived: 6 }, { noDamageDirectHitsReceived: 2 }, { details: {} },
+      { details: { '(16, 0)': a, '(18, 0)': { ...b, rickochetsReceived: 2 } } },
+      { details: { '(16, 0)': a, '(18, 0)': { ...b, rickochetsReceived: undefined } } },
+      { details: { '(16, 0)': a, '(2, 0)': b } }, { details: { '(16, 0)': a, '(18, 1)': b } },
+    ]) {
+      expect(lookup(changes).incomingReport).toBeUndefined();
+      expect(lookup(changes).ricochetsByEnemy).toBeUndefined();
+      expect(lookup(changes).enemies?.size).toBe(15);
+    }
+  });
+
   it('only marks the recording player’s own platoon by roster slot, without exposing identifiers', () => {
     const { personal, info, result } = fixture();
     const players = {

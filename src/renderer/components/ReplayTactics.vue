@@ -11,7 +11,8 @@ const props = defineProps<{
   player?: MapPoint;
   target?: Maneuver;
 }>();
-const tints = { ahead: '#62e99e', behind: '#ff695b', even: '#ffcb68', uncontested: 'none', unknown: 'none' };
+const tints = { ahead: '#62e99e', behind: '#ff695b', even: '#ffcb68', lost: '#ffcb68', uncertain: '#ffcb68',
+  uncontested: 'none', unknown: 'none', incomplete: 'none' };
 const arrow = computed(() => {
   const { player, target, scale } = props;
   if (!target || !player) return;

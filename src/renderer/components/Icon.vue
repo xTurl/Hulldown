@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const paths = {
+  calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4m10-4v4M3 10h18',
   session: 'M3 20h18M5 16v-6m7 6V3m7 13V7',
   tanks: 'M2 14h18l2 3-3 3H5l-3-3zM5 14l3-6h7l3 6m-2-4 6-4M7 17h.1m5 0h.1m5 0h.1',
   coach: 'M12 1v5m0 12v5M1 12h5m12 0h5M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0',

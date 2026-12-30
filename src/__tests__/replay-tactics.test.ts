@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BattleMap, MapPoint } from '../shared/types/battle-map';
-import { balanceIn, balanceState, flankOf, flanks, flanksFor, openingFlankAxis } from '../shared/utils/replay-flanks';
-import { contactsAt, playerAt, supportAt } from '../shared/utils/replay-positions';
+import { balanceIn, balanceState, flankOf, flanks, flanksFor, openingFlankAxis, recentRisk } from '../shared/utils/replay-flanks';
+import { contactsAt, enemyTracks, lostContactsAt, playerAt, recentContacts, supportAt } from '../shared/utils/replay-positions';
 import { maneuverAt } from '../shared/utils/replay-support';
 import { replayTimeline } from '../shared/utils/replay-timeline';
 
@@ -18,12 +18,44 @@ const battle = (): BattleMap => ({
   status: 'ready', size: 1000, olderMap: false, shotsVerified: true, shots: [], incoming: [],
   route: [stationary(.2).samples], allies: [stationary(.18)], contacts: [stationary(.26)],
 });
-function direction(map: BattleMap, time = 10) {
+function frame(map: BattleMap, time: number) {
   const player = playerAt(map.route, time)!;
-  return maneuverAt({ player, time, group: supportAt(map, time, player)!, enemies: contactsAt(map, time) }, map.size);
+  return { player, time, group: supportAt(map, time, player)!, enemies: contactsAt(map, time),
+    recent: recentContacts(lostContactsAt(enemyTracks(map), time), time) };
+}
+function direction(map: BattleMap, time = 10) {
+  return maneuverAt(frame(map, time), map.size);
 }
 
 describe('recorded flank balance', () => {
+  it('warns about a quiet flank for 15 seconds without treating a lost contact as a visible enemy', () => {
+    const map = battle();
+    map.contacts = [stationary(.1, .95, 0, 10), stationary(.8)];
+    const reading = (time: number) => {
+      const f = frame(map, time);
+      return balanceIn(flanks[0], f.player, f.group.vehicles, f.enemies, f.group.alive, f.recent);
+    };
+    expect(reading(9)).toEqual({ ours: 2, enemies: 1 });
+    expect(reading(15)).toEqual({ ours: 2, enemies: 0, recent: 1 });
+    expect(balanceState(reading(15))).toBe('lost');
+    expect(recentRisk(frame(map, 15), 'x', map.size)).toMatchObject({ lastSeen: 10, number: 1 });
+    expect(recentRisk(frame(map, 15), 'y', map.size)).toBeUndefined();
+    expect(balanceState(reading(24.99))).toBe('lost');
+    expect(balanceState(reading(25))).toBe('uncontested');
+    expect(recentRisk(frame(map, 25), 'x', map.size)).toBeUndefined();
+    expect(balanceState({ ours: 2, enemies: 1, recent: 1 })).toBe('uncertain');
+    expect(balanceState({ ours: 1, enemies: 2, recent: 1 })).toBe('behind');
+    expect(balanceState({ ours: 0, enemies: 0, recent: 1, incomplete: true })).toBe('incomplete');
+  });
+
+  it('does not claim a reversal from an apparent advantage created by losing sight of enemies', () => {
+    const map = battle();
+    map.contacts!.push(...[.25, .26].map(x => stationary(x, .6, 0, 5)), ...[.22, .23].map(x => stationary(x, .4, 10)));
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    map.contacts![1].destroyedAt = 5;
+    map.contacts![2].inactiveAt = 5;
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(true);
+  });
   it('uses the opening formation, ignoring a lone outlier and contacts first seen later', () => {
     const map = battle();
     map.route = [stationary(.5, .99).samples];
@@ -86,6 +118,18 @@ describe('recorded flank balance', () => {
     expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
   });
 
+  it('counts minimap enemies only while spotted, even if a last-known marker remains', () => {
+    const map = battle();
+    const sighting = { ...point(.12, .95), time: 12, minimapUntil: 16 };
+    map.contacts!.push(stationary(.25, .6, 12), { name: 'Distant', samples: [sighting] });
+    expect(contactsAt(map, 16)).toHaveLength(2);
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    sighting.minimapUntil = 17;
+    expect(replayTimeline(map).highlights.find(e => e.flank)).toMatchObject({
+      time: 12, flank: { now: { ours: 2, enemies: 3 } },
+    });
+  });
+
   it('rejects disappearing allies, but can use a confirmed destruction on that flank', () => {
     const map = battle();
     map.contacts!.push(stationary(.24));
@@ -93,6 +137,28 @@ describe('recorded flank balance', () => {
     expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
     map.allies![0].destroyedAt = 10;
     expect(replayTimeline(map).highlights.find(e => e.flank)).toMatchObject({ time: 10, flank: { zone: 'West' } });
+  });
+
+  it('counts distant allies in the band and withholds a verdict when a teammate is unlocated', () => {
+    const map = battle();
+    map.contacts!.push(stationary(.25, .6, 12), stationary(.21, .4, 12));
+    const remote = { name: 'Tank', samples: [{ ...point(.12, .95), time: 6, minimapUntil: 30 }] };
+    map.allies!.push(remote);
+    const player = playerAt(map.route, 12);
+    const balance = () => {
+      const group = supportAt(map, 12, player)!;
+      return balanceIn(flanks[0], player, group.vehicles, contactsAt(map, 12), group.alive);
+    };
+    expect(balance()).toEqual({ ours: 3, enemies: 3 });
+    expect(supportAt(map, 12, player)?.nearby).toBe(1);
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    remote.samples[0].x = .9;
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(true);
+    remote.samples[0].minimapUntil = 12;
+    expect(balanceState(balance())).toBe('incomplete');
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
+    remote.samples = [];
+    expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
   });
 
   it('does not compare across a break in contact, a gap in the route or a flank boundary', () => {
@@ -157,6 +223,19 @@ describe('changes in support', () => {
 });
 
 describe('suggested manoeuvres', () => {
+  it('avoids a recent minimap threat until expiry, reappearance elsewhere or confirmed destruction', () => {
+    const map = battle();
+    map.route = [stationary(.5).samples];
+    map.allies = [stationary(.63), stationary(.29)];
+    map.contacts = [{ name: 'Tank', samples: [{ ...point(.75), time: 1, minimapUntil: 5 }] }];
+    expect(direction(map, 10)?.letter).toBe('B');
+    expect(direction(map, 20)?.letter).toBe('A');
+    map.contacts[0].samples.push({ ...point(.15), time: 12, minimapUntil: 15 });
+    expect(direction(map, 12)?.letter).toBe('A');
+    expect(frame(map, 12).recent).toEqual([]);
+    map.contacts[0].destroyedAt = 9;
+    expect(direction(map, 10)?.letter).toBe('A');
+  });
   it('uses an exact observed position and skips a closer ally in the direction of fire', () => {
     const map = battle();
     map.route = [stationary(.5).samples];

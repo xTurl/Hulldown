@@ -1,18 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- Background -->
-  <rect width="256" height="256" rx="40" fill="#0a0e1a"/>
-
-  <!-- Logo icon centered: scale(2) + translate(32, 64) to center 192×128 in 256×256 -->
-  <g transform="translate(32, 64) scale(2)">
-    <rect x="0" y="44" width="96" height="3" rx="1" fill="#c8a84b" opacity="0.35"/>
-    <rect x="14" y="44" width="68" height="16" rx="2" fill="#1e2128" opacity="0.6"/>
-    <rect x="28" y="26" width="40" height="20" rx="3" fill="#c8a84b"/>
-    <rect x="32" y="22" width="32" height="6" rx="2" fill="#e0bc5a"/>
-    <rect x="62" y="30" width="26" height="5" rx="2" fill="#c8a84b"/>
-    <rect x="36" y="16" width="16" height="8" rx="2" fill="#b89640"/>
-    <rect x="30" y="27" width="36" height="1.5" rx="0.75" fill="#f0d070" opacity="0.3"/>
-    <ellipse cx="8"  cy="44" rx="10" ry="3" fill="#181a20"/>
-    <ellipse cx="88" cy="44" rx="10" ry="3" fill="#181a20"/>
-    <ellipse cx="48" cy="46" rx="28" ry="4" fill="#c8a84b" opacity="0.06"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="plate" x2="0" y2="1">
+      <stop stop-color="#292e36"/>
+      <stop offset="1" stop-color="#0e1014"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#565d68"/>
+      <stop offset="1" stop-color="#292e36"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffa65e"/>
+      <stop offset="1" stop-color="#ff792f"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="63" height="63" rx="14" fill="url(#plate)" stroke="url(#steel)"/>
+  <path fill="url(#sun)" d="
+    M25 14h11v3h5l4 4 13-2v5l-13 2v5L31 28 15 31l4-14h6z
+    M8 36l23-4 23 4-5 6-18-4-18 4z
+    M16 45l15-3 15 3-15 6z"/>
 </svg>

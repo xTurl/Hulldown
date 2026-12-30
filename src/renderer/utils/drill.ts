@@ -1,8 +1,8 @@
 import type { BattleRecord, SessionReview } from '../../shared/types';
 import type { CoachInsight } from '../../shared/types/insights';
-import type { Goal, DrillRun } from '../../shared/types/drill';
+import type { Goal, DrillRun, Reference } from '../../shared/types/drill';
 import { attempt, summarizeAttempts } from '../../shared/utils/training';
-import { tr } from '../i18n';
+import { noun, tr } from '../i18n';
 import { duration, number } from './format';
 export type { Goal } from '../../shared/types/drill';
 export { completion, isReport } from '../../shared/utils/training';
@@ -33,6 +33,14 @@ export function attemptLabel(b: BattleRecord, g: Goal) {
   return g.kind === 'accuracy' || g.kind === 'penetration'
     ? number(Math.floor(value * 10) / 10) + '%'
     : number(value);
+}
+
+export function priorScore({ met, known, count }: Pick<Reference, 'met' | 'known' | 'count'>) {
+  let score: string;
+  if (!known) score = tr('No scored attempts');
+  else if (known === 1) score = tr(met ? 'Target met in the only scored battle' : 'Target missed in the only scored battle');
+  else score = tr('Target met in {0} of {1} scored battles', met, known);
+  return known < count ? `${score} · ${count} ${noun(count, 'report')}` : score;
 }
 
 export function verdict(run: DrillRun) {

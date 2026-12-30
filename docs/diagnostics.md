@@ -103,6 +103,8 @@ The log shows when the scanner read a result. It cannot tell which WoT window th
 
 Register new channels through the shared `handle` function. Maintain the [IPC policy](../src/main/services/diagnostic-policy.ts) and [allowed screens and events](../src/shared/diagnostics.ts). Record only predefined codes, counts and flags. Keep call arguments, result objects, error messages and form contents out of the log.
 
+The battle:icons data channel accepts only a vehicle key and reads local game packages. The two guide icon channels take no arguments. `tanks:field-icons` belongs to `data`. Keep `tanks:setup-icons` under `network` because it can request missing equipment and perk icons from WG. Keep installation paths and image data out of diagnostics.
+
 Run the diagnostic tests after [setting up the project](development.md#getting-started).
 
 ```sh

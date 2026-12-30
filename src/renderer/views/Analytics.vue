@@ -123,8 +123,9 @@ const sessionBars = computed<TrendBar[]>(() =>
         id: String(s.startedAt),
         amount,
         date: date.format(s.startedAt),
+        label,
         to: sessionLink(s),
-        detail: sessionDate(s) + ' · ' + label + ' · ' +
+        detail: sessionDate(s) + ' · ' +
           (sessionMetric.value === 'wnx' ? ratedBattles(s.wnxRated, s.total)
             : sessionMetric.value === 'wn8' ? ratedBattles(s.rated, s.total) : s.battles + '/' + s.total + tr(' results')),
         partial: s.reports < s.total,
@@ -136,8 +137,9 @@ const economyBars = computed<TrendBar[]>(() =>
     id: d.day,
     amount: d.netCredits,
     date: localDate(d.day),
+    label: signed(d.netCredits),
     to: dayLink(d),
-    detail: localDate(d.day) + ' · ' + signed(d.netCredits) + tr(' credits · ') + d.battles + ' ' + noun(d.battles, 'full report'),
+    detail: localDate(d.day) + ' · ' + d.battles + ' ' + noun(d.battles, 'full report'),
   })),
 );
 const finances = computed(() => economyTotals(economy.value));
@@ -259,20 +261,22 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       <router-link v-else class="btn" to="/settings">{{ $t('Check replay folder') }}</router-link>
     </div>
     <section v-else-if="active === 'sessions'">
-      <div class="spread mt-2">
-        <h3 class="section-title">{{ $t('Results by session') }}</h3>
-        <div class="tabs" :aria-label="$t('Session metric')">
-          <button
-            v-for="(label, key) in sessionOptions"
-            :key="key"
-            :aria-pressed="sessionMetric === key"
-            @click="sessionMetric = key"
-          >
-            {{ $t(label) }}
-          </button>
+      <div class="trend">
+        <div class="spread">
+          <h3 class="section-title">{{ $t('Results by session') }}</h3>
+          <div class="tabs segmented" :aria-label="$t('Session metric')">
+            <button
+              v-for="(label, key) in sessionOptions"
+              :key="key"
+              :aria-pressed="sessionMetric === key"
+              @click="sessionMetric = key"
+            >
+              {{ $t(label) }}
+            </button>
+          </div>
         </div>
+        <TrendBars v-model="focus" :bars="sessionBars" :metric="$t(sessionOptions[sessionMetric])" :ceiling="sessionMetric === 'winRate' ? 100 : undefined" />
       </div>
-      <TrendBars v-model="focus" :bars="sessionBars" :ceiling="sessionMetric === 'winRate' ? 100 : undefined" />
       <p class="note mb-2">
         {{ $t('Select a bar or row to review all starts. Stripes mark missing reports. Credits use full reports only.') }}
         <template v-if="sessions.some(s => s.wnxEstimated)"> ≈ {{ $t('This WNX includes results estimated from counters.') }}</template>
@@ -298,7 +302,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
             <tr
               v-for="s in sessions"
               :key="s.startedAt"
-              :class="{ related: focus === String(s.startedAt) }"
+              :class="{ related: (focus ?? sessionBars.at(-1)?.id) === String(s.startedAt) }"
               @mouseenter="focus = String(s.startedAt)"
               @mouseleave="focus = undefined"
               @click="router.push(sessionLink(s))"
@@ -366,11 +370,13 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
           ><strong>{{ signed(Math.round(finances.netCredits / finances.battles)) }}</strong>
         </div>
       </div>
-      <div class="spread">
-        <h3 class="section-title">{{ $t('Net credits by active day') }}</h3>
-        <span class="note">{{ $t('Select a day to see its battles.') }}</span>
+      <div class="trend">
+        <div class="spread">
+          <h3 class="section-title">{{ $t('Net credits by active day') }}</h3>
+          <span class="note">{{ $t('Select a day to see its battles.') }}</span>
+        </div>
+        <TrendBars v-if="economy.length > 1" v-model="focus" :bars="economyBars" :metric="$t('Net credits')" signed />
       </div>
-      <TrendBars v-if="economy.length > 1" v-model="focus" :bars="economyBars" signed />
       <div class="overflow-x-auto">
         <table class="data-table linked">
           <thead>
@@ -390,7 +396,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
             <tr
               v-for="d in economy.slice().reverse()"
               :key="d.day"
-              :class="{ related: focus === d.day }"
+              :class="{ related: (focus ?? economyBars.at(-1)?.id) === d.day }"
               @mouseenter="focus = d.day"
               @mouseleave="focus = undefined"
               @click="router.push(dayLink(d))"
@@ -482,6 +488,20 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
 </template>
 
 <style scoped>
+.trend, .overflow-x-auto {
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.trend {
+  padding: 14px var(--panel-pad);
+  margin: 14px 0;
+}
+.linked tr.related td:first-child {
+  box-shadow: inset 3px 0 var(--gold);
+}
+.linked tr.related td:first-child a { color: var(--gold); }
+
 .figures {
   display: flex;
   align-items: flex-start;

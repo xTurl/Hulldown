@@ -43,8 +43,10 @@ To trace a call, search for its channel across the preload bridge, handler and [
 |---|---|
 | `replays:scan` | The [scanner](../src/main/services/replay-scan.ts) writes [parsed replays](../src/main/services/replay-parser.ts) to SQLite in batches. It checks incomplete rows against garage reports, local counters and available [WG snapshots](../src/main/services/abandoned-backfill.ts). Use `window.api.scanReplays(true)` to revisit files while preserving history. See [recovery limits](replay-evidence.md#recovering-a-partial-random-result). |
 | `player:info`, `tanks:list` | [Public sync](../src/main/services/public-stats.ts) reads WG statistics and refreshes XVM and Tomato.gg reference tables. `cache:clear` clears downloaded WG statistics for the active player. |
-| `tanks:details` | Optional `setup` contains crew roles and compatible standard equipment from the existing WG vehicle sync. [Local rules](../src/renderer/utils/tankSetup.ts) filter [built-in guides](../src/renderer/data/tank-setups.ts) and rank alternatives by class. Check the standard device IDs in [wg-vehicles.ts](../src/main/services/wg-vehicles.ts) and the guide version together after game updates. The reviewed samples and [training plans](../src/renderer/data/crew-training.ts) are bundled data. |
-| `tanks:setup-icons` | The [main process](../src/main/services/setup-icons.ts) fetches public PNGs through Electron's HTTP cache on opening a guide. The channel takes no arguments. Verify the pinned paths against [crewskills](https://developers.wargaming.net/reference/all/wot/encyclopedia/crewskills/) and [provisions](https://developers.wargaming.net/reference/all/wot/encyclopedia/provisions/) when updating the guides. Keep the images out of the bundle per the [WG API terms](https://developers.wargaming.net/documentation/rules/agreement/). |
+| `tanks:details` | Optional `setup` contains crew roles and compatible standard equipment from the existing WG vehicle sync. [Local rules](../src/renderer/utils/tankSetup.ts) filter [reviewed guides](../src/renderer/data/tank-setups.ts) and rank alternatives by role or class. Check the standard device IDs in [wg-vehicles.ts](../src/main/services/wg-vehicles.ts) and the guide version together after game updates. The reviewed samples and [training plans](../src/renderer/data/crew-training.ts) are bundled data. |
+| `tanks:setup-icons` | The [main process](../src/main/services/setup-icons.ts) reads equipment, perk and crew role icons from the installed game. Only missing equipment and perk images use WG through Electron's HTTP cache. The channel takes no arguments. Verify the pinned paths against [crewskills](https://developers.wargaming.net/reference/all/wot/encyclopedia/crewskills/) and [provisions](https://developers.wargaming.net/reference/all/wot/encyclopedia/provisions/) when updating the guides. Keep the images out of the bundle per the [WG API terms](https://developers.wargaming.net/documentation/rules/agreement/). |
+| `battle:icons` | One vehicle key. Local PNGs for impacts, shells, mastery and a vehicle silhouette. Missing images leave all text in place. |
+| `tanks:field-icons` | The [shared local reader](../src/main/services/game-icons.ts) takes no IPC arguments. It reads allowlisted PNGs from `gui-part1.pkg` through `gui-part4.pkg` beside the configured replay folder. The guide uses both selected and unselected 120 × 120 variants. Missing images fall back to the other state or an outline symbol. |
 | `session:review`, `coach:evidence` | [Session review](../src/main/services/session-review.ts) selects records for the requested period. The [evaluator](../src/main/coach/insights.ts) ranks observations. The UI can request the underlying battles by ID. |
 | `battle:local-debrief`, `battle:map` | The [local coach](../src/main/coach/local-coach.ts) reads the saved report. The [map service](../src/main/services/battle-map.ts) starts a [worker](../src/main/services/spatial/worker.ts) that reads the original replay for the [timeline](replay-evidence.md#battle-timeline). |
 | `training:current` | [useGoal](../src/renderer/composables/useGoal.ts) sends the owner and action to [drills](../src/main/services/drills.ts). The service stores the starting point and completed attempts in `training_drills`. Opening a corrected report leaves the saved score intact. |
@@ -52,13 +54,39 @@ To trace a call, search for its channel across the preload bridge, handler and [
 
 Coaching reads cached vehicle and rating data. The [build guard](../scripts/local-coach-only.ts) rejects online analysis clients in desktop entry points. See [why the summaries use deterministic rules](local-language-model.md).
 
-### Refreshing the 30 vehicle guides
+### Refreshing offline equipment and crew guides
+
+The [vehicle catalogue](../src/renderer/data/field-vehicles.ts) drives both guide searches. For each vehicle ID in the EU client, check the [offline setup data](../src/renderer/data/vehicle-setups.ts) in `scripts.pkg` under `scripts/item_defs/vehicles`.
+
+1. Preserve every vehicle's `crew` entry in order. Each key is a main qualification and its space-separated values are bonus roles. Group identical arrays of seats together.
+2. Apply the standard device IDs from [wg-vehicles.ts](../src/main/services/wg-vehicles.ts) and the `vehicleFilter` entries in `common/optional_devices.xml` to the tier and tags in the nation list. Check include and exclude rules, including wheeled lights. Group IDs by their resulting equipment lists.
+3. Check every turret and gun against the nation's shared gun definitions. Reserve `magazineOnly` for vehicles with conventional multi-round clips on every gun. Exclude autoreloaders, double barrels, automatic cannons and mixed configurations. Update `slowFrontline` from the forward speed limit for assault mediums, assault TDs and assault, breakthrough and versatile heavies.
+4. Review the [equipment priorities and crew plans by role](../src/renderer/data/role-setups.ts). Verify all vehicles with `npm test -- tank-setup field-modifications`. Keep each observation attached to its exact combination of devices.
+
+### Updating equipment statistics for the other 672 vehicles
+
+Use the **Equipment (In-game)** table under [Loadout Analytics](https://tomato.gg/tanks/70209/amx-29-be-lier/EU?tab=loadouts) in the EU view. The garage and field modification tables have different samples. Record a local JSON file named `<tankId>.json` for each vehicle outside the 30 reviewed guides. Keep all displayed rows in usage order before filtering. The [importer](../scripts/import-loadout-stats.mjs) expects these fields.
+
+- `url` is the vehicle's public EU loadouts page. `checked` is the UTC review timestamp in ISO format. `totalBattles` is the total in the table heading.
+- Each entry of `rows` contains `rank`, `equip` (an array of device family IDs), `usage` (percentage points), `battles`, `damage` and `assist`. Use an empty array only after confirming the table says **No Data**. Keep the displayed total if present, otherwise use zero. Retry failed requests separately.
+
+Run `node scripts/import-loadout-stats.mjs <review-directory>` from the repository root. Check the reported gaps and the diff in [loadout-stats.ts](../src/renderer/data/loadout-stats.ts). The importer validates ranks, usage and counts, keeps only supported compatible standard triples and preserves the original ranks and totals. No raw pages or player data go into the app. Run `npm test -- tank-setup` and verify both languages offline. Public WG sync can restrict compatibility separately from the snapshot.
+
+### Refreshing the 30 reviewed vehicle guides
 
 Review the guides manually after a game update. Keep the observations in the bundle so opening a guide never requires a loadout service.
 
 1. For each vehicle ID in [tank-setups.ts](../src/renderer/data/tank-setups.ts), open **Loadout Analytics** on [Tomato.gg](https://tomato.gg/tanks) for EU. Use **In-Game** equipment, match all three device families regardless of slot order and keep experimental devices separate. Record the tank's total battle count in `sampleSize`. Copy the usage rank, battle count, average damage and average assistance from the same row into each build's `sample`. Choose complementary uses for A and B and review their explanations.
 2. Compare **Garage** crew perks by qualification with [crew-training.ts](../src/renderer/data/crew-training.ts). Use the vehicle's role and [WG training rules](https://worldoftanks.eu/en/content/guide/game-mechanics-and-achievements/crew-training/) to decide the order. The percentages describe perks already trained. Check every vehicle sharing a plan when editing it.
 3. Check equipment, seats and bonus qualifications against the [WG vehicle catalogue](https://developers.wargaming.net/reference/all/wot/encyclopedia/vehicles/) and perk IDs against the WG catalogue linked above. Update `guideVersion`, `guideReviewDate` and the Polish translations together. Run `npm test -- tank-setup public-sync wargaming-encyclopedia language` and inspect both languages offline.
+
+Check the [icon inventory](../src/main/services/game-icons.ts) against `common/optional_devices.xml` and the client's `gui/maps/icons` directories after each game update. WoT PC 2.4.2 uses 21 base images for 89 equipment variants, 48 images under `tankmen/skills/80x80` and five crew roles. Check both states of all 26 pair icons, including the two unique to the unused wheeled tree.
+
+### Refreshing field modifications
+
+Check the [offline catalogue](../src/renderer/data/field-vehicles.ts) against the EU client's `scripts.pkg` under `scripts/item_defs/vehicles`. Use the nation lists for IDs, names and tiers, and each vehicle's `postProgressionTree` for its modification tree. The role tag alone misses the cooled guns. Exclude private, test, rental and special-mode variants.
+
+Check the [pairs and standard bonuses](../src/renderer/data/field-modifications.ts) against `common/post_progression/{field_modifications_trees,pairs,field_modifications}.xml`. Follow the level filters and verify that each pair's second option still reverses the first option's displayed changes. Use `imgName` for each icon. Review the [vehicle advice](../src/renderer/utils/fieldModifications.ts), Polish labels and shared guide version. Run `npm test -- field-modifications field-icons tank-setup tank-metrics public-sync` and inspect the preview with and without local game files.
 
 ### Database migrations
 

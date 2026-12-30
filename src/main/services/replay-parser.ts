@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { createHash } from 'node:crypto';
 import { diag } from './diagnostics';
 import { fileIssue, readIssues, type ReadIssue } from './recovery-log';
 import path from 'path';
@@ -8,6 +9,10 @@ import { formatTankName } from '../../shared/utils/vehicles';
 import { readReplayEvidence, type ReplayEvidence } from './replay-evidence';
 
 export { formatTankName };
+
+// Old partial_<filename> values remain valid history anchors. New recordings
+// have no arena ID yet, so use the same setup fields as reconciliation.
+export const PENDING_PREFIX = 'partial_v2:';
 
 export type ParsedBattle = Omit<BattleRecord, 'id' | 'accountId'> & {
   playerAccountId?: number;
@@ -145,11 +150,12 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     // An unsupported result schema may still have a matching garage report.
     // Keep the setup for reconciliation, never count missing fields as scored zeros.
     function incomplete(playerAccountId?: number, bonusType?: number): ParsedBattle {
+      const start = [playerAccountId, setup.region, playedAt, setup.tankKey, setup.mapName, setup.battleType, bonusType];
       return {
         ...setup, playerAccountId, bonusType,
         vehicleIds: block0.vehicles && typeof block0.vehicles === 'object' && !Array.isArray(block0.vehicles)
           ? Object.keys(block0.vehicles).sort() : [],
-        arenaId: `partial_${path.basename(filePath, path.extname(filePath))}`,
+        arenaId: PENDING_PREFIX + createHash('sha256').update(JSON.stringify(start)).digest('hex'),
         result: 'incomplete',
         damage: 0, assist: 0, kills: 0, shots: 0, hits: 0, pens: 0,
         spotted: 0, xp: 0, credits: 0, survived: false, duration: 0,
@@ -365,7 +371,7 @@ export async function inspectReplayFolder(dir: string): Promise<ReplayFolderInfo
       player = { ...owner, accountId: owner.accountId, reports: 0, pending: 0 };
       players.set(key, player);
     }
-    const start = key + ':' + battle.playedAt + ':' + battle.tankKey;
+    const start = JSON.stringify([key, battle.playedAt, battle.tankKey, battle.mapName, battle.battleType]);
     if (battle.result === 'incomplete') pending.set(start, player);
     else {
       completed.add(start);
@@ -496,7 +502,7 @@ export async function scanReplays(
       partials.set(parsed.playedAt, partials.has(parsed.playedAt) ? undefined : file);
     }
     knownArenaIds.add(parsed.arenaId);
-    if (parsed.source === 'replay') arenas.set(parsed.arenaId, file);
+    arenas.set(parsed.arenaId, file);
     batch.push({ ...parsed, accountId });
     result.added++;
 

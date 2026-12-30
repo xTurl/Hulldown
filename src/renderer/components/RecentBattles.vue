@@ -2,7 +2,7 @@
 import WnxValue from './WnxValue.vue';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach, type BattleView } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
-import { computed, ref } from 'vue';
+import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview, SessionSort } from '../../shared/types';
 import { getWn8Color } from '../../shared/utils/wn8';
 import { normalizeMapName } from '../../shared/utils/mapNames';
@@ -23,7 +23,7 @@ const props = defineProps<{
   hidden: boolean;
   loading: boolean;
 }>();
-defineEmits<{
+const emit = defineEmits<{
   open: [b: BattleRecord, view?: BattleView];
   coachHelp: [battle?: BattleRecord];
   focus: [id: number | null];
@@ -53,6 +53,26 @@ const end = computed(() => props.review.offset + props.review.rows.length);
 const chartVisible = computed(() => !props.library && !props.hidden && props.review.chart.some(b => b.result !== 'incomplete'));
 const log = ref<HTMLElement>();
 const scroller = ref<HTMLElement>();
+// The cached dashboard keeps its rows, but detaching the nested scroller
+// resets its position. Resolve the opener by ID in case a scan changed order.
+let resume: { id: number; view?: BattleView; top: number } | undefined;
+function open(battle: BattleRecord, view?: BattleView) {
+  resume = { id: battle.id, view, top: scroller.value?.scrollTop ?? 0 };
+  emit('open', battle, view);
+}
+onActivated(async () => {
+  if (!resume) return;
+  await nextTick();
+  const el = scroller.value;
+  const { id, view, top } = resume;
+  resume = undefined;
+  if (!el?.isConnected) return;
+  el.scrollTop = top;
+  const row = el.querySelector<HTMLElement>(`[data-battle-id="${id}"]`);
+  const target = row?.querySelector<HTMLButtonElement>(`button.${view ?? 'tank'}`) ?? row?.querySelector('button');
+  target?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
 function battleLabel(b: BattleRecord) {
   return [b.tankName, normalizeMapName(b.mapName), date.format(b.playedAt), clock.format(b.playedAt)].join(' · ');
 }
@@ -63,7 +83,7 @@ function jump() {
   resetScroll();
   log.value?.scrollIntoView({ block: 'start' });
 }
-defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, focusLog: () => log.value?.focus() });
+defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.value?.scrollTop), focusLog: () => log.value?.focus() });
 </script>
 <template>
   <section ref="log" tabindex="-1" :aria-label="$t('Battle log')">
@@ -122,7 +142,8 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
             v-for="b in review.rows"
             :key="b.id"
             :class="{ related: highlight === b.id, proof: evidence.includes(b.id) }"
-            @click="$emit('open', b)"
+            :data-battle-id="b.id"
+            @click="open(b)"
             @mousemove="($event.movementX || $event.movementY) && $emit('focus', b.id)"
           >
             <td class="dim" data-field="playedAt" :title="date.format(b.playedAt)">
@@ -157,7 +178,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
               }}</small>
             </td>
             <td data-field="result" class="left">
-              <b class="uppercase text-xs" :class="b.result" :title="b.counterGroup ? $t('Open for combined results') : undefined">{{
+              <b class="outcome" :class="b.result" :title="b.counterGroup ? $t('Open for combined results') : undefined">{{
                 $t(battleStatus(b, scan.lastScan || Date.now()))
               }}</b
               ><small v-if="b.statsEstimated">{{ $t('Counters') }}</small
@@ -178,7 +199,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
                 <button
                   class="stats"
                   :aria-label="$t(b.result === 'incomplete' ? 'Details for {0}' : 'Statistics for {0}', battleLabel(b))"
-                  @click="$emit('open', b, 'stats')"
+                  @click="open(b, 'stats')"
                 >
                   <Icon name="session" />{{ b.result === 'incomplete' ? $t('Details') : $t('Statistics') }}
                 </button>
@@ -187,7 +208,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
                   class="coach"
                   :aria-label="$t('Coach report for {0}', battleLabel(b))"
                   :title="$t('Coach report')"
-                  @click="$emit('open', b, 'coach')"
+                  @click="open(b, 'coach')"
                 >
                   <Icon name="coach" />{{ $t('Coach') }}
                 </button>
@@ -223,7 +244,22 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
 <style scoped>
 .controls {
   gap: 8px;
-  min-height: 44px;
+  min-height: 56px;
+}
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: capitalize;
+  font-size: 13px;
+}
+.outcome::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background-color: currentColor;
+  transform: rotate(45deg);
 }
 .controls [aria-pressed='true'] {
   background: var(--gold-bg);
@@ -234,6 +270,9 @@ defineExpose({ jump, resetScroll, scrolled: () => !!scroller.value?.scrollTop, f
 .scroll {
   container-type: inline-size;
   overflow-x: auto;
+  scroll-padding-top: 52px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .scroll.paged {
   max-height: calc(100vh - 135px);
@@ -261,7 +300,11 @@ tr {
 thead tr {
   --vehicle: 62px minmax(0, 1fr);
   min-height: 44px;
-  background: color-mix(in srgb, var(--card) 92%, var(--muted));
+  background: var(--table-head);
+}
+tbody tr:last-child { border-bottom: 0; }
+.data-table tr.related {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
 }
 tbody tr { grid-template-rows: minmax(28px, auto) minmax(27px, auto); cursor: pointer; }
 @media (max-height: 1000px) {
@@ -282,6 +325,7 @@ tbody tr { grid-template-rows: minmax(28px, auto) minmax(27px, auto); cursor: po
 th:not(.left) .sort-arrow { left: auto; right: calc(100% + 3px); }
 .data-table td:first-child, .data-table th:first-child { padding-left: 12px; }
 .ordinal { display: inline-block; font-size: 11px; width: 1.8em; color: var(--faint); }
+.related .ordinal { color: var(--gold); font-weight: bold; }
 .proof .ordinal { color: var(--gold); font-weight: bold; }
 .proof td:first-child { box-shadow: inset 2px 0 var(--control); }
 
@@ -326,16 +370,16 @@ td[data-field="damage"] { font-weight: 700; }
   justify-content: center;
   align-items: center;
   gap: 5px;
-  min-height: 34px;
+  min-height: 44px;
   font-size: 12px;
   font-weight: 700;
   border: 1px solid transparent;
-  background: var(--sub);
-  border-radius: 5px;
+  color: var(--muted);
+  border-radius: 6px;
 }
 .report-actions svg { width: 16px; height: 16px; }
-.report-actions .coach:enabled { color: var(--gold); background: var(--gold-bg); }
-.report-actions button:enabled:hover { color: var(--gold); border-color: var(--gold); }
+.report-actions .coach:enabled { color: var(--gold); }
+.report-actions button:enabled:hover { color: var(--gold); background-color: var(--gold-bg); }
 .report-actions .coach-help { color: var(--muted); background: none; }
 @container (min-width: 1380px) {
   .data-table { --time: 96px; --outcome: 120px 135px; --combat: 112px 86px 104px; --ratings: 80px 94px; --reports: 222px; }
@@ -352,6 +396,7 @@ td[data-field="damage"] { font-weight: 700; }
   th[data-field="mapName"] button::before { content: none; }
 }
 @container (max-width: 1090px) {
+  .outcome::before { display: none; }
   .data-table { --time: 79px; --outcome: 104px 118px; --combat: 96px 65px 87px; --ratings: 61px 76px; --reports: 158px; --pad: 7px; }
   .report-actions button:not(.coach-help) svg { display: none; }
   .report-actions .coach-help { gap: 2px; }

@@ -74,7 +74,6 @@ async function finish() {
     <article>
       <div class="brand">
         <h1 class="tools display"><img src="../assets/logo-icon.svg" alt="" width="58" /> HULLDOWN</h1>
-        <img class="ridge" src="../assets/ridge.svg" alt="" />
         <p>{{ $t('Review your last session. Choose one thing to practise in your next five battles.') }}</p>
       </div>
       <form @submit.prevent="!folder ? detect() : finish()">
@@ -148,21 +147,23 @@ article {
   grid-template-columns: 1fr 1.15fr;
   margin: auto;
   background: var(--card);
-  border-block: 1px solid var(--control);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 24px 80px #06080e24;
 }
 .brand {
-  background: #10191e;
+  background:
+    linear-gradient(#0e1014e8, #0e101400 29% 56%, #0e1014fa 90%),
+    url('../assets/sunset.webp') 80% 46% / auto 78% no-repeat, #0e1014;
   color: #f7f4e9;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   font-size: 17px;
 }
-.ridge {
-  width: 100%;
-  margin-block: 28px;
-  max-height: 242px;
-}
+.brand h1 { font-size: 40px; }
+.brand p { margin-top: 250px; max-width: 35ch; }
 .brand,
 form {
   padding: clamp(24px, 3vw, 60px);
@@ -177,8 +178,19 @@ form {
   form {
     padding: 22px 30px;
   }
-  .ridge {
-    max-height: 175px;
+  .brand p { margin-top: 180px; }
+}
+@media (max-width: 820px) {
+  .start { padding: 12px; }
+  article { width: min(100%, 560px); grid-template-columns: minmax(0, 1fr); }
+  .brand {
+    background-size: cover;
+    background-position: center, right 38%;
+    background-image: linear-gradient(90deg, #0e1014fa, #0e1014c7 45%, transparent), url('../assets/sunset.webp');
   }
+  .brand, form { padding: 20px; }
+  .brand h1 { font-size: 26px; }
+  .brand h1 img { width: 36px; }
+  .brand p { margin-top: 14px; font-size: 13px; max-width: 59%; }
 }
 </style>

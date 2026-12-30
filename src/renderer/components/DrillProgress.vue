@@ -5,7 +5,7 @@ import { computed, ref, onDeactivated } from 'vue';
 import type { BattleRecord } from '../../shared/types';
 import type { DrillRun } from '../../shared/types/drill';
 import { summarizeAttempts } from '../../shared/utils/training';
-import { attemptLabel, completion, criterion, verdict } from '../utils/drill';
+import { attemptLabel, completion, criterion, priorScore, verdict } from '../utils/drill';
 import { clock, date, number, signed } from '../utils/format';
 import { useBattleStore } from '../stores/battle';
 
@@ -71,9 +71,7 @@ async function open(b: BattleRecord) {
         {{ result.met }}/5</b
       >
       <span v-if="result.known < 5"> · {{ 5 - result.known }} {{ $t('unscored') }}</span>
-      <p v-if="!compact && prior?.known" class="note">
-        {{ $t('Before ·') }} {{ prior.met }}/{{ prior.known }} {{ $t('met in') }} {{ prior.count }} {{ $t('reports') }}
-      </p>
+      <p v-if="!compact && prior" class="note">{{ $t('Before ·') }} {{ priorScore(prior) }}</p>
       <p v-if="!compact && prior?.previous" class="note">
         {{ $t('Previous set ·') }} {{ prior.previous.met }}{{ $t('/5 met') }}
         <span v-if="prior.previous.known < 5"> · {{ 5 - prior.previous.known }} {{ $t('unscored') }}</span>
@@ -91,7 +89,9 @@ async function open(b: BattleRecord) {
         {{ $t('Average vs. target ·') }} {{ signed(result[goal.kind] - goal.target) }}
       </p>
       <p v-if="!compact" class="note">{{ $t(verdict(run)) }}</p>
-      <p v-else-if="prior" class="note">{{ $t('Changes vs.') }} {{ prior.count }} {{ $t('reports at drill start') }}</p>
+      <p v-else-if="prior" class="note">
+        {{ $t(prior.count === 1 ? 'Changes vs. {0} report at drill start' : 'Changes vs. {0} reports at drill start', prior.count) }}
+      </p>
     </div>
     <template v-else>
       <b v-if="ceiling < 4">{{ $t('At most') }} {{ ceiling }}{{ $t('/5 with current reports') }}</b>

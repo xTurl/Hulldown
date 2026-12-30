@@ -1,3 +1,4 @@
+import { applyReplayNames } from './spatial/display-names';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { diag } from './diagnostics';
 import { battleTrace } from './recovery-log';
@@ -7,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { BattleMapResult } from '../../shared/types/battle-map';
-import { canReadBattleMap } from '../../shared/utils/training';
+import { canReadBattleMap, canReadRecordingEvents } from '../../shared/utils/training';
 import { getBattleByArenaId } from './repos/battles-repo';
 import { indexedReplay } from './replay-parser';
 import type { MapRequest } from './spatial/read';
@@ -19,7 +20,8 @@ let active: { cancel: () => void; worker: Worker; key: string; result: Promise<B
 export async function getBattleMap(config: AppConfig, arenaId: string): Promise<BattleMapResult> {
   const { accountId, region, replaysDir: dir } = config;
   const b = getBattleByArenaId(accountId, arenaId, region);
-  if (!dir || !b || !canReadBattleMap(b)) {
+  const recordingOnly = b && canReadRecordingEvents(b);
+  if (!dir || !b || (!canReadBattleMap(b) && !recordingOnly)) {
     diag('map','ineligible','skip');
     return { status: 'missing' };
   }
@@ -27,8 +29,9 @@ export async function getBattleMap(config: AppConfig, arenaId: string): Promise<
   const { playedAt, tankKey, damageReceived, shots, duration, lifeTime } = b;
   const type = getVehicle(b.tankId ?? resolveTankId(tankKey, b.tankName))?.type;
   const request: MapRequest = {
-    dir, filename: indexedReplay(dir, accountId, region, arenaId, b.source === 'report' ? playedAt : undefined),
-    garage: b.source === 'report' ? { mapName: b.mapName, battleType: b.battleType, survived: b.survived } : undefined,
+    dir, filename: indexedReplay(dir, accountId, region, arenaId, b.source === 'report' || recordingOnly ? playedAt : undefined),
+    recordingOnly: recordingOnly ? { mapName: b.mapName, battleType: b.battleType } : undefined,
+    garage: !recordingOnly && b.source === 'report' ? { mapName: b.mapName, battleType: b.battleType, survived: b.survived } : undefined,
     match: { accountId, region, arenaId, playedAt, tankKey, damageReceived, shots, duration, lifeTime,
       directFire: directFire({ tankType: type }) },
   };
@@ -70,14 +73,16 @@ export async function getBattleMap(config: AppConfig, arenaId: string): Promise<
     worker.once('message', (message: { map:BattleMapResult; failure?: 'wasm-invalid'|'analysis-failed' }) => {
       if (done) return;
       const {map,failure} = message;
+      applyReplayNames(map, id => getVehicle(id)?.name);
       if (map.status === 'ready') {
-        for (const tank of [...map.incoming, ...map.contacts ?? [], ...map.allies ?? []]) {
+        map.playerModel = getVehicle(b.tankId)?.name || map.playerModel;
+        for (const tank of [...map.contacts ?? [], ...map.allies ?? []]) {
           const vehicle = getVehicle(tank.tankId);
-          tank.name = vehicle?.name || tank.name;
+          if (!tank.slot) tank.name = vehicle?.name || tank.name;
           if ('samples' in tank && vehicle?.type) tank.tankType ??= vehicle.type;
         }
       }
-      finish(failure ?? map.status, map.status === 'ready' ? 'ok' : map.status === 'unavailable' ? 'error'
+      finish(failure ?? map.status, map.status === 'ready' || map.status === 'events' ? 'ok' : map.status === 'unavailable' ? 'error'
         : map.status === 'map-missing' ? 'warn' : 'empty', map);
     });
     worker.once('error', () => finish('worker-crash','error'));

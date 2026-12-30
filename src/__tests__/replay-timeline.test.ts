@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
-import { replayFocusReason } from '../renderer/utils/replay-focus';
+import { activeRecordingRow, clipEndEvent, replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
 import { contactsAt, healthAt, markerAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
 import { earlierPosition, replayTimeline } from '../shared/utils/replay-timeline';
@@ -10,6 +10,78 @@ const match: Match = { accountId: 1, arenaId: '4', region: 'EU', playedAt: 0, ta
 const bounds = { top: 500, left: -500, size: 1000 };
 const tank = { key: 'usa:A1_Sample', tankId: 42, until: 20 };
 const enemies = new Map([[16, tank], [17, tank]]);
+
+describe('recorded event links', () => {
+  const clip = (): BattleMap => ({
+    status: 'ready', partial: true, olderMap: false, size: 1000, shotsVerified: true,
+    route: [[{ time: 0, x: .3, y: .4 }, { time: 5, x: .4, y: .5 }]],
+    shots: [{ time: 2.12345, x: .3, y: .4, bearing: 45 }],
+    incoming: [{ time: 2.12345, x: .3, y: .4, lost: 100 }],
+    events: { shots: [{ time: 2.12345 }], losses: [{ time: 2.12, lost: 4 }, { time: 2.12345, lost: 100 }, { time: 5.1, lost: 20 }] },
+  });
+
+  it('links unrounded shot and loss times, including simultaneous events and damage after the last route sample', () => {
+    const timeline = replayTimeline(clip());
+    expect(timeline.fire[0]).toMatchObject({ kind: 'shot', time: 2.12345 });
+    expect(timeline.losses[0]).toEqual({ kind: 'loss', index: 0, time: 2.12 });
+    expect(timeline.losses[1]).toBe(timeline.hits[0]);
+    expect(timeline.losses[2]).toEqual({ kind: 'loss', index: 2, time: 5.1 });
+    expect(timeline.events.filter(e => e.time === 2.12345)).toEqual([timeline.fire[0], timeline.hits[0]]);
+    expect(timeline.end).toBe(5.1);
+  });
+
+  it('preserves shot times when a firing point is missing without inventing a position or a coach decision', () => {
+    const map = { ...clip(), shots: [], shotsVerified: false, incoming: [] };
+    const t = replayTimeline(map);
+    expect(t.fire[0].time).toBe(2.12345);
+    expect(replayFocusReason(map, t.focus)).toBe('First shot');
+    const preview = replayTimeline({ ...map, recordingOnly: true });
+    expect(preview.focus.kind).toBe('start');
+    expect(preview.highlights.map(e => e.kind)).toEqual(['start', 'loss', 'shot', 'loss', 'loss', 'end']);
+    expect(preview.review).toBeUndefined();
+  });
+
+  it('keeps the correct attacker when an indirect loss and a hit have identical amounts and times', () => {
+    const map = clip();
+    map.events!.losses = ['First', 'Second'].map(name => ({ time: 2.12345, lost: 100, attacker: { name } }));
+    map.incoming[0].lossIndex = 1;
+    map.incoming[0].name = 'Second';
+    const timeline = replayTimeline(map);
+    expect(timeline.losses[0]).toMatchObject({ kind: 'loss', index: 0 });
+    expect(timeline.losses[1]).toBe(timeline.hits[0]);
+  });
+
+  it('restores the selected clip row across equal ticks and a change of flank axis', () => {
+    const map = clip();
+    map.events!.losses = [{ time: 2.12345, lost: 100 }, { time: 2.12345, lost: 100 }];
+    map.incoming[0].lossIndex = 1;
+    map.events!.zeroHits = ['First', 'Second'].map(name => ({ time: 2.12345, attacker: { name } }));
+    const before = replayTimeline(map, 'x');
+    const after = replayTimeline(map, 'y');
+    for (const [kind, events] of [['shot', before.fire], ['loss', before.losses], ['zeroHit', before.zeroHits]] as const) {
+      events.forEach((event, index) => {
+        const restored = clipEndEvent(event, after.events);
+        expect(activeRecordingRow(restored, after.losses)).toEqual({ kind, index });
+      });
+    }
+    expect(clipEndEvent(2.12345, after.events)).toBeUndefined();
+    expect(clipEndEvent({ ...before.fire[0], time: 2.12 }, after.events)).toBeUndefined();
+  });
+
+  it('links zero hits by their own index without shifting losses or choosing a different coaching moment', () => {
+    const map = clip();
+    const original = replayTimeline(map);
+    map.events!.zeroHits = [1, 2.12345, 2.12345, 5.2].map(time => ({ time, attacker: { name: 'Sample' } }));
+    const timeline = replayTimeline(map);
+    expect(timeline.zeroHits[2]).toEqual({ kind: 'zeroHit', time: 2.12345, index: 2 });
+    expect(timeline.losses[1]).toBe(timeline.hits[0]);
+    expect(timeline.focus).toEqual(original.focus);
+    expect(timeline.highlights.some(e => e.kind === 'zeroHit')).toBe(false);
+    expect(timeline.end).toBe(5.2);
+    const preview = replayTimeline({ ...map, recordingOnly: true });
+    expect(preview.highlights.filter(e => e.kind === 'zeroHit')).toEqual(timeline.zeroHits);
+  });
+});
 
 function recording(): Recording {
   return [Array.from({ length: 121 }, (_, i) => [i / 4, i < 80 ? 0 : (i - 80) * 5, 10, 0]),
@@ -121,6 +193,41 @@ describe('battle playback', () => {
     for (const t of [0, 1.99, 2.3, 5, 6.99, 7.5, 20, 20.1]) expect(contactsAt(map, t)).toEqual([]);
     expect(contactsAt(map, 7)).toHaveLength(1);
     expect(contactsAt({ ...map, contacts: undefined }, 2)).toEqual([]);
+  });
+
+  it('uses the first minimap sighting, clears lost contacts and keeps roster identities separate', () => {
+    const data = recording();
+    data[6] = {};
+    data[10] = {
+      16: [[1, [-420, 400]], [3, [-400, 400]], [6, null], [12, [200, 320]], [18, null]],
+      17: [[4, [420, 400]], [7, null]],
+      99: [[0, [0, 0]]],
+    };
+    const map = mapFrom(data);
+    expect(replayTimeline(map).focus).toMatchObject({ kind: 'contact', time: 1 });
+    expect(contactsAt(map, .9)).toEqual([]);
+    expect(contactsAt(map, 2)).toMatchObject([{ number: 1, x: .08, y: .1 }]);
+    expect(markerAt(map.contacts![0], 2, map.size, false)?.x).toBeCloseTo(.09);
+    expect(contactsAt(map, 5).map(c => c.number)).toEqual([1, 2]);
+    expect(contactsAt(map, 6).map(c => c.number)).toEqual([2]);
+    expect(contactsAt(map, 7)).toEqual([]);
+    expect(contactsAt(map, 12)).toMatchObject([{ number: 1, x: .7, y: .18 }]);
+    expect(contactsAt(map, 18)).toEqual([]);
+  });
+
+  it('gives detailed enemy samples priority and never restores the old minimap position across a gap', () => {
+    const data = recording();
+    data[6] = { 16: [[2, 300, 400], [2.25, 300, 400], [2.75, 302, 400], [3, 304, 400]] };
+    data[10] = { 16: [[1, [295, 400]], [2, [295, 401]], [2.1, [296, 401]], [2.4, [301, 400]], [6, [310, 400]]] };
+    data[11] = { 16: 8 };
+    const map = mapFrom(data);
+    expect(contactsAt(map, 2.15)).toMatchObject([{ x: .8, y: .1 }]);
+    expect(contactsAt(map, 2.5)).toMatchObject([{ x: .801, y: .1, minimapUntil: 2.75 }]);
+    expect(contactsAt(map, 3.5)).toEqual([]);
+    expect(contactsAt(map, 7)).toMatchObject([{ x: .81, minimapUntil: 8 }]);
+    expect(contactsAt(map, 8)).toEqual([]);
+    expect(map.contacts![0].inactiveAt).toBe(8);
+    expect(map.contacts![0].destroyedAt).toBeUndefined();
   });
 
   it('keeps gun directions aligned across filtering, sampling, gaps and seeking', () => {
@@ -245,6 +352,48 @@ describe('nearby support', () => {
   });
   const change = (map: BattleMap) => replayTimeline(map).highlights.find(e => e.kind === 'support');
 
+  it('fills only off-screen allied intervals, with the direct track taking priority on return', () => {
+    const data = recording();
+    data[7] = { 2: [[0, 0, 0], [.5, 0, 0], [10, 390, -330], [10.5, 390, -330]] };
+    data[10] = {
+      2: [[.25, [-400, 400]], [2, [380, -320]], [4, [390, -330]], [13, [390, -330]], [15, null]],
+      3: [[2, [-400, 400]]],
+      16: [[2, [-200, 300]]],
+    };
+    const allies = new Map<number, typeof tank & { destroyedAt?: number }>([
+      [2, tank], [3, { ...tank, until: 12, destroyedAt: 12 }],
+    ]);
+    const map = analyseRecording(data, match, { bounds }, false, undefined, undefined, { allies, enemies })!;
+    const at = (time: number) => supportAt(map, time, { x: .5, y: .5 })!;
+    expect(at(.3)).toMatchObject({ nearby: 1, vehicles: [{ x: .5, y: .5 }] });
+    expect(at(1).vehicles).toHaveLength(0);
+    expect(at(3)).toMatchObject({ nearby: 0, vehicles: [
+      { letter: 'A', x: .88, y: .82 }, { letter: 'B', x: .1, y: .1 },
+    ] });
+    expect(markerAt(map.allies![0], 3, 1000, true)).toEqual({ x: .885, y: .825 });
+    expect(at(9).vehicles[0]).toMatchObject({ x: .89, y: .83, minimapUntil: 10 });
+    expect(at(10).vehicles[0].minimapUntil).toBeUndefined();
+    expect(at(11).vehicles.map(v => v.letter)).toEqual(['B']);
+    expect(at(12)).toMatchObject({ alive: 1, vehicles: [] });
+    expect(at(14).vehicles).toHaveLength(1);
+    expect(at(15).vehicles).toHaveLength(0);
+    expect(contactsAt(map, 3)).toEqual([]);
+  });
+
+  it('keeps the original tracks on bad minimap data and stops at invalid coordinates or zero HP', () => {
+    const data = recording();
+    data[7] = { 2: [[0, 0, 0], [.5, 0, 0], [9, 0, 0], [9.5, 0, 0]] };
+    data[9] = { 2: [[0, 500], [6, 0]] };
+    const allies = new Map([[2, { key: tank.key, maxHp: 500, until: 20 }]]);
+    const read = () => analyseRecording(data, match, { bounds }, false, undefined, undefined, { allies })!;
+    data[10] = { 2: [[1, [400, 320]], [3, [501, 320]], [5, [400, 325]]] };
+    const map = read();
+    for (const t of [.1, 1, 2, 5]) expect(supportAt(map, t)?.vehicles).toHaveLength(1);
+    for (const t of [3, 4, 6, 9]) expect(supportAt(map, t)?.vehicles).toHaveLength(0);
+    data[10] = { 2: [[2, [400, 320]], [1, null]] };
+    expect(read().allies![0].samples.map(p => p.time)).toEqual([0, .5]);
+  });
+
   it('only returns roster allies within both lifetimes and keeps missing allies distinct from losses', () => {
     const data = recording();
     data[7] = {
@@ -338,5 +487,13 @@ describe('nearby support', () => {
     expect(supportAt(map, .2, { x: .2, y: .5 })?.nearby).toBe(0);
     track.splice(1, 1);
     expect(supportAt(map, .2, { x: .2, y: .5 })?.nearby).toBe(0);
+  });
+
+  it('does not use an old distant sample to rule out nearby support indefinitely', () => {
+    const map = drive();
+    map.allies![1] = friend(.9, 2);
+    expect(supportAt(map, 3, playerAt(map.route, 3))?.uncertain).toBe(false);
+    expect(supportAt(map, 11, playerAt(map.route, 11))?.uncertain).toBe(true);
+    expect(change(map)).toBeUndefined();
   });
 });

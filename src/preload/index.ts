@@ -1,9 +1,9 @@
 import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../shared/diagnostics';
 import type { Language } from '../shared/i18n';
-import type { BattleMapResult } from '../shared/types/battle-map';
+import type { BattleIcons, BattleMapResult } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
 import type { Wn8LabData, Wn8Period } from '../shared/types/wn8-lab';
-import type { SetupIcons } from '../shared/types/tank-setup';
+import type { SetupIcons, FieldIcons } from '../shared/types/tank-setup';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('api', {
   getTankList: (force?: boolean): Promise<Tank[]> => invoke('tanks:list', force),
   getTankDetails: (tankId: number, force?: boolean): Promise<TankDetails> => invoke('tanks:details', tankId, force),
   getSetupIcons: (): Promise<SetupIcons> => invoke('tanks:setup-icons'),
+  getFieldIcons: (): Promise<FieldIcons> => invoke('tanks:field-icons'),
   getSavedTankTips: (tankId: number): Promise<TankAdvice | null> => invoke('tanks:saved-tips', tankId),
   getLocalTankTips: (tankId: number, language?: Language): Promise<TankAdvice | null> => invoke('tanks:local-tips', tankId, language),
   clearMemCache: (): Promise<void> => invoke('cache:clearMem'),
@@ -98,6 +99,7 @@ contextBridge.exposeInMainWorld('api', {
   getAppVersion: (): Promise<string> => invoke('app:version'),
   getSavedBattleDebrief: (arenaId: string): Promise<BattleDebrief | null> => invoke('battle:saved-debrief', arenaId),
   getLocalBattleDebrief: (arenaId: string, language?: Language): Promise<BattleDebrief> => invoke('battle:local-debrief', arenaId, language),
+  getBattleIcons: (tankKey: string): Promise<BattleIcons> => invoke('battle:icons', tankKey),
   getBattleMap: (arenaId: string): Promise<BattleMapResult> => invoke('battle:map', arenaId),
   getHistoricalReport: (isoWeek: string): Promise<WeeklyCoachReport | null> => invoke('coach:historical-report', isoWeek),
   getLocalWeeklyReport: (language?: Language): Promise<WeeklyCoachReport | null> => invoke('coach:local-report', language),

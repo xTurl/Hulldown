@@ -18,7 +18,7 @@ vi.mock('../main/services/repos/battles-repo', () => ({
   }),
 }));
 vi.mock('../main/services/replay-parser', () => ({ indexedReplay: () => undefined }));
-vi.mock('../main/services/wg-data', () => ({ getVehicle: () => undefined }));
+vi.mock('../main/services/wg-data', () => ({ getVehicle: (id: number) => id === 42 ? { name: 'IS-7' } : undefined }));
 vi.mock('node:fs', () => ({ readFileSync: () => Buffer.alloc(1) }));
 vi.mock('node:worker_threads', () => ({
   Worker: class extends EventEmitter {
@@ -50,6 +50,18 @@ it('cancels the previous worker once without reporting its intentional exit as a
     ['worker-replaced', 'cancel'],
     ['ready', 'ok'],
   ]);
+});
+
+it('logs event-only reads without including shot times or damage values', async () => {
+  const task = open('events');
+  const map = { status: 'events', events: {
+    shots: [{ time: 12.4, target: { name: 'Test', dealt: 100 } }], losses: [{ time: 23.2, lost: 450 }],
+    zeroHits: [{ time: 24.7, attacker: { name: 'Fallback', tankId: 42 }, effects: ['ricochet'] }],
+  } };
+  workers.at(-1)!.emit('message', { map });
+  expect(await task).toEqual(map);
+  expect(map.events.zeroHits[0].attacker.name).toBe('IS-7');
+  expect(diag).toHaveBeenLastCalledWith('map', 'events', 'ok', { durationMs: expect.any(Number) });
 });
 
 it('separates the seven second deadline, worker crash, missing terrain and unsupported recording', async () => {

@@ -15,7 +15,7 @@ let nextId = 1;
 
 export const useToastStore = defineStore('toast', () => {
   const toasts = ref<Toast[]>([]);
-  let latestScan: { id: number; result: ReplayScanResult; timer: ReturnType<typeof setTimeout> } | undefined;
+  let latestScan: { id: number; timer: ReturnType<typeof setTimeout> } | undefined;
 
   function add(message: string, type: Toast['type']) {
     const id = nextId++;
@@ -34,21 +34,10 @@ export const useToastStore = defineStore('toast', () => {
   }
 
   function scan(result: ReplayScanResult) {
-    const previous = latestScan?.result;
-    const existing = toasts.value.find(t => t.id === latestScan?.id);
-    // Pending is a subset of new imports. Unverified files can recur,
-    // so only show the latest count for those.
-    const totals = {
-      ...result,
-      added: result.added + (previous?.added ?? 0),
-      pending: (result.pending ?? 0) + (previous?.pending ?? 0),
-      backfilled: result.backfilled + (previous?.backfilled ?? 0),
-    };
-    const message = scanSummary(totals);
-    if (existing) existing.message = message;
-    if (latestScan) clearTimeout(latestScan.timer);
-    const id = existing?.id ?? add(message, 'info');
-    latestScan = { id, result: totals, timer: setTimeout(() => dismiss(id), DEFAULT_DURATION_MS) };
+    // A later scan can complete a pending import. Counts only describe one scan.
+    clearScan();
+    const id = add(scanSummary(result), 'info');
+    latestScan = { id, timer: setTimeout(() => dismiss(id), DEFAULT_DURATION_MS) };
   }
 
   function error(message: string)   { show(message, 'error', 8000); }

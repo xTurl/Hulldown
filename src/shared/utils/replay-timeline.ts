@@ -1,6 +1,6 @@
 import type { BattleMap } from '../types/battle-map';
 import { focusShot, sectorOf } from './firing-position';
-import { continuous } from './replay-positions';
+import { enemyTracks } from './replay-positions';
 import { openingFlankAxis, type FlankChange } from './replay-flanks';
 import { tacticalDecisions, type SupportChange, type Maneuver } from './replay-support';
 
@@ -21,9 +21,11 @@ export function earlierPosition({ shots, route, size }: BattleMap, index: number
   }
 }
 
+export type RecordedEventKind = 'shot' | 'loss' | 'zeroHit';
+
 export interface ReplayEvent {
   time: number;
-  kind: 'start' | 'contact' | 'shot' | 'hit' | 'support' | 'flank' | 'end';
+  kind: RecordedEventKind | 'start' | 'contact' | 'hit' | 'support' | 'flank' | 'end';
   index: number;
   move?: { from: string; to: string; metres: number };
   support?: SupportChange;
@@ -50,21 +52,44 @@ function largestMove({ shots, route, size }: BattleMap) {
 }
 
 export function replayTimeline(map: BattleMap, axis = openingFlankAxis(map)) {
-  const { route, shots, incoming, contacts, size } = map;
-  const start: ReplayEvent = { kind: 'start', time: route[0][0].time, index: 0 };
+  const { route, shots, incoming } = map;
+  const start: ReplayEvent = { kind: 'start', time: Math.min(route[0][0].time, map.events?.shots[0]?.time ?? Infinity,
+    map.events?.losses[0]?.time ?? Infinity, map.events?.zeroHits?.[0]?.time ?? Infinity), index: 0 };
   const events: ReplayEvent[] = [start];
   const highlights = [start];
-  const firstContact = Math.min(...(contacts ?? []).map(({ samples }) =>
-    samples.find((p, i) => p.time >= start.time && samples[i + 1] && continuous(p, samples[i + 1], size))?.time ?? Infinity));
-  if (firstContact <= route.at(-1)!.at(-1)!.time) {
+  const routeEnd = route.at(-1)!.at(-1)!.time;
+  const tracks = enemyTracks(map);
+  const firstContact = Math.min(...tracks.map(tank => tank.windows[0]?.start ?? Infinity));
+  if (firstContact <= routeEnd) {
     const contact: ReplayEvent = { kind: 'contact', time: firstContact, index: 0 };
     events.push(contact);
     highlights.push(contact);
   }
-  const fire = shots.map(({ time }, index): ReplayEvent => ({ kind: 'shot', time, index }));
+  const shotTimes = shots.length ? shots : map.events?.shots ?? [];
+  const fire = shotTimes.map(({ time }, index): ReplayEvent => ({ kind: 'shot', time, index }));
   const hits = incoming.map(({ time }, index): ReplayEvent => ({ kind: 'hit', time, index }));
-  events.push(...fire, ...hits);
-  const costly = fire[focusShot(shots)];
+  const zeroHits = (map.events?.zeroHits ?? []).map(({ time }, index): ReplayEvent => ({ kind: 'zeroHit', time, index }));
+  events.push(...zeroHits, ...fire, ...hits);
+  // Direct hits form an ordered subset of all HP losses. Reuse each once,
+  // even when equal losses from different sources share a tick.
+  let nextHit = 0;
+  const losses = (map.events?.losses ?? []).map(({ time, lost }, index): ReplayEvent => {
+    const hit = incoming[nextHit];
+    if (hit?.time === time && hit.lost === lost && (hit.lossIndex == null || hit.lossIndex === index)) return hits[nextHit++];
+    const loss: ReplayEvent = { kind: 'loss', time, index };
+    events.push(loss);
+    return loss;
+  });
+  const end = Math.max(routeEnd, fire.at(-1)?.time ?? 0, hits.at(-1)?.time ?? 0, losses.at(-1)?.time ?? 0, zeroHits.at(-1)?.time ?? 0);
+  const finish: ReplayEvent = { kind: 'end', time: end, index: 0 };
+  const byTime = (a: ReplayEvent, b: ReplayEvent) => a.time - b.time;
+  const recording = { start: start.time, end, fire, hits, losses, zeroHits };
+  if (map.recordingOnly) {
+    events.push(finish);
+    events.sort(byTime);
+    return { ...recording, events, highlights: events, focus: start, review: undefined };
+  }
+  const costly = shots.length ? fire[focusShot(shots)] : undefined;
   const biggest = hits.reduce((best, h) => incoming[h.index].lost > incoming[best.index].lost ? h : best, hits[0]);
   if (fire.length) highlights.push(fire[0]);
   if (costly?.index && shots[costly.index].lost) highlights.push(costly);
@@ -75,7 +100,7 @@ export function replayTimeline(map: BattleMap, axis = openingFlankAxis(map)) {
     if (!highlights.includes(arrival)) highlights.push(arrival);
   }
   if (biggest) highlights.push(biggest);
-  const decisions = tacticalDecisions(map, axis);
+  const decisions = tacticalDecisions(map, axis, tracks);
   const flank: ReplayEvent | undefined = decisions.flank && { ...decisions.flank, kind: 'flank', index: 0 };
   const support: ReplayEvent | undefined = decisions.support && { ...decisions.support, kind: 'support', index: 0 };
   if (flank) {
@@ -86,12 +111,9 @@ export function replayTimeline(map: BattleMap, axis = openingFlankAxis(map)) {
     events.push(support);
     highlights.push(support);
   }
-  const end = Math.max(route.at(-1)!.at(-1)!.time, fire.at(-1)?.time ?? 0, hits.at(-1)?.time ?? 0);
-  const finish: ReplayEvent = { kind: 'end', time: end, index: 0 };
   events.push(finish);
   highlights.push(finish);
-  const byTime = (a: ReplayEvent, b: ReplayEvent) => a.time - b.time;
   const focus = support?.support?.hit ? support : costly && shots[costly.index].lost ? costly
     : biggest ?? support ?? flank ?? fire[0] ?? highlights.find(e => e.kind === 'contact') ?? start;
-  return { events: events.sort(byTime), highlights: highlights.sort(byTime), end, focus, review: decisions.review };
+  return { ...recording, events: events.sort(byTime), highlights: highlights.sort(byTime), focus, review: decisions.review };
 }

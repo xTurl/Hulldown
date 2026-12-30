@@ -22,16 +22,34 @@ function analyse(data = example(), rivals = opponents, unseen = 0, rocks?: MapFi
 }
 
 describe('damaging direct hits', () => {
+  it('keeps zeroes separate from HP changes and rejects excess direct hits per attacker', () => {
+    const data = example();
+    const teams = { playerMaxHp: 500, enemies: new Map([[16, { ...enemy, until: 5 }]]) };
+    const read = (incoming: number) => analyseRecording(data, match, { bounds }, false,
+      new Map(opponents).set(16, { ...enemy, incoming }), 0, teams)!;
+    const baseline = read(1);
+    data[4] = [[1.5, 16, [[3, 1]]], [2, 16, null]];
+    const withBlock = read(2);
+    expect(withBlock.events?.zeroHits).toEqual([{ time: 1.5, attacker: { name: 'CS-63', tankId: 7 }, effects: ['blocked'] }]);
+    expect(withBlock.incoming).toEqual(baseline.incoming);
+    expect(withBlock.health).toEqual(baseline.health);
+    expect(withBlock.events?.losses).toEqual(baseline.events?.losses);
+    expect(read(1).events?.zeroHits).toBeUndefined();
+    data[4] = [[2, 16, [[1, 1]]]];
+    expect(read(1).incoming).toEqual([]);
+    expect(read(1).events?.zeroHits).toBeUndefined();
+  });
+
   it('keeps only the layers supported by complete events', () => {
     const data = example();
     Object.assign(data[5]![0], { 3: null });
-    expect(analyse(data).incoming).toEqual([{ name: 'CS-63', tankId: 7, time: 2, lost: 400, x: .5, y: .5 }]);
+    expect(analyse(data).incoming).toEqual([{ name: 'CS-63', tankId: 7, lossIndex: 0, time: 2, lost: 400, x: .5, y: .5 }]);
     Object.assign(data[4]!, { 0: null });
     expect(analyse(data)).toMatchObject({ status: 'ready', incoming: [], shotsVerified: true });
   });
   it('uses the independent launch observation, even without own shots, and omits secondary losses', () => {
     const data = analyse();
-    expect(data.incoming).toEqual([{ name: 'CS-63', tankId: 7, time: 2, lost: 400, x: .5, y: .5, from: { x: .701, y: .5 } }]);
+    expect(data.incoming).toEqual([{ name: 'CS-63', tankId: 7, lossIndex: 0, time: 2, lost: 400, x: .5, y: .5, from: { x: .701, y: .5 } }]);
     expect(incomingContext(data, 0)).toMatchObject({ direction: 90, range: 201, angle: undefined });
     const input = example();
     input[2].push(1);

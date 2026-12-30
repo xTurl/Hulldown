@@ -92,7 +92,9 @@ function color(key: Metric, value: number | null) {
 <style scoped>
 .metrics { --steel: color-mix(in srgb, var(--muted) 65%, #49869f); }
 .metrics a { text-decoration: underline; text-underline-offset: .22em; }
-table { width: 100%; min-width: 520px; table-layout: fixed; }
+table { width: 100%; min-width: 520px; table-layout: fixed; border-radius: var(--radius); }
+th:first-child { border-top-left-radius: var(--radius); }
+th:last-child { border-top-right-radius: var(--radius); }
 .data-table :is(td, th) { height: 41px; padding: .4rem .85rem; }
 .data-table th { white-space: normal; overflow-wrap: anywhere; }
 .data-table th:first-child { width: 25%; }
@@ -109,6 +111,7 @@ table { width: 100%; min-width: 520px; table-layout: fixed; }
 .single th:last-child { width: 40%; text-align: right; }
 .meter > span:not(.track) { min-width: 4.1em; }
 .track { flex: 1; background: var(--sub); height: 6px; }
+.track, .track i { border-radius: 4px; }
 .track i { display: block; margin-left: auto; height: 100%; background: var(--gold); }
 .right .track i { background: var(--steel); margin-left: 0; }
 .legend { margin-top: .6rem; font-size: .82rem; color: var(--muted); }

@@ -7,7 +7,8 @@ import { arena, report, stream } from './wot-fixture';
 import { getLocalBattleDebrief } from '../main/coach/local-coach';
 import { hasBattleCoach } from '../renderer/utils/battleStatus';
 import { completion } from '../shared/utils/training';
-import { closeDb } from '../main/services/db';
+import { closeDb, getDb } from '../main/services/db';
+import { indexedReplay } from '../main/services/replay-parser';
 import { startDiagnostics, trace, saveReport } from '../main/services/diagnostics';
 import { scanReplayDirectory, resetScanState } from '../main/services/replay-scan';
 import { getSessionReview } from '../main/services/session-review';
@@ -350,6 +351,52 @@ it.each([
   expect(review().rows).toMatchObject([{ id, source: 'report', damage: 1200 }]);
   expect(log.report()).toContain('replay-incomplete');
   checkCoach(true);
+});
+
+it('distinguishes reused names across folders and replacements, then completes the right copy', async () => {
+  const first = join(config.replaysDir, '1.wotreplay');
+  fs.writeFileSync(first, replay());
+  expect(await poll()).toMatchObject({ added: 1, pending: 1 });
+  const [original] = review().rows;
+  closeDb();
+  config.replaysDir = join(root, 'archives');
+  fs.mkdirSync(config.replaysDir);
+  const next = join(config.replaysDir, '1.wotreplay');
+  fs.writeFileSync(next, replay(10, false, 7, {}, 'Lakeville'));
+  expect(await poll()).toMatchObject({ added: 1, pending: 1, errors: 0 });
+  const [lake] = review().rows;
+  expect(lake.arenaId).not.toBe(original.arenaId);
+  expect(indexedReplay(config.replaysDir, 42, 'EU', lake.arenaId)).toBe('1.wotreplay');
+  expect(indexedReplay(config.replaysDir, 42, 'EU', original.arenaId)).toBeUndefined();
+  const copy = join(config.replaysDir, '2.wotreplay');
+  fs.copyFileSync(next, copy);
+  expect(await poll()).toMatchObject({ added: 0, backfilled: 0 });
+  fs.writeFileSync(next, replay(20));
+  expect(await poll()).toMatchObject({ added: 1, pending: 1 });
+  expect(indexedReplay(config.replaysDir, 42, 'EU', lake.arenaId)).toBe('2.wotreplay');
+  const [latest] = review().rows;
+  fs.writeFileSync(copy, replay(10, true, 7, {}, 'Lakeville'));
+  expect(await poll()).toMatchObject({ added: 0, pending: 0, backfilled: 1 });
+  expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 0 });
+  expect(review().rows).toMatchObject([
+    { id: latest.id, playedAt: started + 20 * 60000, result: 'incomplete' },
+    { id: lake.id, arenaId: '910', mapName: 'Lakeville', result: 'win' },
+    { id: original.id, arenaId: original.arenaId, result: 'incomplete' },
+  ]);
+});
+
+it('retains a legacy partial ID and enriches its mode before a later result arrives', async () => {
+  fs.writeFileSync(file, replay());
+  await poll();
+  const [{ id }] = review().rows;
+  getDb().prepare("UPDATE battles SET arena_id = 'partial_20261117_1200_private', bonus_type = NULL WHERE id = ?").run(id);
+  closeDb();
+  expect(await poll()).toMatchObject({ added: 0, backfilled: 1 });
+  expect(review().rows).toMatchObject([{ id, arenaId: 'partial_20261117_1200_private', bonusType: 1 }]);
+  expect(await poll()).toMatchObject({ added: 0, backfilled: 0 });
+  garage(25);
+  expect(await poll()).toMatchObject({ added: 0, backfilled: 1 });
+  expect(review().rows).toMatchObject([{ id, arenaId: String(arena), source: 'report' }]);
 });
 
 it('requires a matching header and a scan, then keeps the analysis without the files', async () => {

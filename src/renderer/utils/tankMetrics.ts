@@ -96,14 +96,17 @@ export function searchKey(name: string) {
   return name.normalize('NFD').toLowerCase().replace(/[\p{M}\s.-]/gu, '');
 }
 
-export function tankMatches(vehicles: Tank[], text: string, excludedId?: number) {
+export type TankOption = Pick<Tank, 'tankId' | 'name' | 'tier' | 'type' | 'nation'>
+  & Partial<Pick<Tank, 'battles' | 'isPremium'>>;
+
+export function tankMatches<T extends TankOption>(vehicles: T[], text: string, excludedId?: number) {
   const query = searchKey(text);
   const rank = (name: string) => {
     const key = searchKey(name);
     return key === query ? 0 : key.startsWith(query) ? 1 : 2;
   };
   return vehicles.filter(t => t.tankId !== excludedId && searchKey(t.name).includes(query))
-    .sort((a, b) => rank(a.name) - rank(b.name) || b.battles - a.battles || vehicleNames.compare(a.name, b.name));
+    .sort((a, b) => rank(a.name) - rank(b.name) || (b.battles ?? 0) - (a.battles ?? 0) || vehicleNames.compare(a.name, b.name));
 }
 
 export function compareValues(a: number | string | null, b: number | string | null, ascending: boolean) {

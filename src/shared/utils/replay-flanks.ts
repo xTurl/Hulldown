@@ -1,5 +1,5 @@
 import type { BattleMap, MapPoint } from '../types/battle-map';
-import { allyGap, continuous, enemyGap, type contactsAt, type supportAt } from './replay-positions';
+import { allyGap, continuous, enemyGap, type contactsAt, type recentContacts, type supportAt } from './replay-positions';
 
 export type FlankAxis = 'x' | 'y';
 export interface Flank {
@@ -53,18 +53,36 @@ export function openingFlankAxis(map: BattleMap): FlankAxis {
 export interface ForceCount {
   ours: number;
   enemies: number;
+  recent?: number;
+  incomplete?: boolean;
 }
 
-export function balanceIn(flank: Flank, player: MapPoint | undefined, allies: MapPoint[], enemies: MapPoint[]): ForceCount {
+export function balanceIn(flank: Flank, player: MapPoint | undefined, allies: MapPoint[], enemies: MapPoint[],
+  alive = allies.length, recent: MapPoint[] = []): ForceCount {
   const inside = (p: MapPoint) => flankOf(p, flank.axis).name === flank.name;
-  return { ours: allies.filter(inside).length + Number(!!player && inside(player)), enemies: enemies.filter(inside).length };
+  const lost = recent.filter(inside).length;
+  return { ours: allies.filter(inside).length + Number(!!player && inside(player)), enemies: enemies.filter(inside).length,
+    ...lost > 0 && { recent: lost }, ...alive > allies.length && { incomplete: true } };
 }
 
-export function balanceState({ ours, enemies }: ForceCount) {
+export function balanceState({ ours, enemies, incomplete, recent = 0 }: ForceCount) {
+  if (incomplete) return 'incomplete';
+  if (recent && !enemies) return 'lost';
+  if (recent && ours >= enemies && ours <= enemies + recent) return 'uncertain';
   if (!ours && !enemies) return 'unknown';
   if (!enemies) return 'uncontested';
   if (ours === enemies) return 'even';
   return ours > enemies ? 'ahead' : 'behind';
+}
+
+// Warn about the nearest recent sighting. Distant sightings matter when
+// the player's flank has gone quiet, even if other flanks still have spots.
+export function recentRisk({ player, enemies, recent }: Pick<TacticalFrame, 'player' | 'enemies' | 'recent'>, axis: FlankAxis, size: number) {
+  const here = flankOf(player, axis);
+  const quiet = !enemies.some(e => flankOf(e, axis) === here);
+  const metres = (p: MapPoint) => Math.hypot(player.x - p.x, player.y - p.y) * size;
+  return recent.filter(p => metres(p) <= 250 || (quiet && flankOf(p, axis) === here))
+    .sort((a, b) => metres(a) - metres(b) || b.lastSeen - a.lastSeen)[0];
 }
 
 export interface FlankChange {
@@ -79,21 +97,25 @@ export interface TacticalFrame {
   player: MapPoint;
   group: NonNullable<ReturnType<typeof supportAt>>;
   enemies: ReturnType<typeof contactsAt>;
+  recent: ReturnType<typeof recentContacts>;
 }
 
 // Only flag a reversal on the player's own flank. Demand five consecutive
-// outnumbered readings and account for every friendly in the earlier count.
-export function flankChanges(frames: TacticalFrame[], losses: (number | undefined)[], axis: FlankAxis) {
-  const readings = frames.map(({ player, group, enemies }) => {
+// outnumbered readings. An unlocated ally could be on this flank even if
+// they were never part of the earlier count.
+export function flankChanges(frames: TacticalFrame[], axis: FlankAxis) {
+  const readings = frames.map(({ player, group, enemies, recent }) => {
     const zone = flankOf(player, axis);
-    return { zone, ...balanceIn(zone, player, group.vehicles, enemies) };
+    return { zone, ...balanceIn(zone, player, group.vehicles, enemies, group.alive, recent) };
   });
   const changes: { time: number; flank: FlankChange; score: number }[] = [];
-  const competitive = (r: ForceCount) => r.ours >= 2 && r.enemies > 0 && r.ours >= r.enemies;
+  // A lost contact can make an apparent advantage uncertain. Only visible
+  // enemies can establish that we are outnumbered.
+  const competitive = (r: ForceCount) => r.ours >= 2 && r.enemies > 0 && r.ours >= r.enemies + (r.recent ?? 0);
   let established = -1;
   for (let i = 1; i < frames.length; i++) {
     const now = readings[i], prev = readings[i - 1];
-    if (now.zone !== prev.zone || !now.enemies) {
+    if (now.zone !== prev.zone || !now.enemies || now.incomplete || prev.incomplete) {
       established = -1;
       continue;
     }
@@ -101,14 +123,10 @@ export function flankChanges(frames: TacticalFrame[], losses: (number | undefine
     if (established < 0 || i - established > 15 || now.ours >= now.enemies) continue;
     if (i + 4 >= frames.length) break;
     const run = readings.slice(i, i + 5);
-    if (!run.every(r => r.zone === now.zone && r.ours < r.enemies)) continue;
+    if (!run.every(r => !r.incomplete && r.zone === now.zone && r.ours < r.enemies)) continue;
     const before = readings[established], earlier = frames[established];
-    const friends = earlier.group.vehicles.filter(v => flankOf(v, axis) === now.zone);
-    const observed = frames.slice(established + 1, i + 5).every(f => friends.every(v =>
-      (losses[v.index] ?? Infinity) <= f.time || f.group.vehicles.some(a => a.index === v.index)));
     established = -1;
-    if (!observed) continue;
-    const score = before.ours - before.enemies + Math.min(...run.map(r => r.enemies - r.ours));
+    const score = before.ours - before.enemies - (before.recent ?? 0) + Math.min(...run.map(r => r.enemies - r.ours));
     changes.push({ time: frames[i].time, score, flank: { zone: now.zone.name, before, now, earlier: earlier.time } });
   }
   return changes;

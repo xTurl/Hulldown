@@ -4,10 +4,13 @@ import { uiEvent } from '../diagnostics';
 import { useReplayCamera } from '../composables/useReplayCamera';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } from '../../shared/utils/firing-position';
-import { duration, fixed, number } from '../utils/format';
+import { fixed, number, replayTime } from '../utils/format';
+import BattleIcon from './BattleIcon.vue';
+import { hitAmmo, shotEffectLabel, shotOutcomeLabel } from '../utils/shot-effects';
 import { tr } from '../i18n';
 import Icon from './Icon.vue';
 import ReplayField from './ReplayField.vue';
+import ShellBadge from './ShellBadge.vue';
 
 const props = defineProps<{ map: BattleMap; visible: boolean; preferIncoming?: boolean }>();
 defineEmits<{ watch: [kind: 'hit' | 'shot', index: number] }>();
@@ -34,11 +37,19 @@ const afterShot = computed(() => {
   return indices.find(i => incoming[i].from) ?? indices[0];
 });
 const incomingAfterShot = computed(() => afterShot.value == null ? undefined : incomingContext(props.map, afterShot.value));
+const reviewLabel = computed(() => {
+  const hit = afterShot.value == null ? undefined : incoming[afterShot.value];
+  if (!hit?.name) return tr('Review hit');
+  return hit.from ? tr('Show hit from {0}', hit.name) : tr('Review hit from {0}', hit.name);
+});
 const beforeHit = computed(() => hit.value && shotBeforeHit(shots, hit.value));
 const comparedShot = computed(() => beforeHit.value != null && source.value?.angle != null &&
   Math.abs(source.value.angle) >= 45 ? shots[beforeHit.value] : undefined);
-const shotTime = (time: number) => time < 1 ? '0:00' : duration(Math.floor(time));
 const shot = computed(() => receiving.value ? undefined : shots[selected.value]);
+const recordedShot = computed(() => props.map.events?.shots[selected.value]);
+const target = computed(() => recordedShot.value?.target);
+const ammo = computed(() => hit.value ? hitAmmo(props.map, hit.value) : recordedShot.value?.ammo);
+const effect = computed(() => shotEffectLabel(target.value));
 const shotArrow = computed(() => shot.value ?? comparedShot.value);
 const stepLabel = computed(() => hit.value ? tr('Hit {0} of {1}', active.value + 1, points.value.length)
   : tr('Shot {0} of {1}', active.value + 1, points.value.length));
@@ -153,7 +164,7 @@ function pick(event: MouseEvent) {
           </path>
         </g>
         <circle v-for="(p, i) in points" :key="i" :cx="x(p.x)" :cy="y(p.y)" r="4.6" :fill="hit ? '#ff857d' : '#ffbc41'" stroke="#392008" stroke-width="1.8">
-          <title>{{ hit ? $t('Hit {0} of {1}', i + 1, points.length) : $t('Shot {0} of {1}', i + 1, shots.length) }} · {{ shotTime(p.time) }}</title>
+          <title>{{ hit ? $t('Hit {0} of {1}', i + 1, points.length) : $t('Shot {0} of {1}', i + 1, shots.length) }} · {{ replayTime(p.time) }}</title>
         </circle>
         <g v-if="shotArrow" :transform="at(shotArrow) + ' rotate(' + shotArrow.bearing + ')'" stroke="#241906" stroke-linejoin="round">
           <path d="M0 -10V-76" stroke-width="6" />
@@ -199,7 +210,8 @@ function pick(event: MouseEvent) {
       <div>
         <div class="spread">
           <b>{{ stepLabel }}</b>
-          <b :class="hit ? 'negative' : 'text-gold'">{{ shotTime(current.time) }} · {{ sector }}</b>
+          <button class="event-time" :class="hit ? 'negative' : 'text-gold'" :title="$t('Show on timeline')"
+            @click="$emit('watch', hit ? 'hit' : 'shot', active)">{{ replayTime(current.time) }} · {{ sector }}</button>
         </div>
         <input v-if="points.length > 1" v-model.number="active" type="range" min="0" :max="points.length - 1"
           :aria-label="hit ? $t('Select a hit') : $t('Select a shot')"
@@ -211,11 +223,12 @@ function pick(event: MouseEvent) {
     </div>
     <Teleport defer to="#shot-analysis">
       <div v-if="current" class="spread mb-2">
-        <h4 class="eyebrow">{{ stepLabel }}</h4>
-        <b>{{ shotTime(current.time) }} · {{ sector }}</b>
+        <h4 class="eyebrow">{{ stepLabel }} <BattleIcon v-if="ammo" :ammo="ammo" /><ShellBadge v-if="ammo" :ammo="ammo" /></h4>
+        <button class="event-time text-gold" :title="$t('Show on timeline')"
+          @click="$emit('watch', hit ? 'hit' : 'shot', active)">{{ replayTime(current.time) }} · {{ sector }}</button>
       </div>
       <div v-if="hit" class="position received" aria-live="polite">
-        <p class="spread"><b>{{ hit.name }}</b><b class="negative">−{{ number(hit.lost) }} HP</b></p>
+        <p class="spread"><b>{{ hit.name ?? $t('Direct hit') }}</b><b class="negative">−{{ number(hit.lost) }} HP</b></p>
         <template v-if="source">
           <p>{{ $t('The shot came from {0}, about {1} m away.', source.sector, number(source.range)) }}</p>
           <p v-if="source.otherSector" class="tip">{{ $t('You also took a hit from {0} near this spot in the previous 12 seconds. Before peeking again, cut off one of those two angles.', source.otherSector) }}</p>
@@ -231,13 +244,19 @@ function pick(event: MouseEvent) {
           </p>
           <button v-if="source.rock && !zoom" class="action" @click="zoom = true">{{ $t('Show rock on map') }} <Icon name="next" /></button>
         </template>
-        <p v-else>{{ $t('The replay identifies the tank that hit you, but its firing position is uncertain. Only your position is marked.') }}</p>
+        <p v-else-if="hit.name">{{ $t('The replay identifies the tank that hit you, but its firing position is uncertain. Only your position is marked.') }}</p>
+        <p v-else>{{ $t('Only your position at the time of the hit is known.') }}</p>
         <button v-if="beforeHit != null" class="action" @click="switchView(false, beforeHit)">
           {{ $t('Show my shot {0}', beforeHit + 1) }} <Icon name="next" />
         </button>
       </div>
       <template v-else-if="shot">
         <div class="position" aria-live="polite">
+          <p v-if="target" class="spread">
+            <span><b>{{ target.name }}</b><span v-if="effect" class="note"> · <BattleIcon :effects="target.effects" />{{ effect }}</span></span>
+            <b class="whitespace-nowrap" :class="{ positive: target.dealt }">{{ number(target.dealt) }} HP</b>
+          </p>
+          <p v-else-if="recordedShot" class="note">{{ shotOutcomeLabel(recordedShot.outcome) }}</p>
           <p v-if="shot.lost">
             <b class="negative">{{ shot.lossDelay != null && shot.lossDelay >= .1
               ? $t('You lost {0} HP within about {1} s of firing.', number(shot.lost), fixed(shot.lossDelay, 1))
@@ -267,8 +286,7 @@ function pick(event: MouseEvent) {
           <p v-else-if="context.count >= 3" class="tip">{{ $t('If you get spotted here, change your angle before the next shot so the enemy has to aim again.') }}</p>
           <p v-else-if="shot.ridge === null" class="tip">{{ $t('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.') }}</p>
           <button v-if="afterShot != null" class="action" @click="switchView(true, afterShot)">
-            {{ incoming[afterShot].from ? $t('Show hit from {0}', incoming[afterShot].name)
-              : $t('Review hit from {0}', incoming[afterShot].name) }} <Icon name="next" />
+            {{ reviewLabel }} <Icon name="next" />
           </button>
           <button v-if="alternate != null" class="action" @click="compare">
             {{ $t('Compare with shot {0}', alternate + 1) }} <Icon name="next" />
@@ -291,6 +309,8 @@ function pick(event: MouseEvent) {
 .replay-map { max-width: clamp(350px, calc(100vh - 260px), 740px); margin-inline: auto; }
 .position button { color: var(--gold); padding-left: 0; }
 button { min-height: 44px; min-width: 44px; padding-inline: 8px; }
+.event-time { min-height: 28px; padding: 0; font-weight: bold; text-decoration: underline dotted; text-underline-offset: 3px; }
+.event-time:hover { text-decoration-style: solid; }
 .grid-label { font-weight: 700; font-size: 15px; fill: #fff; text-anchor: middle; }
 .grid-label text { paint-order: stroke; stroke: #112128; stroke-width: 3px; }
 .legend, .legend span { display: flex; align-items: center; gap: .38rem; }

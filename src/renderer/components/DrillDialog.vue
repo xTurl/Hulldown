@@ -102,16 +102,6 @@ async function start() {
     <p class="note">
       {{ $t('Missing measurements stay unscored. Late reports can reorder the set until the fifth full report. Then the result is saved on this device.') }}
     </p>
-    <p v-if="run && !run.finished" class="text-gold mt-2">
-      {{ $t('This ends your') }} {{ run.goal.name }} {{ $t('drill. You won’t be able to resume it.') }}
-      <template v-if="run.battles.length">
-        {{ run.battles.length }} {{ $noun(run.battles.length, 'attempt') }} {{ $t('won’t appear in drill history. Individual reports stay available.') }}
-      </template>
-    </p>
-    <p v-if="changed && !error" class="text-gold mt-2" role="status">
-      {{ $t('Drill not started. Check the refreshed comparison and confirm again.') }}
-    </p>
-    <p v-if="error" class="negative" role="alert">{{ $t(error) }}</p>
     <p v-if="showHistory" class="mt-4">
       {{ $t('Drill history opens after you start. You can also follow progress beside the battle log or in Monitor.') }}
     </p>
@@ -123,23 +113,35 @@ async function start() {
       </label>
       <p class="note mt-1">{{ $t('Monitor shows your latest battle and progress in a compact view. Leaving it keeps the drill active.') }}</p>
     </div>
-    <div class="tools mt-4">
-      <button
-        class="btn"
-        :autofocus="!!run && !run.finished"
-        :class="{ primary: run && !run.finished }"
-        @click="$emit('close')"
-      >
-        {{ run && !run.finished ? $t('Keep training') : $t('Cancel') }}
-      </button>
-      <button
-        class="btn"
-        :class="{ primary: !run || run.finished }"
-        :disabled="busy || failed"
-        @click="start()"
-      >
-        {{ run && !run.finished ? $t('Replace drill') : $t('Start drill') }}
-      </button>
-    </div>
+    <template #actions>
+      <p v-if="run && !run.finished" class="text-gold mb-3">
+        {{ $t('This ends your') }} {{ run.goal.name }} {{ $t('drill. You won’t be able to resume it.') }}
+        <template v-if="run.battles.length">
+          {{ run.battles.length }} {{ $noun(run.battles.length, 'attempt') }} {{ $t('won’t appear in drill history. Individual reports stay available.') }}
+        </template>
+      </p>
+      <p v-if="changed && !error" class="text-gold mb-3" role="status">
+        {{ $t('Drill not started. Check the refreshed comparison and confirm again.') }}
+      </p>
+      <p v-if="error" class="negative mb-3" role="alert">{{ $t(error) }}</p>
+      <div class="tools">
+        <button
+          class="btn"
+          :autofocus="!!run && !run.finished"
+          :class="{ primary: run && !run.finished }"
+          @click="$emit('close')"
+        >
+          {{ run && !run.finished ? $t('Keep training') : $t('Cancel') }}
+        </button>
+        <button
+          class="btn"
+          :class="{ primary: !run || run.finished }"
+          :disabled="busy || failed"
+          @click="start()"
+        >
+          {{ run && !run.finished ? $t('Replace drill') : $t('Start drill') }}
+        </button>
+      </div>
+    </template>
   </PanelDialog>
 </template>

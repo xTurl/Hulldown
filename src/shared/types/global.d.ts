@@ -1,9 +1,9 @@
 import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../diagnostics';
 import type { Language } from '../i18n';
-import type { BattleMapResult } from './battle-map';
+import type { BattleIcons, BattleMapResult } from './battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from './drill';
 import type { Wn8LabData, Wn8Period } from './wn8-lab';
-import type { SetupIcons } from './tank-setup';
+import type { SetupIcons, FieldIcons } from './tank-setup';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
   ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
@@ -23,6 +23,7 @@ declare global {
       getTankList(force?: boolean): Promise<Tank[]>;
       getTankDetails(tankId: number, force?: boolean): Promise<TankDetails>;
       getSetupIcons(): Promise<SetupIcons>;
+      getFieldIcons(): Promise<FieldIcons>;
       getSavedTankTips(tankId: number): Promise<TankAdvice | null>;
       getLocalTankTips(tankId: number, language?: Language): Promise<TankAdvice | null>;
       clearCache(): Promise<void>;
@@ -58,6 +59,7 @@ declare global {
       getAppVersion(): Promise<string>;
       getSavedBattleDebrief(arenaId: string): Promise<BattleDebrief | null>;
       getLocalBattleDebrief(arenaId: string, language?: Language): Promise<BattleDebrief>;
+      getBattleIcons(tankKey: string): Promise<BattleIcons>;
       getBattleMap(arenaId: string): Promise<BattleMapResult>;
       getHistoricalReport(isoWeek: string): Promise<WeeklyCoachReport | null>;
       getLocalWeeklyReport(language?: Language): Promise<WeeklyCoachReport | null>;

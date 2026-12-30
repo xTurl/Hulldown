@@ -8,12 +8,13 @@ export interface TrendBar {
   id: string;
   amount: number | null;
   date: string;
+  label: string;
   detail: string;
   to: RouteLocationRaw;
   partial?: boolean;
 }
 
-const props = defineProps<{ bars: TrendBar[]; signed?: boolean; ceiling?: number }>();
+const props = defineProps<{ bars: TrendBar[]; metric: string; signed?: boolean; ceiling?: number }>();
 const current = defineModel<string>();
 const scroller = ref<HTMLElement>();
 const high = computed(() => Math.max(props.ceiling ?? 0, ...props.bars.map((b) => b.amount ?? 0)));
@@ -67,8 +68,8 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
         :to="b.to"
         :tabindex="b.id === tabStop ? 0 : -1"
         @keydown="move($event, index)"
-        :aria-label="b.detail"
-        :title="b.detail"
+        :aria-label="b.detail + ' · ' + metric + ' ' + b.label"
+        :title="b.detail + ' · ' + metric + ' ' + b.label"
         :class="{ selected: active?.id === b.id }"
         @mouseenter="hover(b.id)"
         @mouseleave="hover()"
@@ -90,7 +91,11 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
   </div>
   <div class="foot note">
     <span>{{ bars[0]?.date }}</span>
-    <strong>{{ active?.detail }}</strong>
+    <div v-if="active" class="readout">
+      <span class="metric-label">{{ metric }}</span>
+      <strong :class="{ negative: signed && (active.amount ?? 0) < 0 }">{{ active.label }}</strong>
+      <span>{{ active.detail }}</span>
+    </div>
     <span>{{ bars.at(-1)?.date }}</span>
   </div>
 </template>
@@ -98,7 +103,7 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
 <style scoped>
 .trend-plot {
   position: relative;
-  margin: 15px 8px 7px 84px;
+  margin: 24px 8px 0 84px;
   height: clamp(82px, 14vh, 165px);
 }
 .rule {
@@ -106,10 +111,10 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
   position: absolute;
   left: 0;
   right: 0;
-  background: var(--line);
+  border-top: 1px dashed var(--control);
 }
 .rule.zero {
-  background: var(--control);
+  border-top: 1px solid var(--control);
 }
 .rule span {
   font-size: 12px;
@@ -140,20 +145,23 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
   width: 62%;
   max-width: 48px;
   min-height: 2px;
-  background: var(--bar);
-  border-radius: 2px;
+  background-color: var(--bar);
+  background-image: linear-gradient(transparent, #111b304f);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 0 #ffffff35;
 }
 .column.positive {
-  background: var(--good);
+  background-color: var(--good);
 }
 .column.negative {
-  background: var(--bad);
+  background-color: var(--bad);
 }
 .column.partial {
   background-image: repeating-linear-gradient(45deg, transparent 0 4px, #141f2870 4px 7px);
 }
 .selected {
-  background: var(--gold-bg);
+  background: linear-gradient(transparent, var(--gold-bg));
+  box-shadow: inset 0 -2px var(--gold);
 }
 .selected .column:not(.positive, .negative) {
   background-color: var(--gold);
@@ -167,13 +175,23 @@ watch(() => props.bars.at(-1)?.id, showLatest, { flush: 'post' });
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
-  margin: 0 6px 12px 84px;
+  margin: 12px 6px 0 84px;
 }
-.foot strong {
-  color: var(--fg);
-  text-align: center;
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
 }
-.foot span {
-  white-space: nowrap;
+.readout strong {
+  font: 800 24px/1.1 var(--display);
+  color: var(--gold);
+}
+.readout strong.negative { color: var(--bad); }
+.foot > span { white-space: nowrap; }
+@media (max-width: 860px) {
+  .foot { margin-left: 0; justify-content: center; }
+  .foot > span { display: none; }
 }
 </style>

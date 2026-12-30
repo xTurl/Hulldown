@@ -5,7 +5,9 @@ import { locale, tr } from '../i18n';
 import Icon from '../components/Icon.vue';
 import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
-import { tankGuides } from '../data/tank-setups';
+import { fieldVehicles } from '../data/field-vehicles';
+import TankPicker from '../components/TankPicker.vue';
+import TankProfile from '../components/TankProfile.vue';
 import type { ReplayTankStat, Tank, TankComparison } from '../../shared/types';
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { DAY } from '../../shared/utils/time';
@@ -21,14 +23,9 @@ import {
 
 const store = useTanksStore();
 const router = useRouter();
-// Keep the built-in guides reachable without a matching career or local replay.
-const guides = Object.entries(tankGuides).flatMap(([id, guide]) => guide ? [{ id, name: guide.name }] : [])
-  .sort((a, b) => vehicleNames.compare(a.name, b.name));
-function openGuide(event: Event) {
-  const select = event.target as HTMLSelectElement;
-  const id = select.value;
-  select.value = '';
-  if (id) void router.push({ path: '/tanks/' + id, query: { tab: 'setup' } });
+
+function openGuide(tab: 'setup' | 'fm', tank: { tankId: number } | null) {
+  if (tank) void router.push({ path: '/tanks/' + tank.tankId, query: { tab } });
 }
 
 const modes = ['Career', 'Recent', 'Damage drops'] as const;
@@ -232,10 +229,10 @@ function rating(row: Row, key: Column) {
         </div>
       </div>
       <div class="tools">
-        <select class="field guide-picker" :aria-label="$t('Equipment and crew')" @change="openGuide">
-          <option value="" disabled selected>{{ $t('Equipment and crew') }}</option>
-          <option v-for="guide of guides" :key="guide.id" :value="guide.id">{{ guide.name }}</option>
-        </select>
+        <TankPicker compact class="guide-picker" :model-value="null" :tanks="fieldVehicles" label="Equipment and crew"
+          @update:model-value="tank => openGuide('setup', tank)" />
+        <TankPicker compact class="field-picker" :model-value="null" :tanks="fieldVehicles" label="Field modifications"
+          @update:model-value="tank => openGuide('fm', tank)" />
         <button class="btn" :disabled="busy" @click="refresh">{{ busy ? $t('Loading…') : $t('Refresh') }}</button>
         <RouterLink class="btn primary" to="/compare">{{ $t('Compare WG careers') }}</RouterLink>
       </div>
@@ -256,8 +253,12 @@ function rating(row: Row, key: Column) {
     <div v-if="candidates.length" class="classes" role="group" :aria-label="$t('Battles by tank class')">
       <button v-for="item of classes" :key="item.key" :aria-pressed="type === item.key"
         :disabled="!!item.key && !item.count && item.key !== type" @click="type = type === item.key ? '' : item.key">
-        <img v-if="tankTypeIcon(item.key)" :src="tankTypeIcon(item.key, type === item.key)" alt="" />
-        <span>{{ $t(item.label) }}<small>{{ formatMetric('battles', item.count) }} {{ $noun(item.count, 'battle') }}</small></span>
+        <span>
+          <img v-if="tankTypeIcon(item.key)" :src="tankTypeIcon(item.key, type === item.key)" alt="" />
+          {{ $t(item.label) }}
+        </span>
+        <small>{{ formatMetric('battles', item.count) }} {{ $noun(item.count, 'battle') }}</small>
+        <TankProfile v-if="!item.key || tankTypeIcon(item.key)" class="profile" :type="item.key" />
         <i :style="{ width: item.share + '%' }" aria-hidden="true" />
       </button>
     </div>
@@ -320,7 +321,12 @@ function rating(row: Row, key: Column) {
                   <small :title="$t(nationName(row.tank.nation))">{{ nations[row.tank.nation] ?? '—' }}</small>
                   <span class="tier" :aria-label="$t('Tier ') + row.tank.tier">{{ row.tank.tier || '—' }}</span>
                 </template>
-                <span class="tank-name">{{ row.values.name }}</span>
+                <span class="tank-name">
+                  {{ row.values.name }}
+                  <span v-if="mode === 'Recent'" class="compact-mastery" :class="{ 'text-gold': row.values.bestMastery === 4 }">
+                    <span class="sr-only">{{ $t('Best mastery') }} </span>{{ value(row, 'bestMastery') }}
+                  </span>
+                </span>
               </RouterLink>
               <template v-else-if="key === 'wnx'">
                 <WnxValue :value="row.values.wnx" :fallback="row.wnxFallback" />
@@ -373,22 +379,59 @@ function rating(row: Row, key: Column) {
 .collection { display: flex; flex-direction: column; height: 100%; min-height: 490px; padding-bottom: 1rem; }
 .collection .page-head { margin-bottom: .5rem; }
 .collection h2 { margin-right: 1rem; }
-.guide-picker { max-width: 205px; }
-.classes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin-top: 1rem; }
-.classes button { position: relative; display: flex; align-items: center; gap: .55rem; background: var(--card); padding: .7rem .95rem .85rem; text-align: left; font-weight: 700; }
-.classes button:hover, .classes button[aria-pressed=true] { color: var(--gold); background: var(--gold-bg); }
-.classes button[aria-pressed=true] i { background: var(--gold); }
-.classes button:first-child { padding-left: 1.15rem; }
-.classes button:first-child span { font-weight: 700; }
-.classes img { width: 28px; height: 28px; object-fit: contain; }
-.classes small { display: block; font-size: .82rem; font-weight: 400; color: var(--muted); }
+.classes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 16px;
+}
+.classes button {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  overflow: hidden;
+  gap: 6px;
+  padding: 12px 14px 13px;
+  color: var(--fg);
+  text-align: left;
+  font-weight: 700;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  container-type: inline-size;
+}
+.classes button:hover, .classes button[aria-pressed=true] {
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 50%, var(--line));
+  background: var(--gold-bg);
+}
+.classes span { display: flex; align-items: center; grid-column: 1/-1; gap: 6px; line-height: 1.3; align-self: start; }
+.classes img { width: 23px; height: 23px; object-fit: contain; }
+.classes small { font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .classes i { position: absolute; bottom: 0; left: 0; height: 3px; background: var(--bar); }
+.classes button[aria-pressed=true] i { background: var(--gold); }
+.profile {
+  width: min(48cqw, 100px);
+  color: var(--bar);
+  transition: color .18s, transform .18s;
+}
+.classes button:is(:hover, [aria-pressed=true]) .profile { color: var(--gold); }
+.classes button:hover .profile { transform: translateX(-3px); }
+@container (max-width: 151px) {
+  .classes .profile { width: 42cqw; }
+}
+@container (max-width: 135px) {
+  .classes .profile { display: none; }
+}
 .filters { margin: 1rem 0; gap: 8px; }
 .filters input { width: clamp(150px, 18vw, 270px); }
 .pages { margin-left: auto; gap: 6px; }
 .pages button { width: 42px; font-size: 1.5rem; }
 .pages .note { margin-right: 6px; }
-.table-wrap { overflow: auto; min-height: 160px; scroll-padding-top: 48px; }
+.table-wrap { border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; min-height: 160px; scroll-padding-top: 48px; }
 .table-wrap .data-table th { padding-block: 0; }
 .caret { display: inline-block; margin-left: 2px; }
 .caret.up { transform: rotate(180deg); }
@@ -402,13 +445,17 @@ function rating(row: Row, key: Column) {
 .damage { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; }
 .damage-meter { display: block; width: clamp(42px, 5vw, 95px); background: var(--sub); height: 5px; }
 .damage-meter i { display: block; background: var(--bar); height: 100%; }
+.damage-meter, .damage-meter i { border-radius: 4px; }
+tr:hover .damage-meter i { background: var(--gold); }
 .damage > span { min-width: 5ch; }
-.sort-mastery { display: none; }
+.sort-mastery, .compact-mastery { display: none; }
 @media (max-width: 1300px) {
   .damage-meter { display: none; }
 }
 @media (max-width: 1190px) {
   .mastery { display: none; }
+  .compact-mastery { display: block; font-size: .75rem; white-space: nowrap; }
+  .compact-mastery:not(.text-gold) { color: var(--muted); font-weight: 500; }
   .sort-mastery { display: inline-flex; padding-inline: 5px; }
   .tank-name { max-width: 128px; white-space: normal; overflow-wrap: anywhere; }
   .data-table th button { white-space: normal; }
@@ -418,7 +465,7 @@ function rating(row: Row, key: Column) {
   .classes small { font-size: 12px; }
 }
 @media (max-width: 980px), (max-height: 670px) {
-  .classes img { display: none; }
+  .classes img, .profile { display: none; }
   .classes { margin-top: .5rem; }
   .filters { margin: .55rem 0; }
   .filters input.field { padding-inline: .5rem; }
@@ -428,5 +475,8 @@ function rating(row: Row, key: Column) {
 @media (max-width: 780px) {
   .classes { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
   .collection { min-height: 680px; }
+}
+@media (max-width: 560px) {
+  .classes { grid-template-columns: repeat(2, 1fr); }
 }
 </style>

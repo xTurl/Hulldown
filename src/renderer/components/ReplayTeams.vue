@@ -61,7 +61,7 @@ watch([() => props.selected, all, selectedIndex], () => {
           <button v-for="tank of team.tanks" :key="tank.id" :aria-pressed="selected === tank.id"
             :class="{ hovering: hovered === tank.id, absent: !tank.sector, platoon: tank.platoon }"
             :title="[tank.name, tank.platoon && $t('Your platoon'), $t(TANK_TYPE_LABELS[tank.tankType ?? ''] || 'Unknown class'),
-              tank.hp && number(tank.hp.current) + '/' + number(tank.hp.max) + ' HP', $t('Track vehicle')].filter(Boolean).join(' · ')"
+              tank.minimap && $t('Minimap'), tank.hp && number(tank.hp.current) + '/' + number(tank.hp.max) + ' HP', $t('Track vehicle')].filter(Boolean).join(' · ')"
             @mouseenter="$emit('hover', tank.id)" @mouseleave="$emit('hover')"
             @click="$emit('select', tank.id)">
             <b>{{ tank.id }}</b><ReplayTankIcon :type="tank.tankType" />

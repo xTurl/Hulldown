@@ -1,4 +1,4 @@
-import type { BattleMap, MapPoint, TimedPoint, VehicleContact, VehicleHealth } from '../types/battle-map';
+import type { BattleMap, MapPoint, TimedPoint, VehicleContact, VehicleHealth, VehiclePoint } from '../types/battle-map';
 import { sectorOf } from './firing-position';
 
 function atOrBefore(samples: { time: number }[], time: number) {
@@ -40,25 +40,40 @@ export function continuous(a: TimedPoint, b: TimedPoint, size: number, maxGap = 
   return dt > 0 && dt <= maxGap && Math.hypot(a.x - b.x, a.y - b.y) * size <= 12 + 45 * dt;
 }
 
+// Only the minimap has explicit validity intervals. Ordinary samples still
+// need a consecutive position, even on a track containing both sources.
+function observedUntil(a: VehiclePoint, b: VehiclePoint | undefined, size: number, ally: boolean) {
+  if (a.minimapUntil != null) return a.minimapUntil;
+  return b && continuous(a, b, size, ally ? allyGap : enemyGap) ? b.time : a.time;
+}
+
+function connected(a: VehiclePoint, b: VehiclePoint, size: number, ally: boolean) {
+  if (a.minimapUntil != null) {
+    return b.minimapUntil != null && a.minimapUntil === b.time && continuous(a, b, size, 2.4);
+  }
+  return b.minimapUntil == null && continuous(a, b, size, ally ? allyGap : enemyGap);
+}
+
 export function markerAt(tank: VehicleContact, time: number, size: number, ally: boolean) {
   if (tank.destroyedAt != null && time >= tank.destroyedAt) return;
   const i = atOrBefore(tank.samples, time);
   const a = tank.samples[i], b = tank.samples[i + 1];
-  if (a && b && continuous(a, b, size, ally ? allyGap : enemyGap)) return between(a, b, time);
+  if (!a || time >= observedUntil(a, b, size, ally)) return;
+  return b && connected(a, b, size, ally) ? between(a, b, time) : { x: a.x, y: a.y };
 }
 
-// A visible interval includes its first observation and excludes the last.
+// A visible interval includes its start and excludes its end.
 // The same rule drives the marker, the coloured timeline and the jump buttons.
 export function observationWindows(tank: VehicleContact, size: number, ally: boolean, start: number, end: number) {
   const windows: { start: number; end: number }[] = [];
   const { samples, destroyedAt = Infinity } = tank;
-  for (let i = 1; i < samples.length; i++) {
-    const a = samples[i - 1], b = samples[i];
+  for (let i = 0; i < samples.length; i++) {
+    const a = samples[i], b = samples[i + 1];
     if (a.time > end || a.time >= destroyedAt) break;
-    if (b.time <= start || !continuous(a, b, size, ally ? allyGap : enemyGap)) continue;
+    const until = Math.min(observedUntil(a, b, size, ally), destroyedAt);
+    if (until <= start || until <= a.time) continue;
     const last = windows.at(-1);
-    const until = Math.min(b.time, destroyedAt);
-    if (last && last.end === a.time) last.end = until;
+    if (last && last.end === a.time && connected(samples[i - 1], a, size, ally)) last.end = until;
     else windows.push({ start: Math.max(a.time, start), end: until });
   }
   return windows;
@@ -74,14 +89,45 @@ export function observationTrail(samples: TimedPoint[], time: number, windows: R
   return samples.slice(first, last + 1);
 }
 
-// Only show an actual observation bracketed by consecutive updates. Never
-// extrapolate a hidden tank or use a projectile as a substitute for a contact.
+// Use the end of the last verified sighting, even on rewind.
+// The final direct sample is at the boundary. A minimap reset has no point.
+export function lastKnownAt(tank: VehicleContact, time: number, windows: ReturnType<typeof observationWindows>) {
+  if (time >= Math.min(tank.destroyedAt ?? Infinity, tank.inactiveAt ?? Infinity)) return;
+  const window = windows.findLast(w => w.start <= time);
+  if (!window || time < window.end) return;
+  const p = tank.samples[atOrBefore(tank.samples, window.end)];
+  return { x: p.x, y: p.y, sector: sectorOf(p), lastSeen: window.end };
+}
+
+export function enemyTracks({ contacts, size, route }: BattleMap) {
+  const start = route[0][0].time, end = route.at(-1)!.at(-1)!.time;
+  return (contacts ?? []).map(tank => ({
+    ...tank, windows: observationWindows(tank, size, false, start, end),
+  }));
+}
+
+// Keep possible threats separate from live contacts. A grey marker can stay
+// on the map long after it stops influencing the coach.
+export const recentSeconds = 15;
+export function lostContactsAt(tracks: ReturnType<typeof enemyTracks>, time: number) {
+  return tracks.flatMap((tank, index) => {
+    const last = lastKnownAt(tank, time, tank.windows);
+    return last ? [{ ...last, number: index + 1 }] : [];
+  });
+}
+
+export function recentContacts(lost: ReturnType<typeof lostContactsAt>, time: number) {
+  return lost.filter(p => time - p.lastSeen < recentSeconds);
+}
+
+// Use the same visibility interval as the marker. Never extrapolate a hidden
+// tank or use a projectile as a substitute for a contact.
 export function contactsAt({ contacts, size }: BattleMap, time: number) {
   return (contacts ?? []).flatMap(({ samples, name, destroyedAt }, index) => {
     if (destroyedAt != null && time >= destroyedAt) return [];
     const i = atOrBefore(samples, time);
     const p = samples[i], next = samples[i + 1];
-    if (!p || !next || !continuous(p, next, size)) return [];
+    if (!p || time >= observedUntil(p, next, size, false)) return [];
     return [{ ...p, name, number: index + 1, sector: sectorOf(p) }];
   });
 }
@@ -119,9 +165,9 @@ export function supportAt({ allies, size }: BattleMap, time: number, player?: Ma
     const i = atOrBefore(samples, time);
     const p = samples[i], next = samples[i + 1];
     const distance = p && player ? Math.hypot(p.x - player.x, p.y - player.y) * size : undefined;
-    // Allied samples are at least 400 ms apart. Never bridge a missing sample.
-    if (!p || !next || !continuous(p, next, size, allyGap)) {
-      if (distance == null || distance < supportRadius + 40) uncertain = true;
+    if (!p || time >= observedUntil(p, next, size, true)) {
+      // An old distant observation cannot rule out a return to the circle.
+      if (distance == null || distance <= supportRadius + 40 + 45 * (time - p.time)) uncertain = true;
       return [];
     }
     if (distance != null && distance <= supportRadius) nearby++;

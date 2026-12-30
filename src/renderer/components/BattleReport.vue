@@ -5,10 +5,11 @@ import Icon from './Icon.vue';
 import { uiEvent } from '../diagnostics';
 import { battleCoachHint, battleStatus, battleTimeParts, hasBattleCoach, isCoachBattle, type BattleView } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
-import { canReadBattleMap, validLifetime } from '../../shared/utils/training';
+import { canReadBattleMap, canReadRecordingEvents, validLifetime } from '../../shared/utils/training';
 import { openingReturn } from '../../shared/utils/firing-position';
 import { ref, shallowRef, watch, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import type { BattleMapResult } from '../../shared/types/battle-map';
+import type { RecordedEventKind } from '../../shared/utils/replay-timeline';
 import type { BattleRecord, BattleDebrief } from '../../shared/types';
 import type { Goal } from '../../shared/types/drill';
 import { normalizeMapName } from '../../shared/utils/mapNames';
@@ -20,6 +21,8 @@ import CoachLesson from './CoachLesson.vue';
 import ReplayContext from './ReplayContext.vue';
 import ReplayMap from './ReplayMap.vue';
 import ReplayTimeline from './ReplayTimeline.vue';
+import { provideBattleIcons } from '../composables/useBattleIcons';
+import RecordingLog from './RecordingLog.vue';
 
 const scan = useScanStore();
 const props = defineProps<{
@@ -39,24 +42,39 @@ const pending = computed(() => props.battle.result === 'incomplete');
 const full = computed(() => isReport(props.battle));
 const eligible = computed(() => hasBattleCoach(props.battle));
 const heading = ref<HTMLHeadingElement>();
+const icons = provideBattleIcons(() => props.battle.tankKey);
+const mastery = computed(() => {
+  const rank = props.battle.markOfMastery;
+  return rank >= 1 && rank <= 4 ? icons.value[('markOfMastery' + rank) as keyof typeof icons.value] : undefined;
+});
+const highlighted = ref<number>();
 onMounted(() => heading.value?.focus({ preventScroll: true }));
 const playback = ref<InstanceType<typeof ReplayTimeline>>();
 type ReportView = BattleView | 'timeline';
 const view = ref<ReportView>(eligible.value ? props.initialView ?? 'coach' : 'stats');
 const coaching = computed(() => eligible.value && view.value === 'coach');
 const hasRecording = computed(() => canReadBattleMap(props.battle));
-const timeline = computed(() => hasRecording.value && view.value === 'timeline');
+const readEvents = computed(() => canReadRecordingEvents(props.battle) || hasRecording.value);
+const map = shallowRef<BattleMapResult>();
+const battleTitle = computed(() => {
+  const model = map.value?.status === 'ready' && map.value.playerModel;
+  return (model || props.battle.tankName) + ' · ' + normalizeMapName(props.battle.mapName);
+});
+const canPlay = computed(() => map.value?.status === 'ready');
+const timeline = computed(() => (hasRecording.value || canPlay.value) && view.value === 'timeline');
 function switchView(next: ReportView) {
   if (next === view.value) return;
+  highlighted.value = undefined;
   view.value = next;
   heading.value?.closest('main')?.scrollTo(0, 0);
 }
-async function watchEvent(kind: 'hit' | 'shot', index: number) {
+async function watchEvent(kind: 'hit' | RecordedEventKind, index: number) {
+  if (!canPlay.value) return;
   switchView('timeline');
   await nextTick();
   playback.value?.showEvent(kind, index);
 }
-const map = shallowRef<BattleMapResult>();
+const events = computed(() => map.value && 'events' in map.value ? map.value.events : undefined);
 const replayMap = ref<InstanceType<typeof ReplayMap>>();
 const opening = computed(() => map.value?.status === 'ready' ? openingReturn(map.value) : undefined);
 const split = computed(() => !timeline.value && (coaching.value
@@ -71,6 +89,7 @@ const extra = computed(() => {
     .filter(line => line !== baseline.value && line !== d.lesson?.focus);
 });
 const mapMessages = {
+  events: 'Recorded events are available without map playback.',
   missing: 'The original replay file is needed to show your route. Your saved results are still available.',
   unsupported: 'This recording does not provide a route we can verify.',
   'map-missing': 'To display the map, select the replays folder inside your WoT installation in Settings.',
@@ -87,8 +106,8 @@ watch([arena, revision, () => props.battle.source], () => {
 });
 onBeforeUnmount(() => { ++request; });
 // Switching tabs must not restart an in-flight read or unmount the map.
-watch([arena, revision, () => props.battle.source, view, hasRecording], async ([arenaId]) => {
-  if ((!coaching.value && !timeline.value) || !hasRecording.value || reading || map.value) return;
+watch([arena, revision, () => props.battle.source, readEvents], async ([arenaId]) => {
+  if (reading || map.value || !readEvents.value) return;
   const id = ++request;
   const start = performance.now();
   reading = true;
@@ -96,7 +115,7 @@ watch([arena, revision, () => props.battle.source, view, hasRecording], async ([
     const data = await window.api.getBattleMap(arenaId);
     if (id !== request) { uiEvent('map-view', 'cancel'); return; }
     map.value = data;
-    uiEvent('map-view', data.status === 'ready' ? 'ok' : data.status === 'unavailable' ? 'error' : 'empty', {
+    uiEvent('map-view', data.status === 'ready' || data.status === 'events' ? 'ok' : data.status === 'unavailable' ? 'error' : 'empty', {
       durationMs: Math.round(performance.now() - start), match: arena() === arenaId,
       count: data.status === 'ready' ? data.route.length : undefined,
     });
@@ -218,28 +237,32 @@ const lines = computed(() => {
       <button class="action back" @click="$emit('back')">
         <Icon name="next" class="rotate-180" />{{ $t('Back') }}
       </button>
-      <h2 ref="heading" tabindex="-1" class="section-title">{{ battle.tankName }} · {{ normalizeMapName(battle.mapName) }}</h2>
-      <div v-if="eligible" class="tabs" role="group" :aria-label="$t('Reports')">
+      <img v-if="icons.contour" class="silhouette" :src="icons.contour" alt="" />
+      <h2 ref="heading" tabindex="-1" class="section-title" :title="battleTitle">{{ battleTitle }}</h2>
+      <img v-if="mastery" class="mastery" :src="mastery" :alt="$t(masteryLabel(battle.markOfMastery))"
+        :title="$t(masteryLabel(battle.markOfMastery))" />
+      <div v-if="eligible || canPlay" class="tabs segmented" role="group" :aria-label="$t('Reports')">
         <button :aria-pressed="!coaching && !timeline" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
-        <button :aria-pressed="coaching" @click="switchView('coach')"><Icon name="coach" />{{ $t('Coach report') }}</button>
-        <button v-if="hasRecording" :aria-pressed="timeline" @click="switchView('timeline')"><Icon name="map" />{{ $t('Battle timeline') }}</button>
+        <button v-if="eligible" :aria-pressed="coaching" @click="switchView('coach')"><Icon name="coach" />{{ $t('Coach report') }}</button>
+        <button v-if="hasRecording || canPlay" :aria-pressed="timeline" @click="switchView('timeline')"><Icon name="map" />{{ $t('Battle timeline') }}</button>
       </div>
     </header>
     <div class="body" :class="{ split, coaching }">
       <aside v-show="split">
-        <ReplayContext v-if="!coaching && !timeline && report?.context" :context="report.context" stats-only />
+        <ReplayContext v-if="!coaching && !timeline && report?.context" :context="report.context" :duels="events?.duels" :highlighted="highlighted" stats-only />
         <div v-if="map?.status === 'ready' && (report || error)" v-show="coaching">
           <ReplayMap ref="replayMap" :key="battle.arenaId + ':' + battle.updatedAt" :map="map" :visible="coaching" :prefer-incoming="incomingLesson" @watch="watchEvent" />
         </div>
       </aside>
       <div class="details">
         <ReplayTimeline ref="playback" v-if="map?.status === 'ready'" v-show="timeline" :map="map" :visible="timeline" :key="battle.arenaId + ':' + battle.updatedAt" />
-        <div v-if="timeline && map?.status !== 'ready'" class="map-status py-4" role="status">
+        <RecordingLog v-if="timeline && map?.status === 'events'" :events="map.events" :combat="full ? battle : undefined" :playable="false" />
+        <div v-else-if="timeline && map?.status !== 'ready'" class="map-status py-4" role="status">
           <p>{{ map ? $t(mapMessages[map.status]) : $t('Reading the route and shots from your replay…') }}</p>
           <button v-if="map" class="action" @click="switchView('stats')">{{ $t('Statistics') }} <Icon name="next" /></button>
         </div>
         <template v-if="!timeline">
-          <div class="spread">
+          <div class="spread result">
             <b class="uppercase" :class="battle.result"
               >{{ $t(battleStatus(battle, scan.lastScan || Date.now())) }}
               {{ battle.markOfMastery ? ' · ' + $t(masteryLabel(battle.markOfMastery)) : '' }}</b
@@ -277,6 +300,12 @@ const lines = computed(() => {
             </template>
             <p v-else>{{ $t('This replay has no final result. This can happen when you leave before the battle ends.') }}</p>
           </section>
+          <RecordingLog v-if="events && (!coaching || map?.status === 'events')" :events="events"
+            :combat="full ? battle : undefined" :playable="canPlay" @watch="watchEvent" @highlight="highlighted = $event" />
+          <p v-else-if="readEvents && !coaching && !map" class="note my-4" role="status">{{ $t('Reading event times from the replay…') }}</p>
+          <p v-else-if="readEvents && !coaching && map && map.status !== 'ready'" class="note my-4">
+            {{ $t('No shot or damage times could be verified.') }}
+          </p>
           <section v-if="corrections.length" class="my-4">
             <h4 class="eyebrow mb-2">{{ $t('Report updated since this drill') }}</h4>
             <table class="data-table">
@@ -309,7 +338,7 @@ const lines = computed(() => {
                 <p v-if="report.tips[0]" class="font-bold">{{ $t(report.tips[0]) }}</p>
               </template>
               <p v-if="map?.status === 'ready' && map.partial" class="note mt-2">
-                {{ $t('Your route comes from the replay and the result from the garage. The replay does not confirm who hit you.') }}
+                {{ $t('Your route comes from the replay and the result from the garage. Enemy firing positions are unconfirmed.') }}
               </p>
               <details v-if="opening" class="more">
                 <summary>{{ $t('Your opening route') }}</summary>
@@ -319,7 +348,7 @@ const lines = computed(() => {
                   {{ $t('Show first shot on map') }} <Icon name="next" />
                 </button>
               </details>
-              <ReplayContext v-if="report.context" :context="report.context" :hide-unseen="report.lesson?.topic === 'unseen'" />
+              <ReplayContext v-if="report.context" :context="report.context" :duels="events?.duels" :hide-unseen="report.lesson?.topic === 'unseen'" />
               <details v-if="report.shooting?.length || extra.length" class="more comparisons">
                 <summary>{{ $t('Shooting and comparisons') }}</summary>
                 <CoachShooting :rates="report.shooting" />
@@ -330,15 +359,15 @@ const lines = computed(() => {
             </template>
             <p v-else>{{ $t('Reading the report…') }}</p>
           </section>
-          <dl v-if="!coaching && lines.length" class="battle-stats grid grid-cols-3 gap-3 my-4">
+          <dl v-if="!coaching && lines.length" class="battle-stats grid grid-cols-3 my-4">
             <div
               v-for="[key, value] of lines"
               :key="key"
-              class="border-t border-line pt-1"
+              :class="{ core: ['Damage', 'Assist', 'Frags'].includes(String(key)) }"
               :title="key === 'WNX' ? $t(wnxDescription) : undefined"
             >
               <dt class="note">{{ $t(String(key)) }}</dt>
-              <dd class="font-bold" :class="{ 'text-xl': ['Damage', 'Assist', 'Frags'].includes(String(key)) }">
+              <dd class="font-bold">
                 <WnxValue v-if="key === 'WNX'" :value="battle.wnx" :fallback="battle.wnxFallback" :estimated="battle.statsEstimated" />
                 <template v-else>{{ typeof value === 'string' ? $t(value) : value }}</template>
               </dd>
@@ -429,6 +458,9 @@ header {
   border-bottom: 1px solid var(--line);
   margin-bottom: 16px;
 }
+.silhouette { width: auto; height: 24px; max-width: 80px; object-fit: contain; background: #d7ddda; border-radius: 3px; }
+.mastery { width: 32px; height: 32px; }
+@media (max-width: 1090px) { .silhouette { display: none; } }
 header h2 { outline: none; margin-right: auto; overflow-wrap: anywhere; }
 .back { padding-left: 0; min-height: 44px; }
 .body { max-width: 800px; margin-inline: auto; }
@@ -439,6 +471,8 @@ header h2 { outline: none; margin-right: auto; overflow-wrap: anywhere; }
 .split.coaching { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); max-width: 1420px; }
 .details, aside { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 951px) {
+  header .tabs { flex: none; flex-wrap: nowrap; }
+  header h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .split.coaching aside { position: sticky; top: var(--top); }
 }
 .map-status { padding: 16px; border-left: 3px solid var(--gold); background: var(--sub); }
@@ -452,11 +486,24 @@ header h2 { outline: none; margin-right: auto; overflow-wrap: anywhere; }
 @media (max-height: 650px) and (min-width: 951px) {
   .battle { --top: 56px; padding-bottom: 4px; }
   header { min-height: 48px; margin-bottom: 8px; }
+  header h2 { font-size: 20px; }
 }
 .more { border-top: 1px solid var(--line); margin-top: 10px; }
 .more summary { color: var(--gold); cursor: pointer; font-weight: bold; padding-block: 10px; }
 .comparison { border-left: 3px solid var(--gold); background: var(--sub); padding: 10px 12px; margin-bottom: 12px; }
-.battle-stats dd { overflow-wrap: anywhere; }
+.result > b { font: 800 24px/1.1 var(--display); }
+.result > span { color: var(--muted); font-size: 13px; }
+.battle-stats {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow: hidden;
+}
+.battle-stats div { padding: 10px clamp(8px, 1.15vw, 18px); }
+.battle-stats div:nth-child(n+4) { border-top: 1px solid var(--line); }
+.battle-stats .core { background: var(--table-head); }
+.battle-stats dd { overflow-wrap: anywhere; font-size: 16px; }
+.core dd { font: 800 clamp(28px, 2.5vw, 40px)/1.2 var(--display); }
 .tabs button { min-height: 44px; }
 @media (max-width: 600px) {
   .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: stretch; }

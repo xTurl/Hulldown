@@ -412,12 +412,12 @@ watch(
                   </p>
                 </details>
               </template>
-              <div v-if="top" class="spotlight spread">
+              <div v-if="top" class="spotlight">
                 <div>
                   <p class="metric-label">
                     {{ week ? $t('Saved highlight') : review?.count === 1 ? $t('Battle review') : $t('Highest damage') }}
                   </p>
-                  <b>{{ top.tankName }} · {{ normalizeMapName(top.mapName) }}</b>
+                  <h3 class="section-title">{{ top.tankName }} · {{ normalizeMapName(top.mapName) }}</h3>
                 </div>
                 <div class="tools">
                   <b class="section-title">{{ number(top.damage) }} {{ $t('dmg') }}</b>
@@ -491,12 +491,13 @@ watch(
   display: grid;
   grid-template-columns: minmax(315px, 0.75fr) minmax(0, 1.4fr);
   align-items: start;
-  gap: clamp(20px, 3vw, 48px);
+  gap: clamp(18px, 2vw, 34px);
 }
 .drill {
   display: grid;
-  background: var(--card);
-  border: 1px solid var(--control);
+  background: linear-gradient(160deg, var(--gold-bg), transparent 28%), var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: clamp(16px, 1.7vw, 28px);
   gap: 14px;
 }
@@ -505,9 +506,12 @@ watch(
   max-height: 175px;
   object-fit: contain;
   margin: auto;
+  background-color: #12171d;
+  border-radius: 8px;
 }
 .drill .target {
-  color: var(--gold);
+  color: var(--fg);
+  font-size: 16px;
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
@@ -523,10 +527,19 @@ watch(
 .summary {
   font-weight: 700;
   font-size: 15px;
-  border-bottom: 1px solid var(--line);
-  padding-block: 4px 14px;
+  padding-block: 6px;
 }
+.evidence :deep(.examples) {
+  border: 1px solid var(--line);
+  padding: var(--panel-pad);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.evidence :deep(.examples > .spread) { margin-bottom: 8px; }
+.evidence :deep(.example:last-child) { border-bottom: 0; }
+.evidence :deep(.example) { min-height: 52px; }
 .active-run {
+  border-radius: 8px;
   width: 100%;
   padding: 10px 16px;
   background: var(--gold-bg);
@@ -536,8 +549,8 @@ watch(
   min-height: 44px;
 }
 .findings {
-  border-block: 1px solid var(--line);
-  padding-block: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
 }
 .findings .field {
   max-width: 100%;
@@ -557,9 +570,31 @@ watch(
   line-height: 1.55;
 }
 .spotlight {
-  background: var(--sub);
-  padding: 14px 18px;
-  border-left: 3px solid var(--gold);
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: var(--panel-pad);
+}
+.spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('../assets/convoy.webp') right 77% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent 40%, black 89%);
+  border-radius: inherit;
+  z-index: -1;
+}
+.spotlight .metric-label { color: var(--gold); }
+.spotlight h3 { margin: 6px 0 12px; }
+.spotlight .tools { gap: 8px 16px; }
+.spotlight .btn {
+  background: var(--card);
+  margin-left: auto;
+}
+@media (max-width: 1180px) {
+  .spotlight::before { mask-image: linear-gradient(90deg, transparent 62%, black); }
 }
 .notes,
 .breakdown {

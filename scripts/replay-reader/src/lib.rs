@@ -3,6 +3,10 @@
 use std::collections::BTreeMap;
 use wot_replay_parser::ReplayParser;
 
+mod ammunition;
+mod minimap;
+mod shot_results;
+
 #[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub fn reserve(len: usize) -> *mut u8 {
     if len == 0 || len > 16 * 1024 * 1024 {
@@ -19,6 +23,10 @@ fn word(bytes: &[u8], i: usize) -> u32 {
 type Tracks = BTreeMap<u32, Vec<[f32; 3]>>;
 type Bearings = BTreeMap<u32, Vec<Option<u16>>>;
 type Health = BTreeMap<u32, Vec<(f32, Option<i16>)>>;
+
+// Two nominal 100 ms ticks can arrive slightly early. A strict 200 ms
+// cutoff drops real updates and creates false losses of enemy contact.
+const ENEMY_INTERVAL: f32 = 0.18;
 
 // PC 2.3/2.4 vehicle creation. Read only the fixed-width prefix through
 // property 14 (health). An unknown layout invalidates the previous sighting.
@@ -138,6 +146,9 @@ pub unsafe fn read(
     }
     let mut positions = Vec::new();
     let mut shots = Vec::new();
+    let mut ammo = Vec::new();
+    let mut incoming = ammunition::Incoming::default();
+    let mut results = shot_results::ShotResults::default();
     let mut fired = Vec::new();
     let mut hp = Vec::new();
     let mut latest = BTreeMap::new();
@@ -153,6 +164,7 @@ pub unsafe fn read(
     };
     let mut contact_count = 0;
     let mut ally_count = 0;
+    let mut minimap = minimap::Minimap::default();
     let mut health = Health::new();
     let mut health_count = 0;
     let mut guns: BTreeMap<u32, Gun> = contacts
@@ -176,6 +188,11 @@ pub unsafe fn read(
             continue;
         }
         let b = packet.payload();
+        match packet.packet_type() {
+            50 if t <= 0.0 => minimap.init(b, own, &teammates, &contacts),
+            55 if t >= 0.0 => minimap.update(t, b),
+            _ => {}
+        }
         // Allies often enter during the countdown. Keep changes separate
         // from position sampling so a hit takes effect at its exact time.
         if let Some((id, value)) = health_event(packet.packet_type(), b) {
@@ -192,6 +209,9 @@ pub unsafe fn read(
             continue;
         }
         let f = |i| f32::from_bits(word(b, i));
+        if packet.packet_type() == 8 {
+            results.observe(t, own, b);
+        }
         // PC 2.3 and 2.4. Keep the high-frequency route only for the player.
         match (packet.packet_type(), b.len()) {
             (7, 14) if word(b, 4) == 13 && word(b, 8) == 2 => {
@@ -220,8 +240,14 @@ pub unsafe fn read(
                 // the optional layer on overflow without losing the route.
                 let point = [t, f(8), f(16)];
                 let angle = guns.get_mut(&id).and_then(|g| g.bearing(point, f(32)));
-                if sample(&mut contacts, &mut contact_count, 48000, 0.2, id, point)
-                    || sample(&mut teammates, &mut ally_count, 32000, 0.4, id, point)
+                if sample(
+                    &mut contacts,
+                    &mut contact_count,
+                    48000,
+                    ENEMY_INTERVAL,
+                    id,
+                    point,
+                ) || sample(&mut teammates, &mut ally_count, 32000, 0.4, id, point)
                 {
                     bearings.entry(id).or_default().push(angle);
                 }
@@ -237,6 +263,8 @@ pub unsafe fn read(
                 if shots.len() >= 2048 {
                     return 0;
                 }
+                results.fire(t, shots.len(), b);
+                ammo.push(ammunition::tracer(b));
                 shots.push([t, f(28), f(32), f(36), f(40), f(44), f(48)]);
             }
             (8, 22) if word(b, 0) == own && word(b, 4) == 4 && word(b, 8) == 10 => {
@@ -245,7 +273,11 @@ pub unsafe fn read(
                 }
                 let old = (word(b, 12) >> 16) as i16;
                 let new = word(b, 12) as i16;
-                hp.push((t, old, new.max(0), word(b, 16), b[20]));
+                hp.push((t, old, new, word(b, 16), b[20], None));
+            }
+            // Splash can explain a loss, but never counts as a direct hit.
+            (8, 35) if word(b, 0) == own && word(b, 4) == 7 && word(b, 8) == 23 => {
+                incoming.hit(t, word(b, 12), word(b, 29), ammunition::explosion(b[28]));
             }
             // Direct impact on the recording tank. Explosions use a different method.
             (8, 46 | 62)
@@ -254,7 +286,13 @@ pub unsafe fn read(
                 if impacts.len() >= 2048 {
                     complete = false;
                 } else {
-                    impacts.push((t, word(b, 12)));
+                    let source = word(b, 12);
+                    let damage = word(b, b.len() - 11);
+                    let kind = ammunition::direct(b);
+                    incoming.hit(t, source, damage, kind);
+                    let points = shot_results::zero_points(b);
+                    let zero_ammo = if damage == 0 { kind } else { None };
+                    impacts.push((t, source, points, zero_ammo));
                 }
             }
             (8, 62) if word(b, 4) == 37 && word(b, 8) == 50 && word(b, 12) != own => {
@@ -274,48 +312,80 @@ pub unsafe fn read(
         complete
             && impacts
                 .iter()
-                .any(|(t, source)| id == source && (0.0..=4.0).contains(&(t - ray[0])))
+                .any(|(t, source, _, _)| id == source && (0.0..=4.0).contains(&(t - ray[0])))
     });
     if !complete {
         impacts.clear();
     }
     bearings.retain(|id, _| *id == 0 || contacts.contains_key(id) || teammates.contains_key(id));
     health.retain(|id, _| contacts.contains_key(id) || teammates.contains_key(id));
+    let (mut remote, mut inactive) = minimap.finish();
+    remote.retain(|id, _| teammates.contains_key(id) || contacts.contains_key(id));
+    inactive.retain(|id, _| contacts.contains_key(id));
+    let endpoints = results.endpoints();
+    let results = results.finish();
+    incoming.attach(&mut hp);
     let encode = |enemies: &Tracks,
                   allies: &Tracks,
                   angles: Option<&Bearings>,
-                  hp_tracks: Option<&Health>| {
+                  hp_tracks: Option<&Health>,
+                  map_updates: Option<&minimap::Updates>| {
         serde_json::to_vec(&(
-            &positions, &shots, &fired, &hp, &impacts, &launches, enemies, allies, angles,
+            &positions,
+            &shots,
+            &fired,
+            &hp,
+            &impacts,
+            &launches,
+            enemies,
+            allies,
+            angles,
             hp_tracks,
+            map_updates,
+            map_updates.map(|_| &inactive),
+            &results,
+            &ammo,
+            &endpoints,
         ))
     };
-    let Ok(mut result) = encode(&contacts, &teammates, Some(&bearings), Some(&health)) else {
+    let Ok(mut result) = encode(
+        &contacts,
+        &teammates,
+        Some(&bearings),
+        Some(&health),
+        Some(&remote),
+    ) else {
         return 0;
     };
     // Keep the worker's existing 4 MiB output limit even on dense recordings.
     if result.len() > 4 * 1024 * 1024 {
-        let Ok(base) = encode(&contacts, &teammates, Some(&bearings), None) else {
+        let Ok(base) = encode(&contacts, &teammates, Some(&bearings), Some(&health), None) else {
             return 0;
         };
         result = base;
     }
     if result.len() > 4 * 1024 * 1024 {
-        let Ok(base) = encode(&contacts, &teammates, None, None) else {
+        let Ok(base) = encode(&contacts, &teammates, Some(&bearings), None, None) else {
+            return 0;
+        };
+        result = base;
+    }
+    if result.len() > 4 * 1024 * 1024 {
+        let Ok(base) = encode(&contacts, &teammates, None, None, None) else {
             return 0;
         };
         result = base;
     }
     if result.len() > 4 * 1024 * 1024 && !teammates.is_empty() {
         teammates.clear();
-        let Ok(base) = encode(&contacts, &teammates, None, None) else {
+        let Ok(base) = encode(&contacts, &teammates, None, None, None) else {
             return 0;
         };
         result = base;
     }
     if result.len() > 4 * 1024 * 1024 && !contacts.is_empty() {
         contacts.clear();
-        let Ok(base) = encode(&contacts, &teammates, None, None) else {
+        let Ok(base) = encode(&contacts, &teammates, None, None, None) else {
             return 0;
         };
         result = base;
@@ -329,6 +399,26 @@ pub unsafe fn read(
 mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn keeps_early_enemy_updates_without_manufacturing_points_across_gaps() {
+        let mut contacts = tracks(&3u32.to_le_bytes());
+        let mut count = 0;
+        for time in [0., 0.1, 0.195, 0.4, 1.1] {
+            sample(
+                &mut contacts,
+                &mut count,
+                10,
+                ENEMY_INTERVAL,
+                3,
+                [time, 1., 2.],
+            );
+        }
+        assert_eq!(
+            contacts[&3].iter().map(|p| p[0]).collect::<Vec<_>>(),
+            [0., 0.195, 0.4, 1.1]
+        );
+    }
 
     #[test]
     fn reads_health_on_entry_and_resets_unknown_layouts() {

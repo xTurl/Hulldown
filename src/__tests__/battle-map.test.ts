@@ -1,16 +1,17 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { deflateSync } from 'node:zlib';
 import { describe, it, expect } from 'vitest';
-import { analyseRecording, type Recording, type Match } from '../main/services/spatial/analysis';
-import { heightTile, readBounds, vehicleClasses, withMap } from '../main/services/spatial/map-files';
+import { analyseRecording, recordingEvents, type Recording, type Match } from '../main/services/spatial/analysis';
+import { shotEffects } from '../main/services/spatial/shot-effects';
+import { heightTile, readBounds, vehicleLookups, withMap } from '../main/services/spatial/map-files';
 import { detailedMap, minimap } from '../main/services/spatial/minimap';
 import { startingTeams } from '../main/services/replay-evidence';
 import { readBattleMap } from '../main/services/spatial/read';
 import { focusShot, openingReturn, positionContext } from '../shared/utils/firing-position';
 import { indexedReplay, scanReplays } from '../main/services/replay-parser';
 import { BLOCK0_NORMAL, BLOCK1_WIN, buildReplayBuffer } from './replay-fixture';
+import { packedXml, terrainTile } from './game-package-fixture';
 
 const match: Match = {
   accountId: 112233, arenaId: '1234567890123456789', region: 'EU', playedAt: new Date(2026, 9, 15, 11, 12).getTime(),
@@ -124,6 +125,24 @@ describe('post-battle map', () => {
 });
 
 describe('early return to the garage', () => {
+  it('can show recorded shot and HP times independently of final totals or map coordinates', () => {
+    const data = recording();
+    const events = recordingEvents(data, { playerMaxHp: 800 });
+    expect(events.shots).toEqual([{ time: 1 }, { time: 3 }]);
+    expect(events.losses).toEqual([
+      { time: .5, lost: 100 }, { time: 2, lost: 200 }, { time: 3.1, lost: 100 },
+      { time: 7, lost: 25 }, { time: 7.1, lost: 25 },
+    ]);
+    expect(recordingEvents(data, { playerMaxHp: 801 })).toEqual({ shots: [{ time: 1 }, { time: 3 }], losses: [] });
+    data[2][0] = 4;
+    expect(recordingEvents(data, { playerMaxHp: 800 })).toEqual({ shots: [], losses: events.losses });
+    data[2] = [];
+    data[3][2][1] = 490;
+    expect(recordingEvents(data, { playerMaxHp: 800 })).toEqual({ shots: [{ time: 1 }, { time: 3 }], losses: [] });
+    data[1][1][0] = 30;
+    expect(recordingEvents(data, { playerMaxHp: 800 })).toEqual({ shots: [], losses: [] });
+  });
+
   const garage = { mapName: BLOCK0_NORMAL.mapDisplayName, battleType: 'Standard', survived: false };
   const vehicles = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, {
     name: i === 0 ? BLOCK0_NORMAL.playerName : 'PrivateName' + i,
@@ -131,6 +150,208 @@ describe('early return to the garage', () => {
   }]));
   const setup = { ...BLOCK0_NORMAL, playerVehicle: 'usa-test', dateTime: '15.10.2026 11:12:00', vehicles,
     mapName: '01_test', battleType: 1, clientVersionFromExe: '99.0.0' };
+
+  it('uses the original shot index for hits, including zero damage, with no route or final report', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[12] = [[1, 16, 0], [0, 17, 450]];
+    const events = recordingEvents(data, teams);
+    expect(events.shots).toEqual([
+      { time: 1, target: { name: 'Sample', dealt: 450 } },
+      { time: 3, target: { name: 'Sample', dealt: 0 } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('PrivateName');
+    data[12] = [[1, 16, 250], [0, 16, 551]];
+    expect(recordingEvents(data, teams).shots.every(s => !s.target)).toBe(true);
+    data[12] = [[0, 16, 100], [0, 17, 200]];
+    expect(recordingEvents(data, teams).shots).toEqual([{ time: 1 }, { time: 3 }]);
+    data[12] = [[0, 2, 400], [1, 999, 300]];
+    expect(recordingEvents(data, teams).shots.every(s => !s.target)).toBe(true);
+  });
+
+  it('keeps shell types aligned with original shots independently of target evidence', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[12] = [[1, 16, 0, [[[1, 2]], null]]];
+    data[13] = ['AP', 'APCR'];
+    const shots = () => recordingEvents(data, teams).shots;
+    expect(shots()).toEqual([
+      { time: 1, ammo: 'AP' },
+      { time: 3, ammo: 'APCR', target: { name: 'Sample', dealt: 0, effects: ['ricochet'] } },
+    ]);
+    data[13] = ['HEAT', 'unknown'];
+    expect(shots().map(s => s.ammo)).toEqual(['HEAT', undefined]);
+    data[13] = ['HE'];
+    expect(shots().map(s => s.ammo)).toEqual([undefined, undefined]);
+    expect(shots()[1].target?.effects).toEqual(['ricochet']);
+  });
+
+  it('links surface impacts to original shots without assigning a target or zero damage', () => {
+    const data = recording();
+    data[13] = ['AP', 'HE'];
+    data[14] = [[1, [5, [25, 12, 100]]], [0, [1, [13, 10, 100]]]];
+    expect(recordingEvents(data).shots).toEqual([
+      { time: 1, ammo: 'AP', outcome: 'ground' },
+      { time: 3, ammo: 'HE', outcome: 'obstacle' },
+    ]);
+    data[14] = [[0, [10, [2, 0, 3]]], [1, [99, [2, 0, 3]]]];
+    expect(recordingEvents(data).shots.map(s => s.outcome)).toEqual(['water', undefined]);
+    data[14] = [[0, [0, [2, NaN, 3]]], [1, [3, [2, 1, 3]]]];
+    expect(recordingEvents(data).shots.map(s => s.outcome)).toEqual([undefined, 'obstacle']);
+    data[14][0][0] = 1;
+    expect(recordingEvents(data).shots.map(s => s.outcome)).toEqual([undefined, undefined]);
+  });
+
+  it('only separates rocky ground and raised stone on a matching terrain build', () => {
+    const data = recording();
+    data[14] = [[0, [2, [10, 10.02, 100]]], [1, [2, [25, 13, 100]]]];
+    const run = (older: boolean) => analyseRecording(data, match, files, older)!.events!.shots.map(s => s.outcome);
+    expect(run(false)).toEqual(['ground', 'obstacle']);
+    expect(run(true)).toEqual(['stone', 'stone']);
+    expect(recordingEvents(data).shots.map(s => s.outcome)).toEqual(['stone', 'stone']);
+    data[14][0] = [0, [2, [10, 10.35, 100]]];
+    expect(run(false)[0]).toBe('stone');
+  });
+
+  it('requires an open tracer, full observation and complete hit accounting for a miss', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[12] = [[1, 16, 0, [[[1, 1]], null]]];
+    data[14] = [[0, null], [1, [0, [1, 2, 3]]]];
+    const full = { ...match, directHitsOnly: 1 };
+    const events = recordingEvents(data, teams, full);
+    expect(events.shots).toEqual([
+      { time: 1, outcome: 'miss' },
+      { time: 3, target: { name: 'Sample', dealt: 0, effects: ['ricochet'] } },
+    ]);
+    for (const result of [undefined, match, { ...full, directHitsOnly: 2 }, { ...full, lifeTime: 4 }]) {
+      expect(recordingEvents(data, teams, result).shots[0].outcome).toBeUndefined();
+    }
+    data[14] = [];
+    expect(recordingEvents(data, teams, full).shots[0].outcome).toBeUndefined();
+  });
+
+  it('separates ammo on simultaneous enemy hits and ignores non-shell HP losses and unknown codes', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[3] = [[1, 800, 700, 16, 0, 'HEAT'], [2, 700, 600, 17, 0, 'HE'], [3, 600, 500, 17, 2, 'HE'],
+      [4, 500, 400, 16, 0, 'unknown'], [5, 400, 350, 2, 0, 'AP']];
+    data[4] = [[1, 17, [[3, 1]], 'APCR'], [1, 16, null, null], [2, 16, [[1, 2]], 'AP'], [3, 17, [[0, 0]], 'unknown']];
+    for (const result of [undefined, match]) {
+      const events = recordingEvents(data, teams, result);
+      expect(events.losses.map(l => l.ammo)).toEqual(['HEAT', 'HE', undefined, undefined, undefined]);
+      expect(events.zeroHits?.map(h => h.ammo)).toEqual(['APCR', 'AP', undefined]);
+      expect(events.zeroHits?.[2].effects).toEqual(['chassisHit']);
+    }
+    const map = analyseRecording(data, match, files, false, undefined, undefined, teams, { survived: true })!;
+    expect(map.incoming).toHaveLength(1);
+    expect(map.incoming[0]).toMatchObject({ time: 1, lossIndex: 0, lost: 100 });
+    expect(map.events?.losses[0].ammo).toBe('HEAT');
+  });
+
+  it('records enemy impacts even with no HP losses, using the player’s suspension and no outgoing module flags', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    teams.enemies.get(16)!.wheeled = false;
+    data[3] = [];
+    data[4] = [[3, 16, [[0, 0], [3, 1]]], [1.1, 16, [[1, 2]]], [1.1, 16, [[3, 3]]],
+      [2, 2, [[3, 2]]], [2, 99, [[1, 0]]], [2, 16, null], [2, 16], [2, 16, []], [2, 16, [[99, 2]]],
+      [-1, 16, [[3, 2]]], [12, 16, [[3, 2]]]];
+    data[12] = [[1, 16, 0, [[[3, 1]], 0x100d20]]];
+    const events = recordingEvents(data, { ...teams, playerWheeled: true });
+    expect(events.shots[1].target?.effects).toEqual(['blocked', 'trackDamaged']);
+    expect(events.losses).toEqual([]);
+    expect(events.zeroHits).toEqual([
+      { time: 1.1, attacker: { name: 'Sample' }, effects: ['ricochet'] },
+      { time: 1.1, attacker: { name: 'Sample' }, effects: ['blocked', 'gunHit'] },
+      { time: 3, attacker: { name: 'Sample' }, effects: ['blocked', 'wheelHit'] },
+    ]);
+    expect(recordingEvents(data, teams).zeroHits?.at(-1)?.effects).toEqual(['blocked', 'chassisHit']);
+    expect(recordingEvents(data, teams, match).zeroHits).toBeUndefined();
+    expect(JSON.stringify(events)).not.toContain('PrivateName');
+  });
+
+  it('cuts enemy zero hits at destruction while retaining a simultaneous hit from another tank', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[3] = [[4, 800, 0, 17, 0]];
+    data[4] = [[4, 17, null], [4, 16, [[2, 1]]], [4.1, 16, [[3, 1]]]];
+    const events = analyseRecording(data, undefined, files, false, undefined, undefined, teams)!.events!;
+    expect(events.zeroHits).toEqual([{ time: 4, attacker: { name: 'Sample' }, effects: ['deflected'] }]);
+    expect(events.losses).toEqual([{ time: 4, lost: 800, attacker: { name: 'Sample' } }]);
+    data[3][0][1] = 799;
+    expect(recordingEvents(data, teams).zeroHits).toBeUndefined();
+  });
+
+  it('checks individual models and amounts against the final duels without distributing aggregate damage', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, match.lifeTime)!;
+    const data = recording();
+    data[3] = [[2, 800, 700, 16, 0], [4, 700, 350, 17, 2]];
+    data[12] = [[1, 16, 200]];
+    const duel = { key: 'usa:A1_Sample', tankId: 7, incoming: 1, hits: 1, pens: 1, dealt: 300, taken: 100 };
+    const opponents = new Map([[16, duel], [17, { ...duel, taken: 350 }]]);
+    const read = () => analyseRecording(data, match, files, false, opponents, 0, teams)!.events!;
+    expect(read().shots).toEqual([{ time: 1 }, { time: 3, target: { name: 'Sample', dealt: 200 } }]);
+    expect(read().losses.map(l => l.attacker?.name)).toEqual(['Sample', 'Sample']);
+    duel.dealt = 100;
+    duel.taken = 80;
+    expect(read().shots[1].target).toBeUndefined();
+    expect(read().losses.map(l => l.attacker?.name)).toEqual([undefined, 'Sample']);
+    data[12] = [[1, 16, 0]];
+    duel.hits = 0;
+    expect(read().shots[1].target).toBeUndefined();
+  });
+
+  it('only adds effects to verified zero damage and keeps a result with unfamiliar optional data', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    teams.enemies.get(16)!.wheeled = false;
+    data[12] = [[0, 16, 0, [[[3, 1]], 0x100d20]], [1, 17, 301, [[[3, 1]], null]]];
+    const events = recordingEvents(data, teams);
+    expect(events.shots[0].target).toEqual({ name: 'Sample', dealt: 0, effects: ['blocked', 'trackDamaged'] });
+    expect(events.shots[1].target).toEqual({ name: 'Sample', dealt: 301 });
+    data[12][0][3] = [[[99, 0]], 0x100d20];
+    expect(recordingEvents(data, teams).shots[0].target).toEqual({ name: 'Sample', dealt: 0 });
+    data[12][0][3] = [[], null];
+    expect(recordingEvents(data, teams).shots[0].target?.effects).toBeUndefined();
+  });
+
+  it('distinguishes ricochets and stopped shells, even with multiple impact points', () => {
+    expect(shotEffects([[[1, 1]], null])).toEqual(['ricochet']);
+    expect(shotEffects([[[0, 2], [2, 1]], 0x100060])).toEqual(['deflected']);
+    expect(shotEffects([[[1, 2], [3, 1]], 0x100020])).toEqual(['deflectedBlocked']);
+    expect(shotEffects([[[0, 1], [3, 2]], null])).toEqual(['blocked']);
+    expect(shotEffects([[[3, 3]], 0x100080])).toEqual(['blocked', 'gunHit']);
+    expect(shotEffects([[[5, 1]], 0x101580])).toEqual(['gunDamaged']);
+    expect(shotEffects([[[5, null]], null])).toEqual(['critical']);
+    expect(shotEffects([[[4, null]], null])).toBeUndefined();
+  });
+
+  it('distinguishes hitting the running gear from damaging it, and tracks from wheels', () => {
+    expect(shotEffects([[[0, 0]], 0x100100], false)).toEqual(['trackHit']);
+    expect(shotEffects([[[0, 0]], 0x100100], true)).toEqual(['wheelHit']);
+    expect(shotEffects([[[0, 0]], null])).toEqual(['chassisHit']);
+    expect(shotEffects([[[6, 4]], 0x100d00], true)).toEqual(['wheelDamaged']);
+    expect(shotEffects([[[5, 1]], 0x100d00])).toEqual(['chassisDamaged']);
+    expect(shotEffects([[[5, 1]], 0x100500], false)).toEqual(['moduleDamaged']);
+  });
+
+  it('plays the original packets without a result, cutting the route at zero HP and ignoring wreck updates', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, Infinity)!;
+    const data = recording();
+    data[3] = [[3.1, 800, 600, 16, 0], [4, 600, 0, 16, 0]];
+    data[4] = [[3.1, 16], [4, 16]];
+    data[6] = { 16: [[2, 0, 0], [2.25, 1, 0], [4.5, 10, 0], [4.75, 10, 0]] };
+    const map = analyseRecording(data, undefined, files, false, undefined, undefined, teams)!;
+    expect(map).toMatchObject({ status: 'ready', recordingOnly: true, partial: true, incoming: [],
+      events: { shots: [{ time: 1 }, { time: 3 }], losses: [{ time: 3.1, lost: 200 }, { time: 4, lost: 600 }] } });
+    expect(map.route.at(-1)!.at(-1)!.time).toBe(4);
+    expect(map.contacts![0].samples).toHaveLength(2);
+    expect(map.shots.map(s => s.time)).toEqual([1, 3]);
+    expect(map.shots.every(s => s.ridge == null && s.lost == null)).toBe(true);
+    data[0][0][1] = -900;
+    expect(analyseRecording(data, undefined, files, false, undefined, undefined, teams)).toBeUndefined();
+  });
 
   it('only considers one-block files for matching garage results, including renamed recordings', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hd-garage-map-'));
@@ -148,6 +369,9 @@ describe('early return to the garage', () => {
       expect(lookup('EU', 222)).toBeUndefined();
       expect(indexedReplay(dir, match.accountId, 'EU', match.arenaId)).toBeUndefined();
       expect(readBattleMap(request, module).status).toBe('missing');
+      const partial = { dir, match: { ...request.match, arenaId: 'partial_renamed' }, recordingOnly: garage };
+      expect(readBattleMap(partial, module).status).toBe('unsupported');
+      expect(readBattleMap({ ...partial, match: { ...partial.match, arenaId: 'partial_../renamed' } }, module).status).toBe('missing');
       // Only a matching setup can reach the version check.
       expect(readBattleMap({ ...request, garage }, module).status).toBe('unsupported');
       for (const change of [{ playerID: 0 }, { playerID: 5 }, { serverName: 'NA1' }, { mapDisplayName: 'Other' },
@@ -156,8 +380,28 @@ describe('early return to the garage', () => {
         { vehicles: { ...vehicles, 2: vehicles[16] } }, { vehicles: { ...vehicles, 1: { ...vehicles[1], vehicleType: 'usa:B' } } }]) {
         write(change);
         expect(readBattleMap({ ...request, garage }, module).status).toBe('missing');
+        expect(readBattleMap(partial, module).status).toBe('missing');
       }
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('labels the source of each loss independently of direct impacts and never infers an origin', () => {
+    const { teams } = startingTeams(vehicles, setup.playerName, setup.playerVehicle, match.lifeTime)!;
+    const data = recording();
+    data[3] = [[1.5, 800, 700, 16, 0], [2, 700, 600, 17, 0], [3, 600, 450, 2, 0],
+      [4, 450, 350, 16, 2], [10, 350, 0, 17, 0]];
+    data[4] = [[1.5, 16], [2, 16], [3, 2], [4, 16], [10, 17]];
+    const map = analyseRecording(data, { ...match, damageReceived: 800 }, files, false, undefined, undefined, teams, garage)!;
+    expect(map.events?.shots).toEqual([{ time: 1 }, { time: 3 }]);
+    expect(map.events?.losses).toHaveLength(5);
+    expect(map.events?.losses.map(l => l.attacker?.name)).toEqual(['Sample', 'Sample', undefined, 'Sample', 'Sample']);
+    expect(map.incoming).toEqual([
+      { time: 1.5, lost: 100, x: .406, y: .3, name: 'Sample', lossIndex: 0 },
+      { time: 10, lost: 350, x: .44, y: .3, name: 'Sample', lossIndex: 4 },
+    ]);
+    expect(analyseRecording(data, { ...match, damageReceived: 800 }, files, false, undefined, undefined, teams)?.incoming).toEqual([]);
+    data[4] = [[1.6, 16], [10, 16]];
+    expect(analyseRecording(data, { ...match, damageReceived: 800 }, files, false, undefined, undefined, teams, garage)?.incoming).toEqual([]);
   });
 
   it('checks HP, final loss time and shots against the report, trims wrecks and drops personal identifiers', () => {
@@ -188,29 +432,45 @@ describe('early return to the garage', () => {
 });
 
 describe('local recording boundaries', () => {
-  it('reads one unambiguous class from the installed list and tolerates missing or damaged entries', () => {
-    function list(tags: string) {
-      const field = (name: number, kind: number, value: Buffer) => {
-        const header = Buffer.alloc(12);
-        header.writeUInt16LE(1);
-        header.writeUInt16LE(name, 6);
-        header.writeUInt32LE((kind << 28) + value.length, 8);
-        return Buffer.concat([header, value]);
-      };
-      return Buffer.concat([Buffer.from('EN\xa1b\0Test\0tags\0\0', 'latin1'), field(0, 0, field(1, 1, Buffer.from(tags)))]);
-    }
+  it('uses the vehicle list label and tolerates a missing or invalid local message catalogue', () => {
+    const list = (userString: string) => packedXml({ Test: { userString } });
+    const catalogue = Buffer.concat([Buffer.alloc(44), Buffer.from('Tank\0Model 1\0')]);
+    [0x950412de, 0, 1, 28, 36, 0, 0, 4, 44, 7, 49].forEach((word, i) => catalogue.writeUInt32LE(word, i * 4));
     const reads: string[] = [];
-    const lookup = vehicleClasses(key => {
+    const lookup = (label: string) => vehicleLookups(() => list(label), nation => {
+      reads.push(nation);
+      return catalogue;
+    }).vehicleName;
+    const read = lookup('#gb_vehicles:Tank');
+    expect(read('uk:Test')).toBe('Model 1');
+    expect(read('uk:Test')).toBe('Model 1');
+    expect(lookup('#../gb_vehicles:Tank')('uk:Test')).toBeUndefined();
+    expect(reads).toEqual(['gb']);
+    expect(lookup('#gb_vehicles:Unknown')('uk:Test')).toBeUndefined();
+    catalogue.writeUInt32LE(999, 40);
+    expect(read('uk:Test')).toBeUndefined();
+    expect(vehicleLookups(() => list('#gb_vehicles:Tank'), () => { throw Error('missing'); }).vehicleName('uk:Test')).toBeUndefined();
+  });
+
+  it('reads one unambiguous class from the installed list and tolerates missing or damaged entries', () => {
+    const list = (tags: string) => packedXml({ Test: { tags } });
+    const reads: string[] = [];
+    const { vehicleClass: lookup, vehicleWheeled } = vehicleLookups(key => {
       reads.push(key);
       if (key.includes('/usa/')) return list('HD heavyTank role_HT');
       if (key.includes('/uk/')) return list('SPG AT-SPG');
       if (key.includes('/france/')) return Buffer.alloc(2);
+      if (key.includes('/poland/')) return list('lightTank HD wheeledVehicle');
       throw Error('missing');
     });
     expect(lookup('../usa:Test')).toBeUndefined();
     expect(lookup('usa:Test')).toBe('heavyTank');
     expect(lookup('usa:Test_v2')).toBeUndefined();
     expect(reads).toEqual(['scripts/item_defs/vehicles/usa/list.xml']);
+    expect(vehicleWheeled('usa:Test')).toBe(false);
+    expect(vehicleWheeled('poland:Test')).toBe(true);
+    expect(vehicleWheeled('uk:Test')).toBeUndefined();
+    expect(vehicleWheeled('france:Test')).toBeUndefined();
     for (const key of ['uk:Test', 'france:Test', 'china:Test']) expect(lookup(key)).toBeUndefined();
   });
 
@@ -297,15 +557,7 @@ describe('local recording boundaries', () => {
     expect(() => detailedMap(base, raw, space, arena)).toThrow('Unsupported terrain texture');
   });
   it('reads signed terrain millimetres after the border and enforces the declared height range', () => {
-    const rows = Buffer.alloc(69 * (1 + 69 * 4));
-    rows.writeInt32LE(-1500, 2 * 277 + 1 + 8);
-    const data = deflateSync(rows);
-    const header = Buffer.alloc(77);
-    header.write('hmp'); header.writeUInt32LE(4, 16); header.writeFloatLE(-2, 20);
-    header.write('gnpq', 32); header.writeUInt32BE(13, 44);
-    header.writeUInt32BE(69, 52); header.writeUInt32BE(69, 56); header.writeUInt16BE(0x0806, 60);
-    header.writeUInt32BE(data.length, 69); header.write('IDAT', 73);
-    const raw = Buffer.concat([header, data, Buffer.alloc(4)]);
+    const raw = terrainTile();
     expect(heightTile(raw)(0, 0)).toBe(-1.5);
     raw.writeFloatLE(-1, 20);
     expect(() => heightTile(raw)(0, 0)).toThrow();

@@ -1,20 +1,24 @@
-import type { BattleMap, FiringPosition, MapPoint, VehicleHealth, VehiclePoint } from '../../../shared/types/battle-map';
-import { continuous } from '../../../shared/utils/replay-positions';
-import { formatTankName } from '../../../shared/utils/vehicles';
+import type { BattleMap, FiringPosition, MapPoint, RecordingEvents, VehicleHealth, VehiclePoint } from '../../../shared/types/battle-map';
+import { allyGap, continuous, enemyGap } from '../../../shared/utils/replay-positions';
 import type { Opponents, RecordingTeam, RecordingTeams } from '../replay-evidence';
-import { incomingHits } from './incoming';
+import { incomingHits, recordedTank, zeroDamageHits } from './incoming';
+import { recordedAmmo, shotEffects, type ImpactDetails } from './shot-effects';
+import { attachOutcomes, type ShotEndpoint } from './shot-outcomes';
 import type { Elevation, MapFiles } from './map-files';
 
 export type Position = [time: number, x: number, height: number, z: number];
 type Tracer = [...Position, vx: number, vy: number, vz: number];
-type Health = [time: number, before: number, after: number, attacker?: number, reason?: number];
-type Impact = [time: number, attacker: number];
+type Health = [time: number, before: number, after: number, attacker?: number, reason?: number, ammo?: string | null];
+type Impact = [time: number, attacker: number, zeroPoints?: ImpactDetails[0] | null, zeroAmmo?: string | null];
 export type Launch = [attacker: number, id: number, ricochet: number, tracer: Tracer, gravity: number, observed: Position | null];
 type Observations = Record<number, [time: number, x: number, z: number][]>;
 type Bearings = Record<number, (number | null)[]>;
 type HealthTracks = Record<number, [time: number, hp: number | null][]>;
+type MinimapUpdates = Record<number, [time: number, position: [number, number] | null][]>;
+type ShotResult = [index: number, target: number, dealt: number, details?: ImpactDetails | null];
 export type Recording = [Position[], Tracer[], number[], Health[], Impact[]?, Launch[]?, Observations?, Observations?,
-  (Bearings | null)?, (HealthTracks | null)?];
+  (Bearings | null)?, (HealthTracks | null)?, (MinimapUpdates | null)?, (Record<number, number> | null)?, ShotResult[]?,
+  (string | null)[]?, ShotEndpoint[]?];
 
 export interface Match {
   accountId: number;
@@ -27,6 +31,8 @@ export interface Match {
   duration: number;
   damageReceived: number;
   directFire: boolean;
+  /** Only present with a verified result and no team or splash hits. */
+  directHitsOnly?: number;
 }
 
 // Require a real rise above the vehicle's ground level as well as a screen
@@ -57,16 +63,95 @@ export function ridgeAt(ground: Elevation, position: Position, shot: Tracer): Fi
   return best && { distance: best.distance, height: Math.round(best.height * 10) / 10 };
 }
 
-function healthMatches(hp: Health[], match: Match) {
-  if (!Array.isArray(hp) || hp.some(h => !Array.isArray(h))) return false;
+function recordedDamage(hp: Health[], until: number) {
+  if (!Array.isArray(hp) || hp.some(h => !Array.isArray(h))) return;
   let total = 0;
   for (const [i, [t, before, after]] of hp.entries()) {
     if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before < after || after < 0 ||
-        !Number.isFinite(t) || t < 0 || t > match.lifeTime + 1.5 ||
-        (i && (hp[i - 1][2] !== before || hp[i - 1][0] > t))) return false;
+        !Number.isFinite(t) || t < 0 || t > until ||
+        (i && (hp[i - 1][2] !== before || hp[i - 1][0] > t))) return;
     total += before - after;
   }
-  return total === match.damageReceived;
+  return total;
+}
+
+function validShots(tracers: Tracer[], fired: number[], until: number) {
+  return Array.isArray(tracers) && Array.isArray(fired) && (!fired.length || fired.length === tracers.length) &&
+    tracers.every((row, i) => Array.isArray(row) && row.length === 7 && row.every(Number.isFinite) &&
+      row[0] >= 0 && row[0] <= until && (!i || row[0] >= tracers[i - 1][0]) && Math.hypot(row[4], row[6]) >= 1 &&
+      (!fired.length || (Number.isFinite(fired[i]) && Math.abs(row[0] - fired[i]) <= .25)));
+}
+
+// A result can veto a conflicting attribution, never fill in a missing hit.
+function attachTargets(shots: RecordingEvents['shots'], results?: ShotResult[], enemies?: RecordingTeam, opponents?: Opponents) {
+  if (!enemies || !Array.isArray(results) || results.length > shots.length) return;
+  const seen = new Set<number>();
+  const totals = new Map<number, { hits: number; dealt: number }>();
+  for (const row of results) {
+    if (!Array.isArray(row) || row.length < 3 || row.length > 4 || !row.slice(0, 3).every(Number.isSafeInteger)) return;
+    const [index, id, dealt] = row;
+    if (!shots[index] || seen.has(index) || dealt < 0 || dealt > 32767) return;
+    seen.add(index);
+    const total = totals.get(id) ?? { hits: 0, dealt: 0 };
+    total.hits++;
+    total.dealt += dealt;
+    totals.set(id, total);
+  }
+  for (const [index, id, dealt, details] of results) {
+    const tank = enemies.get(id);
+    const total = totals.get(id)!;
+    const duel = opponents?.get(id);
+    if (!tank || total.dealt > (tank.maxHp ?? 32767) ||
+        (opponents && (!duel || total.hits > duel.hits || total.dealt > duel.dealt))) continue;
+    const effects = dealt === 0 ? shotEffects(details, tank.wheeled, duel?.pens) : undefined;
+    shots[index].target = { ...recordedTank(tank), dealt, ...effects && { effects } };
+  }
+}
+
+// Check the player's projectiles and HP chain independently. A one-block
+// recording can supply both without using any estimated counters.
+export function recordingEvents(recording: Recording, teams?: RecordingTeams, match?: Match, opponents?: Opponents,
+  elevation?: Elevation): RecordingEvents {
+  const [positions, tracers, fired, hp] = recording;
+  const events: RecordingEvents = { shots: [], losses: [] };
+  if (teams?.incomingReport) events.incomingReport = teams.incomingReport;
+  const end = match?.lifeTime ?? positions?.at(-1)?.[0];
+  if (end == null || !Number.isFinite(end) || end < 0 || end > 1800) return events;
+  const damage = recordedDamage(hp, end + 1.5);
+  if (teams?.playerMaxHp && damage != null && (!hp.length || hp[0][1] === teams.playerMaxHp) &&
+      (!match || damage === match.damageReceived)) {
+    const zeroHits = zeroDamageHits(recording, teams, opponents, end + 1.5);
+    if (zeroHits.length) events.zeroHits = zeroHits;
+    const totals = new Map<number, number>();
+    for (const [, before, after, id] of hp) {
+      if (id) totals.set(id, (totals.get(id) ?? 0) + before - after);
+    }
+    for (const [time, before, after, id, reason, ammo] of hp) {
+      if (before === after) continue;
+      const enemy = id && teams.enemies?.get(id);
+      const attacker = id && enemy && (!opponents || opponents.get(id)?.taken === totals.get(id)) ? recordedTank(enemy) : undefined;
+      events.losses.push({ time, lost: before - after, attacker, ...attacker && reason === 0 && recordedAmmo(ammo) });
+    }
+  }
+  if (validShots(tracers, fired, end + 1) && (!match || tracers.length === match.shots)) {
+    // Shell kinds align with original tracers, including shots without a confirmed target.
+    const ammo = recording[13];
+    const aligned = Array.isArray(ammo) && ammo.length === tracers.length;
+    events.shots = tracers.map(([time], i) => ({ time, ...aligned && recordedAmmo(ammo[i]) }));
+    attachTargets(events.shots, recording[12], teams?.enemies, opponents);
+    attachOutcomes(events.shots, recording[14], end, match?.directHitsOnly, elevation);
+  }
+  return events;
+}
+
+// Without a result block, require the recording itself to agree with the
+// saved report. The end of a recording isn't evidence of a destruction.
+export function matchesGarage([, tracers, , hp]: Recording, match: Match, survived: boolean, maxHp?: number) {
+  if (recordedDamage(hp, match.lifeTime + 1.5) !== match.damageReceived ||
+      !Array.isArray(tracers) || tracers.length !== match.shots ||
+      (maxHp && hp.length && hp[0][1] !== maxHp)) return false;
+  const last = hp.at(-1);
+  return survived ? last?.[2] !== 0 : last?.[2] === 0 && Math.abs(last[0] - match.lifeTime) <= 1.5;
 }
 
 // Match by original sample index before dropping out-of-bounds or pre-battle
@@ -108,11 +193,37 @@ function teamHealth(events: HealthTracks[number] | undefined, max: number | unde
   if (readings.some(r => r.hp != null)) return { max, readings: readings.concat(gaps).sort((a, b) => a.time - b.time) };
 }
 
-function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam | undefined, { bounds, vehicleClass }: MapFiles) {
-  const data = recording[layer], bearings = recording[8];
-  if (!data || !team) return;
+// The minimap sends changes, including an explicit reset on loss of contact.
+// Stop at the next change or direct observation. A gap in the detailed track
+// must never revive an earlier minimap position.
+function withMinimap(samples: VehiclePoint[], updates: MinimapUpdates[number] | undefined,
+  { left, top, size }: MapFiles['bounds'], until: number, gap: number) {
+  if (!Array.isArray(updates) || !updates.length || updates.length > 16384) return samples;
+  const merged: VehiclePoint[] = [];
+  let cursor = 0;
+  for (const [i, update] of updates.entries()) {
+    if (!Array.isArray(update) || update.length !== 2) return samples;
+    const [time, coords] = update;
+    if (!Number.isFinite(time) || time < (updates[i - 1]?.[0] ?? 0)) return samples;
+    if (time >= until) break;
+    while (cursor < samples.length && samples[cursor].time < time) merged.push(samples[cursor++]);
+    const prev = samples[cursor - 1], next = samples[cursor];
+    if (coords === null || next?.time === time || (prev && next && continuous(prev, next, size, gap))) continue;
+    if (!Array.isArray(coords) || coords.length !== 2 || !coords.every(Number.isInteger)) return samples;
+    const x = (coords[0] - left) / size, y = (top - coords[1]) / size;
+    const minimapUntil = Math.min(until, updates[i + 1]?.[0] ?? Infinity, next?.time ?? Infinity);
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1 && minimapUntil > time) {
+      merged.push({ time, x, y, minimapUntil });
+    }
+  }
+  return merged.concat(samples.slice(cursor));
+}
+
+function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam | undefined, { bounds, vehicleClass }: MapFiles, end: number) {
+  const data = recording[layer], bearings = recording[8], minimap = recording[10];
+  if (!team || (!data && !minimap)) return;
   return Array.from(team, ([id, tank]) => {
-    const track = data[id];
+    const track = data?.[id];
     const valid = Array.isArray(track) && track.every((p, i) => Array.isArray(p) && p.length === 3 &&
       p.every(Number.isFinite) && (!i || p[0] > track[i - 1][0]));
     // Omit observations outside the arena while keeping gaps and later updates.
@@ -126,21 +237,32 @@ function teamPositions(recording: Recording, layer: 6 | 7, team: RecordingTeam |
     const health = teamHealth(recording[9]?.[id], tank.maxHp, samples, bounds.size);
     // A one-block recording can keep sending positions for a wreck. Stop
     // displaying it, without inventing a confirmed death from the roster.
-    const zero = health?.readings.find(r => r.hp === 0);
-    if (zero && tank.tankId == null) {
-      while (samples.length && samples.at(-1)!.time >= zero.time) samples.pop();
-    }
-    const contact = { name: formatTankName(tank.key), tankId: tank.tankId, samples, ...tankType && { tankType },
+    const zero = tank.tankId == null ? health?.readings.find(r => r.hp === 0)?.time : undefined;
+    const inactive = layer === 6 ? recording[11]?.[id] : undefined;
+    const stop = Math.min(zero ?? Infinity,
+      inactive != null && Number.isFinite(inactive) && inactive >= 0 ? inactive : Infinity);
+    const trackEnd = Math.min(tank.until, stop, end);
+    while (samples.length && samples.at(-1)!.time >= trackEnd) samples.pop();
+    const positions = withMinimap(samples, minimap?.[id], bounds, trackEnd, layer === 7 ? allyGap : enemyGap);
+    const contact = { ...recordedTank(tank), samples: positions, ...tankType && { tankType },
+      ...layer === 6 && stop < Infinity && { inactiveAt: stop },
       ...health && { health }, ...tank.platoon && { platoon: true } };
     return tank.destroyedAt == null ? contact : { ...contact, destroyedAt: tank.destroyedAt };
   });
 }
 
-export function analyseRecording(recording: Recording, match: Match, map: MapFiles, olderMap: boolean,
+export function analyseRecording(recording: Recording, match: Match | undefined, map: MapFiles, olderMap: boolean,
   opponents?: Opponents, unseen?: number, teams?: RecordingTeams, garage?: { survived: boolean }): BattleMap | undefined {
   if (!Array.isArray(recording)) return;
   const [positions, tracers, fired, hp] = recording;
   if (!Array.isArray(positions) || positions.some(p => !Array.isArray(p) || p.length !== 4 || !p.every(Number.isFinite))) return;
+  const max = teams?.playerMaxHp;
+  const events = recordingEvents(recording, teams, match, opponents, olderMap ? undefined : map.elevation);
+  // Use only the recording for a pending battle. Packets can continue to
+  // describe the wreck after the player's HP reaches zero.
+  const lastHp = events.losses.length ? hp.at(-1) : undefined;
+  const until = match?.lifeTime ?? (lastHp?.[2] === 0 ? lastHp[0] : positions.at(-1)?.[0]);
+  if (until == null || until < 0 || until > 1800) return;
   const { bounds: { left, top, size }, background, zoomBackground, elevation } = map;
   const point = (p: Position): MapPoint => ({ x: (p[1] - left) / size, y: (top - p[3]) / size });
   const bearings = recording[8];
@@ -150,7 +272,8 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
   let last: Position | undefined;
   let tail: VehiclePoint | undefined;
   for (const [index, p] of positions.entries()) {
-    if (p[0] < 0 || p[0] > match.lifeTime + 1) continue;
+    if (p[0] < 0 || p[0] > until + 1) continue;
+    if (!match && previous && previous[0] >= until) break;
     samples.push(p);
     if (previous && p[0] < previous[0]) return;
     const { x, y } = point(p);
@@ -171,51 +294,42 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
     }
     previous = p;
   }
-  if (samples.length < 2 || samples[0][0] > 2 || samples.at(-1)![0] < match.lifeTime - 2) return;
+  if (samples.length < 2 || samples[0][0] > 2 || samples.at(-1)![0] < until - 2) return;
   if (tail) route.at(-1)!.push(tail);
-  const knownHp = healthMatches(hp, match);
-  // Without a result block, require the recording itself to agree with the
-  // saved report. The end of a recording isn't evidence of a destruction.
-  const max = teams?.playerMaxHp;
-  if (garage) {
-    if (!knownHp || !Array.isArray(tracers) || tracers.length !== match.shots ||
-        (max && hp.length && hp[0][1] !== max)) return;
-    const last = hp.at(-1);
-    if (garage.survived ? last?.[2] === 0 : last?.[2] !== 0 || Math.abs(last[0] - match.lifeTime) > 1.5) return;
-  }
-  const incoming = knownHp && opponents
-    ? incomingHits(recording, samples, opponents, match.damageReceived, unseen, point, olderMap ? undefined : map.rocks)
+  if (garage && (!match || !matchesGarage(recording, match, garage.survived, max))) return;
+  const knownHp = match ? recordedDamage(hp, until + 1.5) === match.damageReceived : !!events.losses.length;
+  const incoming = match && knownHp && (opponents || (garage && teams?.enemies))
+    ? incomingHits(recording, samples, opponents, match.damageReceived, unseen, point, olderMap ? undefined : map.rocks, teams?.enemies)
     : [];
-  const contacts = teamPositions(recording, 6, teams?.enemies, map)?.filter(t => t.samples.length >= 2);
-  const allies = teamPositions(recording, 7, teams?.allies, map);
+  const hasTrack = ({ samples }: { samples: VehiclePoint[] }) => samples.length >= 2 || samples[0]?.minimapUntil != null;
+  const trackEnd = match ? Infinity : until;
+  const contacts = teamPositions(recording, 6, teams?.enemies, map, trackEnd)?.filter(hasTrack);
+  const allies = teamPositions(recording, 7, teams?.allies, map, trackEnd);
   const base: BattleMap = { status: 'ready', size, background, zoomBackground, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
-  if (garage) base.partial = true;
+  if (garage || !match) base.partial = true;
+  if (!match) base.recordingOnly = true;
+  base.events = events;
   if (max && knownHp && (!hp.length || hp[0][1] === max)) {
     base.health = { max, readings: [{ time: 0, hp: max }, ...hp.map(([time, , after]) => ({ time, hp: after }))] };
   }
-  if (allies?.some(t => t.samples.length >= 2)) base.allies = allies;
+  if (allies?.some(hasTrack)) base.allies = allies;
   // No partial lists or invented locations. Some rapid-fire guns do not emit
   // a separate shooting notification, so require a tracer for every shot.
-  if (!Array.isArray(tracers) || tracers.length !== match.shots ||
-      !Array.isArray(fired) || (fired.length && (fired.length !== match.shots || !fired.every(Number.isFinite)))) return base;
+  if (!validShots(tracers, fired, until + 1) || (match && tracers.length !== match.shots)) return base;
   const shots: FiringPosition[] = [];
   let cursor = 0;
   for (const [i, tracer] of tracers.entries()) {
-    if (!Array.isArray(tracer) || tracer.length !== 7) return base;
     const [time, x, , z, vx, , vz] = tracer;
-    if (!tracer.every(Number.isFinite) || time < 0 || time > match.lifeTime + 1 ||
-        (i && time < tracers[i - 1][0]) || Math.hypot(vx, vz) < 1 ||
-        (fired.length && Math.abs(time - fired[i]) > .25)) return base;
     while (cursor + 1 < samples.length && samples[cursor + 1][0] <= time) cursor++;
     const p = samples[cursor];
     if (Math.abs(p[0] - time) > .35 || Math.hypot(p[1] - x, p[3] - z) > 10) return base;
     const next = tracers[i + 1]?.[0] ?? Infinity;
-    const until = Math.min(next, time + 4, match.lifeTime + 1);
-    const losses = knownHp && until > time ? hp.filter(([t, before, after]) =>
-      before > after && t > time && t <= until && t < next) : undefined;
+    const windowEnd = Math.min(next, time + 4, until + 1);
+    const losses = match && knownHp && windowEnd > time ? hp.filter(([t, before, after]) =>
+      before > after && t > time && t <= windowEnd && t < next) : undefined;
     const lost = losses?.reduce((sum, [, before, after]) => sum + before - after, 0);
     const lastLoss = losses?.at(-1)?.[0];
-    const movementEnd = lastLoss ?? until;
+    const movementEnd = lastLoss ?? windowEnd;
     let far = 0, end = p[0];
     for (let j = cursor + 1; j < samples.length && samples[j][0] <= movementEnd; j++) {
       const [t, px, , pz] = samples[j];
@@ -223,7 +337,7 @@ export function analyseRecording(recording: Recording, match: Match, map: MapFil
       end = t;
       far = Math.max(far, Math.hypot(px - p[1], pz - p[3]));
     }
-    const ridge = elevation && match.directFire && !olderMap ? ridgeAt(elevation, p, tracer) : undefined;
+    const ridge = elevation && match?.directFire && !olderMap ? ridgeAt(elevation, p, tracer) : undefined;
     shots.push({ ...point(p), time, bearing: Math.atan2(vx, vz) * 180 / Math.PI, lost, ridge,
       lossDelay: lastLoss == null ? undefined : lastLoss - time,
       moved: end >= movementEnd - .35 && end >= time + .5 ? far : undefined });

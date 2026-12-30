@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppConfig } from '../../shared/types';
 
 export const languageSchema = z.enum(['en', 'pl']).default('en');
+export const battleIconsArgs = z.tuple([z.string().max(120).regex(/^[a-z]+-[a-zA-Z0-9_-]+$/)]);
 export const setupIconsArgs = z.tuple([]);
 
 export function assertString(value: unknown, name: string): string {

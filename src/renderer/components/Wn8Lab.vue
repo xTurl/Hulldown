@@ -527,8 +527,9 @@ function train() {
   align-items: start;
 }
 .readout {
-  background: var(--card);
-  border: 1px solid var(--control);
+  background: linear-gradient(160deg, var(--gold-bg), transparent 28%), var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: var(--pad);
   display: grid;
   gap: 20px;

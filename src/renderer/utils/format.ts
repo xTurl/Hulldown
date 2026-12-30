@@ -32,5 +32,9 @@ export const signed = (n: number) => n.toLocaleString(locale.value, { signDispla
 export const clock = dateFormatter({ hour: '2-digit', minute: '2-digit' });
 export const date = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' });
 export const duration = (s: number) => (s > 0 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : '—');
+export function replayTime(time: number) {
+  const ticks = Math.round(time * 10);
+  return Math.floor(ticks / 600) + ':' + fixed((ticks % 600) / 10, 1).padStart(4, '0');
+}
 export const wnxDescription =
   'WNX compares damage, assistance, frags and spots with Tomato.gg values for each tank. Wins and defence do not count.';

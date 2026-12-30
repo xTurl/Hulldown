@@ -12,7 +12,7 @@ Hulldown runs these checks locally after the battle. It uses fixed rules and fil
 |---|---|---|
 | **Statistics** | The [folder scan](../src/main/services/replay-scan.ts) reads the map, vehicle, start time and available results from the replay and saves them in SQLite. | How much damage you dealt, assisted and received. When the opponent totals match your personal result, you can also see totals by enemy tank. |
 | **Coach** | A [complete result](../src/main/coach/local-coach.ts) for a single-vehicle Random Battle, plus any verified opponent totals, unseen damage and destruction order. | What went well, one action to try next time and, with enough history, how your damage compares with earlier battles. |
-| **Route and shots** and **Battle timeline** | When you open Coach or the timeline, Hulldown [reopens the original recording](../src/main/services/battle-map.ts), checks it against the saved battle and loads the map from your WoT installation. | Where you drove and fired, when you took direct hits that cost HP, and which vehicles your client recorded nearby. |
+| **Route and shots** and **Battle timeline** | When you open battle details, Hulldown [reopens the original recording](../src/main/services/battle-map.ts), checks it against the saved battle and loads the map from your WoT installation. | Where you drove and fired, when you took direct hits that cost HP, and which vehicles your client recorded nearby. |
 
 If you move a replay, you can still read the saved report. The route and other tanks' positions stay in the original file. A [matching garage report](replay-evidence.md#input-boundaries) can restore a missing result. An estimate from vehicle counters can contribute to session totals but cannot supply a coaching lesson.
 
@@ -42,6 +42,6 @@ Use **With allies** to compare the formation before the loss. Could you still re
 ## Reading the map alongside the numbers
 
 - **A 3–1 flank can still leave you with zero nearby allies.** The flank counts you and two teammates anywhere in the same band of rows or columns. Both teammates can be more than 150 m away.
-- **Enemy positions reflect what your client recorded.** The map cannot tell who spotted a tank. If updates stop, the marker disappears. The tank could still be there.
+- **Enemy positions reflect what your client recorded.** The timeline includes enemies spotted outside draw range when they appear on your minimap. It cannot tell who spotted a tank. Grey markers indicate past sightings. For 15 seconds after losing contact, Coach shows the count separately with a grey plus, flags uncertain odds and avoids suggesting a move towards that position. Only visible enemies can establish a numerical disadvantage.
 - **A hit after your shot can be a coincidence.** Hulldown checks HP losses for up to four seconds after you fire, stopping at your next shot. An incoming direction needs [separate evidence](replay-evidence.md#incoming-fire-and-nearby-rocks) from the shooter's position and projectile. The timing alone cannot identify who fired back.
 - **One warning is a reason to revisit a decision.** [Session coaching](insights.md#heuristics) looks for repeated changes across comparable reports. A ranked comparison needs at least four current and five earlier reports for the same tank and mode. Timeline warnings never count against a five-battle drill.

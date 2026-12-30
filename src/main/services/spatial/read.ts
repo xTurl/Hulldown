@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BattleMapResult } from '../../../shared/types/battle-map';
+import type { BattleMapResult, RecordingEvents } from '../../../shared/types/battle-map';
 import { normalizeMapName } from '../../../shared/utils/mapNames';
-import { battleTypeLabel, replayDate, regionFromServer } from '../replay-parser';
-import { recordingTeams, recordingOpponents, startingTeams, type RecordingTeam } from '../replay-evidence';
-import { analyseRecording, type Match, type Recording } from './analysis';
+import { battleTypeLabel, PENDING_PREFIX, replayDate, regionFromServer } from '../replay-parser';
+import { recordingTeams, recordingOpponents, startingTeams, type RecordingTeam, type RecordingTeams } from '../replay-evidence';
+import { analyseRecording, matchesGarage, recordingEvents, type Match, type Recording } from './analysis';
+import { recordedTank } from './incoming';
 import { withMap } from './map-files';
 
 export interface MapRequest {
@@ -12,6 +13,7 @@ export interface MapRequest {
   filename?: string;
   match: Match;
   garage?: { mapName: string; battleType: string; survived: boolean };
+  recordingOnly?: { mapName: string; battleType: string };
 }
 
 function readSmall(file: string, limit: number) {
@@ -25,8 +27,12 @@ function readSmall(file: string, limit: number) {
   } finally { fs.closeSync(fd); }
 }
 
-function candidates({ dir, filename, match }: MapRequest) {
+function candidates({ dir, filename, match, recordingOnly }: MapRequest) {
   if (filename && path.basename(filename) === filename && filename.endsWith('.wotreplay')) return [filename];
+  if (recordingOnly && match.arenaId.startsWith('partial_') && !match.arenaId.startsWith(PENDING_PREFIX)) {
+    const original = match.arenaId.slice('partial_'.length) + '.wotreplay';
+    return path.basename(original) === original ? [original] : [];
+  }
   // The folder index may still be warming up when opening an old result.
   const pad = (n: number) => String(n).padStart(2, '0');
   const date = new Date(match.playedAt);
@@ -36,12 +42,14 @@ function candidates({ dir, filename, match }: MapRequest) {
 }
 
 function source(request: MapRequest) {
-  const { dir, match, garage } = request;
+  const { dir, match, garage, recordingOnly } = request;
+  const early = recordingOnly ?? garage;
   for (const name of candidates(request)) {
     try {
       const file = readSmall(path.join(dir, name), 16 * 1024 * 1024);
       const blocks = file.readUInt32LE(4);
-      if (blocks !== 2 && !(blocks === 1 && garage)) continue;
+      if (recordingOnly && blocks !== 1) continue;
+      if (blocks !== 2 && !(blocks === 1 && early)) continue;
       const offset = 12 + file.readUInt32LE(8);
       if (offset + 8 >= file.length) continue;
       const header = JSON.parse(file.toString('utf8', 12, offset));
@@ -51,13 +59,13 @@ function source(request: MapRequest) {
           header.battleType !== 1 || typeof header.mapName !== 'string') continue;
       const setup = { file, map: header.mapName, standard: header.gameplayID === 'ctf', version: header.clientVersionFromExe,
         build: header.clientVersionFromXml, resumed: header.playerID === 0 };
-      if (blocks === 1 && garage) {
+      if (blocks === 1 && early) {
         if (setup.resumed || typeof header.mapDisplayName !== 'string' || typeof header.gameplayID !== 'string' ||
-            normalizeMapName(header.mapDisplayName) !== garage.mapName ||
-            battleTypeLabel(header.gameplayID) !== garage.battleType) continue;
-        const roster = startingTeams(header.vehicles, header.playerName, match.tankKey, match.lifeTime);
+            normalizeMapName(header.mapDisplayName) !== early.mapName ||
+            battleTypeLabel(header.gameplayID) !== early.battleType) continue;
+        const roster = startingTeams(header.vehicles, header.playerName, match.tankKey, recordingOnly ? Infinity : match.lifeTime);
         if (!roster) continue;
-        return { ...setup, ...roster, garage, opponents: undefined, unseen: undefined };
+        return { ...setup, ...roster, garage, opponents: undefined, unseen: undefined, directHitsOnly: undefined };
       }
       const end = offset + 4 + file.readUInt32LE(offset);
       if (end + 8 >= file.length) continue;
@@ -81,7 +89,10 @@ function source(request: MapRequest) {
       const report = result.personal[personal[0]];
       const opponents = recordingOpponents(report, match.accountId, result.vehicles, roster);
       const teams = recordingTeams(report, match.accountId, result.vehicles, roster, match.duration, result.players);
-      return { ...setup, id, opponents, teams, unseen: report.damageReceivedFromInvisibles, garage: undefined };
+      const directHitsOnly = teams?.enemies && report.shots === match.shots && report.directTeamHits === 0 &&
+        report.explosionHits === 0 && report.directHits === report.directEnemyHits && (opponents || report.directHits === 0)
+        ? report.directHits as number : undefined;
+      return { ...setup, id, opponents, teams, directHitsOnly, unseen: report.damageReceivedFromInvisibles, garage: undefined };
     } catch { /* a missing or rewritten replay must never replace a report */ }
   }
 }
@@ -112,7 +123,21 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
   const start = wasm.reserve(file.length);
   if (!start) return { status: 'unavailable' };
   new Uint8Array(wasm.memory.buffer, start, file.length).set(file);
-  const packed = wasm.read(start, file.length, id, teamIds(wasm, replay.teams?.enemies, 15), teamIds(wasm, replay.teams?.allies, 14));
+  const teams: RecordingTeams | undefined = replay.teams;
+  // Assign before dropping contacts with no usable positions. A model or
+  // a filtered map marker number cannot distinguish two identical vehicles.
+  let slot = 0;
+  for (const tank of teams?.enemies?.values() ?? []) tank.slot = ++slot;
+  function linkDuels(events?: RecordingEvents) {
+    if (!events || !teams?.enemies || !replay?.opponents) return;
+    const enemies = teams.enemies;
+    if ([...replay.opponents.keys()].some(id => !enemies.has(id))) return;
+    events.duels = Array.from(replay.opponents, ([id, { dealt, taken, hits, pens, incoming }]) => ({
+      ...recordedTank(enemies.get(id)!), dealt, taken, hits, pens, incoming,
+    })).sort((a, b) => b.taken - a.taken || b.dealt - a.dealt);
+  }
+  const match = request.recordingOnly ? undefined : { ...request.match, directHitsOnly: replay.directHitsOnly };
+  const packed = wasm.read(start, file.length, id, teamIds(wasm, teams?.enemies, 15), teamIds(wasm, teams?.allies, 14));
   const length = Number(packed >> 32n);
   if (length <= 0 || length > 4 * 1024 * 1024) return { status: 'unsupported' };
   const recording: Recording = JSON.parse(Buffer.from(wasm.memory.buffer, Number(packed & 0xffffffffn), length).toString('utf8'));
@@ -122,11 +147,34 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
     const tag = /<version>\s*(v\.\d+\.\d+\.\d+\.\d+ #\d+)\s*<\/version>/.exec(installed.toString())?.[1];
     olderMap = !tag || typeof build !== 'string' || !build.endsWith(tag);
   } catch { /* No terrain conclusions across unknown builds. */ }
+  let failure: 'map-missing' | 'unsupported' = 'unsupported';
   try {
-    return withMap(request.dir, map, data => {
-      const result = analyseRecording(recording, request.match, data, olderMap, replay.opponents, replay.unseen, replay.teams, replay.garage);
+    const analysis = withMap(request.dir, map, data => {
+      if (teams) teams.playerWheeled = data.vehicleWheeled?.(request.match.tankKey.replace(/^([a-z]+)-/, '$1:'));
+      for (const team of [teams?.enemies, teams?.allies]) {
+        if (!team) continue;
+        for (const tank of team.values()) {
+          tank.model = data.vehicleName?.(tank.key);
+          if (team === teams?.enemies) tank.wheeled = data.vehicleWheeled?.(tank.key);
+        }
+      }
+      const result = analyseRecording(recording, match,
+        data, olderMap, replay.opponents, replay.unseen, teams, replay.garage);
+      if (result) {
+        result.playerModel = data.vehicleName?.(request.match.tankKey.replace(/^([a-z]+)-/, '$1:'));
+        linkDuels(result.events);
+      }
       if (result && !olderMap && replay.standard && data.bases) result.bases = data.bases;
       return result;
-    }) ?? { status: 'unsupported' };
-  } catch { return { status: 'map-missing' }; }
+    }, nation => readSmall(path.resolve(request.dir, '..', 'res', 'text', 'lc_messages', nation + '_vehicles.mo'), 1024 * 1024));
+    if (analysis) return analysis;
+  } catch { failure = 'map-missing'; }
+  if (request.recordingOnly || !replay.garage || matchesGarage(recording, request.match, replay.garage.survived, teams?.playerMaxHp)) {
+    const events = recordingEvents(recording, teams, match, replay.opponents);
+    if (request.recordingOnly || replay.garage || events.shots.length || events.losses.length || events.zeroHits?.length) {
+      linkDuels(events);
+      return { status: 'events', events };
+    }
+  }
+  return { status: failure };
 }

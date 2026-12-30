@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## v1.16.0
+
+### A new look for Hulldown
+
+- The new orange tank icon opens a redesigned session overview. Check WN8, WNX, damage, assistance and win rate together, then use the chart to find the battles that shaped your results.
+- Switch between damage and assistance. The white mark compares each result with up to 30 previous battles in that tank when history is available. Hover over a bar for a preview or select it to open the report. You can also use the arrow keys and press Enter.
+- The battle log, Monitor, Coach and Trends share the new layout. In Trends, switch metrics to compare sessions or review daily earnings.
+
+### Battle reports and replay maps
+
+- Open **Statistics → Recorded events** to review your shots alongside incoming hits and HP losses. Filter by outcome and check shell types, ricochets and hits for zero damage where the recording provides enough detail.
+- Select an event to jump to that moment on the timeline when playback is available. You can inspect recorded events even when the map cannot open.
+- **Legend and layers** lets you control what appears on the map. Last known enemy positions include a timer. Minimap sightings can fill gaps beyond draw range and are marked separately from detailed positions.
+
+### Equipment, crew and field modifications
+
+- Look up 702 Tier VI–X vehicles offline, including tanks you have never played. The catalogue combines 30 individually reviewed guides with role suggestions for 672 more vehicles.
+- Compare equipment and crew training plans. Where available, the equipment comparison includes battle counts and averages from the 30 December 2026 snapshot of Tomato.gg EU data.
+- Open **Field modifications** to preview the bonuses and penalties of each choice alongside the standard bonuses. Your selections are a preview and do not change your tank in World of Tanks.
+
 ## v1.15.0
 
 ### Equipment and crew

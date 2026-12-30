@@ -108,6 +108,39 @@ export async function checkViews(folder, mode, fromBaseline) {
     await wait(path, () => location.hash === '#' + path && find('main h2')?.textContent.trim() === heading);
   }
   await visit('/tanks', 'Tanks');
+  async function openGuide(picker, name) {
+    const input = find(picker + ' input');
+    input.value = name;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await click(picker + ' [role="option"]');
+  }
+  await openGuide('.field-picker', 'belier');
+  await wait('offline field guide', () => location.hash === '#/tanks/70209?tab=fm'
+    && document.querySelectorAll('.field-guide .pair button[aria-pressed=true]').length === 5);
+  const lastPair = '.field-guide .pair:last-child button';
+  await click(lastPair + ':last-child');
+  await wait('alternative field modification', () => find(lastPair + ':last-child').getAttribute('aria-pressed') === 'true'
+    && find('.field-guide .group:last-child dd')?.textContent === '-2 km/h');
+  await click(lastPair + ':last-child');
+  await wait('skip a pair', () => document.querySelectorAll('.field-guide .group').length === 4);
+  await click('.detail .tabs button:nth-child(3)');
+  await wait('equipment for the same tank', () => find('.guide') && !find('.field-guide'));
+  await click('.detail .tabs button:nth-child(4)');
+  await wait('field preview survives a tab change', () => document.querySelectorAll('.field-guide .group').length === 4
+    && !find(lastPair + '[aria-pressed=true]'));
+  await click('.field-guide .legend button');
+  await wait('restore field modifications', () => find(lastPair)?.getAttribute('aria-pressed') === 'true');
+  await visit('/tanks', 'Tanks');
+  await openGuide('.guide-picker', 'belier');
+  await wait('offline role suggestions', () => location.hash === '#/tanks/70209?tab=setup'
+    && document.querySelectorAll('.guide li').length === 6 && document.querySelectorAll('.guide .bonus').length === 2
+    && find('.guide')?.textContent.includes('Role suggestions') && document.querySelectorAll('.guide .sample').length === 2
+    && find('.guide .review')?.textContent.includes('Tomato.gg'));
+  await visit('/tanks', 'Tanks');
+  await openGuide('.guide-picker', 'is-7');
+  await wait('offline equipment and crew guide', () => location.hash === '#/tanks/7169?tab=setup'
+    && document.querySelectorAll('.guide .sample').length === 2 && find('.guide .matrix .bonus'));
+  await visit('/tanks', 'Tanks');
   await visit('/compare', 'Compare WG careers');
   await visit('/analytics', 'Trends');
   await visit('/coach', 'Coach');
@@ -194,7 +227,8 @@ export async function checkSessionScan(partial, fromBaseline) {
   await wait('Lakeville analysis', () => find('[data-battle-report] h2')?.textContent.includes('Lakeville') &&
     find('[data-battle-report] .coach-report')?.innerText.includes('You destroyed Demo 16'));
   find('[data-battle-report] button.back').click();
-  await wait('Lakeville analysis closed', () => !find('[data-battle-report]'));
+  await wait('return focus to Lakeville coach', () => !find('[data-battle-report]') &&
+    document.activeElement === lake()?.querySelector('button.coach'));
   if (fromBaseline) return;
   find('th[data-field="wnx"] button').click();
   await wait('WNX sort', () => find('th[data-field="wnx"][aria-sort="descending"]') && find('main [aria-busy="false"]'));
@@ -204,10 +238,16 @@ export async function checkSessionScan(partial, fromBaseline) {
   first.focus();
   second.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 }));
   if (document.activeElement !== first) throw new Error('Hover moved keyboard selection');
+  const previewMatches = map => find('.chart .preview')?.innerText.includes(map)
+    && find('[aria-label="Battle log"] tr.related')?.innerText.includes(map);
+  await wait('chart preview and battle row follow keyboard focus', () => previewMatches('Mines'));
   first.click();
   await wait('selected report', () => find('[data-battle-report] h2')?.textContent.includes('Mines'));
   find('[data-battle-report] button.back').click();
-  await wait('return to chart', () => !find('[data-battle-report]'));
+  await wait('return to the selected bar', () => !find('[data-battle-report]') && document.activeElement === first);
+  first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await wait('navigate from the restored bar', () => document.activeElement === second);
+  await wait('preview and log select the next battle', () => previewMatches('Lakeville'));
   second.click();
   await wait('upgraded report', () => find('[data-battle-report] h2')?.textContent.includes('Lakeville'));
   find('[data-battle-report] button.back').click();
