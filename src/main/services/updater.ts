@@ -8,8 +8,12 @@ import type { UpdateInfo } from '../../shared/types';
 
 export function matchesBuild(name: string, platform = process.platform, arch = process.arch, version?: string) {
   if (platform === 'win32') return arch === 'x64' && name.toLowerCase() === 'hulldown-setup.exe';
-  if (platform === 'linux' && version) return name === `hulldown-linux-${arch}-${version}.zip`;
-  if (platform === 'linux' || platform === 'darwin')
+  if (platform === 'linux') {
+    const extension = process.env.APPIMAGE ? 'AppImage' : 'zip';
+    const prefix = `hulldown-linux-${arch}-`;
+    return version ? name === `${prefix}${version}.${extension}` : name.startsWith(prefix) && name.endsWith(`.${extension}`);
+  }
+  if (platform === 'darwin')
     return name.toLowerCase().includes(`-${platform}-${arch}-`) && name.endsWith('.zip');
   return false;
 }

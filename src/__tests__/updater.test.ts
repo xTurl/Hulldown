@@ -13,13 +13,15 @@ const repo = 'https://github.com/xTurl/Hulldown-releases/releases';
 const releaseUrl = repo + '/tag/v1.12.10';
 const asset = (name: string) => ({ name, browser_download_url: repo + '/download/v1.12.10/' + name });
 const linux = asset('hulldown-linux-x64-1.12.10.zip');
+const appImage = asset('hulldown-linux-x64-1.12.10.AppImage');
 const windows = asset('Hulldown-Setup.exe');
 const release = { tag_name: 'v1.12.10', html_url: releaseUrl,
   assets: [asset('SHA256SUMS'), asset('hulldown-linux-arm64-1.12.10.zip'),
-    asset('Other-Setup.exe'), asset('hulldown-linux-x64-1.12.2.zip'), windows, linux] };
+    asset('Other-Setup.exe'), asset('hulldown-linux-x64-1.12.2.zip'), windows, appImage, linux] };
 
 beforeEach(() => {
   vi.stubEnv('HULLDOWN_FAKE_UPDATE', undefined);
+  vi.stubEnv('APPIMAGE', undefined);
   app.isPackaged = true;
   get.mockReset();
   diag.mockClear();
@@ -52,6 +54,16 @@ it.each([
   expect(get).toHaveBeenCalledWith(expect.objectContaining({
     hostname: 'api.github.com', path: '/repos/xTurl/Hulldown-releases/releases/latest',
   }), expect.any(Function));
+});
+
+it('keeps AppImage users on the same format or links to the release if it is missing', async () => {
+  vi.stubEnv('APPIMAGE', '/home/test/Applications/Hulldown.AppImage');
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' }, arch: { value: 'x64' } }));
+  const other = [linux, asset('hulldown-linux-arm64-1.12.10.AppImage'), asset('hulldown-linux-x64-1.12.2.AppImage')];
+  respond(JSON.stringify({ ...release, assets: [...other, appImage] }));
+  await expect(checkForUpdates()).resolves.toMatchObject({ downloadUrl: appImage.browser_download_url });
+  respond(JSON.stringify({ ...release, assets: other }));
+  await expect(checkForUpdates()).resolves.toMatchObject({ downloadUrl: null, releaseUrl });
 });
 
 it.each(['v1.12.2', '1.12.1', 'v1.9.9', 'v0.99.99'])('does not propose the same or older release %s', async tag_name => {

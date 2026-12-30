@@ -43,11 +43,19 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           test "$(node -p "require('./windows/installer-version.json').version")" = "$version"
           mkdir release
-          cp windows/Hulldown-Setup.exe "linux/hulldown-linux-x64-$version.zip" release/
-          (cd release && sha256sum Hulldown-Setup.exe *.zip > SHA256SUMS)
+          cp windows/Hulldown-Setup.exe "linux/hulldown-linux-x64-$version.zip" \
+             "linux/hulldown-linux-x64-$version.AppImage" release/
+          (cd release && sha256sum Hulldown-Setup.exe *.zip *.AppImage > SHA256SUMS)
           awk -v heading="## v$version" '$0 == heading { keep=1; next } /^## / { keep=0 } keep' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
-          printf '\n### Installation\n\n- Windows x64 — run Hulldown-Setup.exe.\n- Linux x64 — extract the ZIP, open its folder and run `bash install.sh` for the desktop menu or `./hulldown` for portable use.\n' >> notes.md
+          cat >> notes.md <<'INSTALL'
+
+          ### Installation
+
+          - Windows x64 — run `Hulldown-Setup.exe`.
+          - Linux x64 (AppImage) — allow the file to run as a program and open it. To update, close Hulldown and replace the file.
+          - Linux x64 (ZIP) — extract the ZIP and run `bash install.sh` for the desktop menu or `./hulldown` for portable use.
+          INSTALL
       - name: Publish both systems together
         uses: softprops/action-gh-release@v2
         with:
@@ -57,6 +65,7 @@ jobs:
           name: Hulldown ${{ github.ref_name }}
           files: |
             release/Hulldown-Setup.exe
+            release/hulldown-linux-x64-*.AppImage
             release/hulldown-linux-x64-*.zip
             release/SHA256SUMS
           body_path: notes.md

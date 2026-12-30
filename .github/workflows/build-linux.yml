@@ -38,16 +38,22 @@ jobs:
             npm version minor --no-git-tag-version --ignore-scripts
           fi
       - run: npm run check:release-docs
-      - name: Build and verify Linux ZIP
+      - name: Build and verify Linux ZIP and AppImage
         run: npm run make:linux
         env:
           WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
-      - name: Check desktop menu, installation, replacement and replay history
+      - name: Check desktop menu, ZIP installation, AppImage and replay history
         run: npm run test:linux-install
+      - name: Select the two tested packages
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir "$RUNNER_TEMP/packages"
+          cp "out/make/zip/linux/x64/hulldown-linux-x64-$version.zip" \
+             "out/make/appimage/linux/x64/hulldown-linux-x64-$version.AppImage" "$RUNNER_TEMP/packages/"
       - uses: actions/upload-artifact@v6
         with:
           name: hulldown-linux
-          path: out/make/zip/linux/x64/hulldown-linux-x64-*.zip
+          path: ${{ runner.temp }}/packages/
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
