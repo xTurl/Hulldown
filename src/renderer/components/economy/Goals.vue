@@ -4,6 +4,8 @@ import { storeToRefs } from 'pinia';
 import { useWgAccount } from '../../stores/wgAccount';
 import { useCreditGoals } from '../../stores/creditGoals';
 import { clock, date, number, signed } from '../../utils/format';
+import { estimatePurchase } from '../../utils/wallet';
+import { fieldVehicles } from '../../data/field-vehicles';
 import { tr } from '../../i18n';
 import { color } from './metrics';
 import Icon from '../Icon.vue';
@@ -46,9 +48,9 @@ const preview = computed(() => {
   return { name: name.value.trim() || tr('Credit goal'), target: amount, balance: current };
 });
 const remaining = computed(() => Math.max(0, (focus.value?.target ?? 0) - (plan.value?.balance ?? 0)));
-const estimates = computed(() => plan.value?.earners.map(t => ({
-  ...t, count: Math.ceil(remaining.value * t.battles / t.net),
-})) ?? []);
+const estimates = computed(() => store.earners.map(t => ({
+  ...t, ...estimatePurchase(remaining.value, t),
+})));
 
 async function toggleMonitor(id: number) {
   const hide = plan.value?.monitor === id;
@@ -94,7 +96,7 @@ async function submit() {
     </div>
     <div v-if="plan === undefined && !failed" class="blank" role="status">{{ $t('Loading…') }}</div>
     <router-link v-if="!wg.data && !wg.message && !wg.busy" class="action text-gold" to="/settings?section=wg">
-      {{ $t('Connect WG to sync your balance') }} <Icon name="next" />
+      {{ $t('Wargaming account') }} <Icon name="next" />
     </router-link>
     <template v-if="plan">
       <section v-if="!wg.data" class="wallet">
@@ -122,7 +124,7 @@ async function submit() {
             <button class="btn primary" @click="open('add')">{{ $t('Add goal') }}</button>
           </div>
           <article v-for="goal in plan.goals" :key="goal.id" :class="{ selected: goal.id === focus?.id }">
-            <button class="choose" :title="$t('Estimated battles')" :aria-pressed="goal.id === focus?.id" @click="selected = goal.id">
+            <button class="choose" :title="$t('Purchase planner')" :aria-pressed="goal.id === focus?.id" @click="selected = goal.id">
               <strong v-if="store.needsBalance">{{ goal.name }} · {{ number(goal.target) }}</strong>
               <CreditProgress v-else :name="goal.name" :balance="plan.balance" :target="goal.target" />
             </button>
@@ -139,16 +141,22 @@ async function submit() {
           </article>
         </section>
         <aside v-if="focus && !store.needsBalance" class="panel">
-          <h3 class="eyebrow">{{ $t('Estimated battles') }}</h3>
+          <h3 class="eyebrow">{{ $t('Purchase planner') }}</h3>
           <h4 class="section-title">{{ focus.name }}</h4>
           <p v-if="!remaining" class="positive">{{ $t('Goal reached') }}</p>
           <template v-else>
             <p class="note">{{ $t('{0} credits left', number(remaining)) }}</p>
             <div v-for="(e, index) in estimates" :key="index" class="estimate">
               <div><b>{{ e.name }}</b><p class="note">{{ $t('{0} net per battle', signed(Math.round(e.net / e.battles))) }}</p></div>
-              <strong>{{ number(e.count) }} {{ $noun(e.count, 'battle') }}</strong>
+              <div class="time">
+                <strong>{{ number(e.count) }} {{ $noun(e.count, 'battle') }}</strong>
+                <p v-if="e.minutes != null" class="note">{{ e.minutes < 60 ? $t('About {0} min', number(e.minutes)) :
+                    $t('About {0} h {1} min', number(Math.floor(e.minutes / 60)), number(e.minutes % 60)) }}</p>
+              </div>
             </div>
             <p v-if="!estimates.length" class="mt-4">{{ $t('No vehicle qualifies for an estimate yet.') }}</p>
+            <p v-if="estimates.length" class="note mt-4">{{ $t('Time uses the average battle length from at least 5 timed reports and excludes breaks.') }}</p>
+            <p v-if="wg.garage" class="note mt-4">{{ $t('In garage only') }}</p>
             <p class="note mt-4">{{ $t('Based on positive average net credits over at least 5 full Random Battle reports per vehicle in the last 30 days.') }}</p>
           </template>
           <router-link v-if="store.pinned" class="action" to="/monitor">{{ $t('Open Monitor') }} <Icon name="next" /></router-link>
@@ -165,7 +173,7 @@ async function submit() {
           <p v-if="plan?.goals.length === 1" class="note">{{ $t('Removing the last goal also clears the tracked balance. Your battle history stays intact.') }}</p>
         </template>
         <template v-else>
-          <p v-if="!plan && wg.data" class="note">{{ $t('Your goal is saved locally. Your WG balance stays in memory.') }}</p>
+          <p v-if="!plan && wg.data" class="note">{{ $t('Saving a goal does not save your WG balance.') }}</p>
           <label v-else-if="!plan || mode === 'balance'">
             {{ $t('Current balance') }}
             <input v-model="balance" class="field" inputmode="numeric" name="balance" autocomplete="off" placeholder="0" />
@@ -174,10 +182,12 @@ async function submit() {
           <p v-if="mode === 'balance'" class="note">{{ $t('This resets the starting balance for every goal. Your battle history stays intact.') }}</p>
           <template v-else>
             <label>{{ $t('Goal name') }}
-              <input v-model="name" class="field" maxlength="64" name="goalName" :placeholder="$t('e.g. Buy the IS-7')" />
+              <input v-model="name" class="field" maxlength="64" name="goalName" list="goal-vehicles" :placeholder="$t('e.g. Buy the IS-7')" />
             </label>
+            <datalist id="goal-vehicles"><option v-for="v in fieldVehicles" :key="v.tankId" :value="v.name" /></datalist>
             <label>{{ $t('Target balance') }}
               <input v-model="target" class="field" inputmode="numeric" name="target" autocomplete="off" placeholder="6 100 000" />
+              <span class="note">{{ $t('For a vehicle, enter its current price in credits, including any discount.') }}</span>
             </label>
             <label v-if="mode !== 'edit'" class="check">
               <input v-model="monitor" type="checkbox" />{{ $t('Show in Monitor') }}
@@ -223,6 +233,7 @@ article.selected { border-color: var(--gold-dim) }
 .pin { padding-left: 0 }
 aside h4 { margin: 12px 0; overflow-wrap: anywhere }
 .estimate { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-block: 14px; border-bottom: 1px solid var(--line) }
+.time { text-align: right }
 .estimate strong { font: 800 23px/1.2 var(--display); color: var(--gold) }
 aside a { color: var(--gold); padding-left: 0; margin-top: 12px }
 @media (max-width: 800px) {

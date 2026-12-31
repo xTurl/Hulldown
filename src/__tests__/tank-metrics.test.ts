@@ -102,12 +102,12 @@ describe('career sync', () => {
 
 describe('damage drops', () => {
   const prior: TrainingStats = {
-    battles: 30, avgDamage: 2100, avgKills: 1.5, avgAssist: 583,
+    battles: 30, totalDamage: 63000, avgDamage: 2100, avgKills: 1.5, avgAssist: 583,
     earlyDeaths: 2, validLifetime: 28, survivalRate: 34,
   };
   const comparison: TankComparison = {
     key: 'G89', name: 'Leopard 1', baseline: prior,
-    recent: { ...prior, battles: 5, avgDamage: 1680, avgAssist: 700, survivalRate: 40 },
+    recent: { ...prior, battles: 5, totalDamage: 8400, avgDamage: 1680, avgAssist: 700, survivalRate: 40 },
   };
   it('compares damage to the previous sample on the same tank and exposes compensating factors', () => {
     expect(practiceDrop(comparison)).toEqual({
@@ -117,9 +117,11 @@ describe('damage drops', () => {
   it.each([
     [2100, 2099, false], [2100, 1800, false], [2100, 1681, false], [2100, 1680, true],
     [500, 351, false], [500, 350, true], [0, 0, false],
-  ])('screens %i → %i for both absolute and relative drops', (before, after, eligible) => {
+    [1000, 800.4, false], [1000, 800, true], [500, 350.2, false],
+  ])('screens %f vs %f for both absolute and relative drops', (before, after, eligible) => {
     const drop = practiceDrop({
-      ...comparison, baseline: { ...prior, avgDamage: before }, recent: { ...comparison.recent, avgDamage: after },
+      ...comparison, baseline: { ...prior, avgDamage: Math.round(before), totalDamage: before * prior.battles },
+      recent: { ...comparison.recent, avgDamage: Math.round(after), totalDamage: after * comparison.recent.battles },
     });
     expect(!!drop).toBe(eligible);
   });

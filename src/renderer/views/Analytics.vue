@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import WnxValue from '../components/WnxValue.vue';
-import { tr } from '../i18n';
+import { mapLabel, locale, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -8,7 +8,6 @@ import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { usePlayerStore } from '../stores/player';
 import type { ReplayMapStat, SessionSummary, ProgressSnapshot } from '../../shared/types';
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { dayOptions } from '../../shared/utils/periods';
 import { DAY, MINUTE } from '../../shared/utils/time';
 import { fixed, wnxDescription, clock, date, number, signed } from '../utils/format';
@@ -149,7 +148,7 @@ const filteredMaps = computed(() =>
         Number(a[sort.value] == null) - Number(b[sort.value] == null) ||
         ((a[sort.value] ?? 0) - (b[sort.value] ?? 0)) * (ascending.value ? 1 : -1) ||
         b.battles - a.battles ||
-        a.mapName.localeCompare(b.mapName),
+        mapLabel(a.mapName).localeCompare(mapLabel(b.mapName), locale.value),
     ),
 );
 const mapMax = computed(() => barScale(sort.value, filteredMaps.value.map((m) => m[sort.value] ?? 0)));
@@ -373,7 +372,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
               <tr v-for="m in filteredMaps" :key="m.mapName" @click="router.push(mapLink(m))">
                 <td>
                   <router-link :to="mapLink(m)" @click.stop>{{
-                    normalizeMapName(m.mapName) || $t('Unknown map')
+                    mapLabel(m.mapName) || $t('Unknown map')
                   }}</router-link>
                   <span v-if="m[sort] != null" class="meter"><i :style="{ width: ((m[sort] ?? 0) / mapMax) * 100 + '%' }" /></span>
                 </td>

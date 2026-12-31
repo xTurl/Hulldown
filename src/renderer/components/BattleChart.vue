@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { tr } from '../i18n';
+import { mapLabel, tr } from '../i18n';
 import { battleStatus } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
 import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { clock, number, signed } from '../utils/format';
 import { chartDestination } from './trend-values';
 const scan = useScanStore();
@@ -21,7 +20,7 @@ const bars = computed(() => {
     const mean = p?.[field.value];
     const value = b.result === 'incomplete' ? null : b[metric.value];
     const label =
-      `${clock.format(b.playedAt)} · ${b.tankName} · ${normalizeMapName(b.mapName)} · ${value == null ? tr(battleStatus(b, scan.lastScan || Date.now())) : (b.statsEstimated ? '≈ ' : '') + number(value) + ' ' + tr(metric.value)}` +
+      `${clock.format(b.playedAt)} · ${b.tankName} · ${mapLabel(b.mapName)} · ${value == null ? tr(battleStatus(b, scan.lastScan || Date.now())) : (b.statsEstimated ? '≈ ' : '') + number(value) + ' ' + tr(metric.value)}` +
       (mean != null ? ` · ${number(mean)} ${tr('in prior {0}', p!.battles)}` : '');
     const difference = value != null && mean != null && !b.statsEstimated ? value - mean : null;
     return { b, value, mean, difference, priorCount: p?.battles, label, ordinal: i + 1 };
@@ -130,7 +129,7 @@ function hover(id: number, event: MouseEvent) {
           <b :class="active.b.result">{{ $t(battleStatus(active.b, scan.lastScan || Date.now())) }}</b>
         </div>
         <h4>{{ active.b.tankName }}</h4>
-        <div class="dim">{{ normalizeMapName(active.b.mapName) }}</div>
+        <div class="dim">{{ mapLabel(active.b.mapName) }}</div>
         <div class="score">
           <span class="metric-label">{{ metric === 'damage' ? $t('Damage') : $t('Assist') }}</span>
           <strong>{{ active.value == null ? '—' : (active.b.statsEstimated ? '≈ ' : '') + number(active.value) }}</strong>

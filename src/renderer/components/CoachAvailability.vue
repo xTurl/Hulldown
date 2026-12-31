@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { mapLabel } from '../i18n';
 import { computed, watch } from 'vue';
 import { isReport } from '../../shared/utils/training';
 import { uiEvent } from '../diagnostics';
 import type { BattleRecord } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { useScanStore } from '../stores/scan';
 import { battleCoachHint, hasBattleCoach, isCoachBattle } from '../utils/battleStatus';
 import { clock, date } from '../utils/format';
@@ -29,7 +29,7 @@ watch(ready, () => {
     <div class="coach-availability space-y-4">
       <div v-if="battle" aria-live="polite">
         <h4 class="font-bold">
-          {{ battle.tankName }} · {{ normalizeMapName(battle.mapName) }} · {{ date.format(battle.playedAt) }} {{ clock.format(battle.playedAt) }}
+          {{ battle.tankName }} · {{ mapLabel(battle.mapName) }} · {{ date.format(battle.playedAt) }} {{ clock.format(battle.playedAt) }}
         </h4>
         <p v-if="ready">{{ $t('The full report is here. Coach can now review this battle.') }}</p>
         <p v-else>{{ $t(battleCoachHint(battle, scan.lastScan || Date.now())) }}</p>

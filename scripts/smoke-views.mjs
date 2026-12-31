@@ -148,13 +148,38 @@ export async function checkViews(folder, mode, fromBaseline) {
   period.selectedIndex = period.options.length - 1;
   period.dispatchEvent(new Event('change'));
   await wait('economy timeline', () => find('.economy .plot'));
-  if (mode === 'fresh') await wait('net credits', () => find('.balance strong')?.textContent === '+34,500');
+  if (mode === 'fresh') {
+    await wait('net credits', () => find('.balance strong')?.textContent === '+34,500');
+    await wait('base Premium bonus', () => find('.premium .positive')?.textContent === '+10,000');
+    const chartValue = () => find('.economy .plot')?.getAttribute('aria-valuetext');
+    await wait('cumulative earnings', () => chartValue()?.includes('Cumulative net +34,500'));
+    await click('.economy .history .tabs button:last-child');
+    await wait('income and expenses', () => chartValue()?.includes('Gross 40,000 · Expenses 5,500'));
+    const vehicle = find('.economy .filters select');
+    vehicle.selectedIndex = 1;
+    vehicle.dispatchEvent(new Event('change'));
+    await wait('filtered battle day', () => find('.economy .daily a.day')?.href.includes('tank='));
+  }
   await click('.economy .tips button');
-  await wait('hourly vehicle ranking', () => find('.economy tbody a'));
+  await wait('vehicle below the default minimum', () => find('.economy .unranked a'));
+  const minimum = find('.economy .ranking-minimum');
+  if (minimum?.value !== '5') throw new Error('Unexpected default ranking minimum');
+  minimum.value = '1';
+  minimum.dispatchEvent(new Event('change'));
+  await wait('hourly vehicle ranking', () => find('.economy tbody:not(.unranked) a'));
   await click('.economy .page-head button:nth-child(3)');
   await wait('cost breakdown', () => find('.economy .donut'));
-  if (mode === 'fresh') await wait('ammunition costs', () => find('.economy tbody tr')?.cells[2].textContent === '3,000');
   if (mode === 'fresh') {
+    await wait('combined costs', () => find('.expenses td[data-label="Ammunition and consumables"]')?.textContent === '3,500');
+    await click('.economy .cost-details input');
+    for (const [label, expected] of [
+      ['Total expenses', '5,500'], ['Avg. per battle', '5,500'],
+      ['Repairs', '2,000'], ['Ammunition', '3,000'], ['Consumables', '500'],
+    ]) {
+      await wait(label, () => find(`.economy .expenses tbody td[data-label="${label}"]`)?.textContent === expected);
+    }
+    await click('.economy .page-head button:nth-child(4)');
+    await wait('optional history', () => find('.ledger .intro a') && !find('.ledger .intro button'));
     await click('.economy .page-head button:last-child');
     await wait('credit goal editor', () => find('.goals input[name=balance]'));
     for (const [name, value] of [['balance', '15 000'], ['goalName', 'Test vehicle'], ['target', '60000']]) {
@@ -182,6 +207,14 @@ export async function checkViews(folder, mode, fromBaseline) {
   await wait('WNX simulation', () => find('[aria-label="Target WNX"]') && /^\d+$/.test(currentWnx()));
   const labWnx = currentWnx();
   await visit('/monitor', 'Monitor · Last session');
+  await click('summary[aria-label="Player and settings"]');
+  for (const [value, map] of [['pl', 'Kopalnie'], ['en', 'Mines']]) {
+    const picker = find('header details[open] select:has(option[lang="pl"])');
+    picker.value = value;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(map, () => find('.spotlight.monitor')?.innerText.includes(map));
+  }
+  await click('header details[open] summary');
   // Public sync can replace the bundled WNX table between opening the
   // statistics and the lab. Read the same battle again from a fresh session.
   if (labWnx !== wnx) {

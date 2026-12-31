@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import WnxValue from './WnxValue.vue';
-import { language } from '../i18n';
+import { mapLabel, language } from '../i18n';
 import Icon from './Icon.vue';
 import { uiEvent } from '../diagnostics';
 import { battleCoachHint, battleStatus, battleTimeParts, hasBattleCoach, isCoachBattle, type BattleView } from '../utils/battleStatus';
@@ -12,7 +12,6 @@ import type { BattleMapResult } from '../../shared/types/battle-map';
 import type { RecordedEventKind } from '../../shared/utils/replay-timeline';
 import type { BattleRecord, BattleDebrief } from '../../shared/types';
 import type { Goal } from '../../shared/types/drill';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { number, signed, clock, date, duration, wnxDescription } from '../utils/format';
 import { masteryLabel } from '../utils/tankDisplay';
 import { attemptLabel, completion, isReport } from '../utils/drill';
@@ -58,7 +57,7 @@ const readEvents = computed(() => canReadRecordingEvents(props.battle) || hasRec
 const map = shallowRef<BattleMapResult>();
 const battleTitle = computed(() => {
   const model = map.value?.status === 'ready' && map.value.playerModel;
-  return (model || props.battle.tankName) + ' · ' + normalizeMapName(props.battle.mapName);
+  return (model || props.battle.tankName) + ' · ' + mapLabel(props.battle.mapName);
 });
 const canPlay = computed(() => map.value?.status === 'ready');
 const timeline = computed(() => (hasRecording.value || canPlay.value) && view.value === 'timeline');

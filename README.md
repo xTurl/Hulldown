@@ -49,7 +49,11 @@ Zoom in up to 8× and open **Legend and layers** to follow your route, check fir
 
 Your `.wotreplay` files stay on your computer. Hulldown stores battle history in a local SQLite database. Coach uses local rules to [analyze full single-vehicle Random Battle reports](docs/battle-analysis.md) and [suggest a drill](docs/insights.md).
 
-[Optional WG sign-in](docs/player-guide.md#optional-wargaming-connection) syncs your wallet, garage and personal reserves through the official API. Credit goals use the last balance reported by WG. You can also keep tracking goals manually. See [sign-in security](docs/wargaming-security.md) and [the Polish safety guide](docs/wargaming-bezpieczenstwo.md).
+[Optional WG sign-in](docs/player-guide.md#optional-wargaming-connection) opens Wargaming in your browser. The WG permission screen covers more than Hulldown uses. The app checks your account ID and reads credits, gold, bonds, Free XP, Premium status and expiry, garage and personal reserves directly from WG. You can use local reports and track credit goals manually without signing in.
+
+By default, the connection ends when you quit or the session expires. You can remember it for up to seven days with secure system storage. Disconnect in **Settings** to remove the saved connection and request revocation. If WG cannot confirm it, end the session in WG Account Management.
+
+Optional balance history keeps up to 30 local calendar days of credit readings in the unencrypted database. Disconnect pauses collection. To delete the readings, open **Economy**, choose **Balance** and select **Stop and erase history**. See [sign-in security](docs/wargaming-security.md) and [the Polish safety guide](docs/wargaming-bezpieczenstwo.md).
 
 The app contacts Wargaming for public statistics, vehicle details, icons and news, XVM and Tomato.gg for rating values, and GitHub for updates.
 

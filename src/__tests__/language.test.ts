@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { language, localizedError, noun, tr } from '../renderer/i18n';
+import { language, localizedError, mapLabel, noun, tr } from '../renderer/i18n';
 import { ratedBattles } from '../renderer/components/trend-values';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach } from '../renderer/utils/battleStatus';
 import { date, fixed } from '../renderer/utils/format';
@@ -16,6 +16,21 @@ afterEach(() => {
 });
 
 describe('language selection', () => {
+  it('uses the game map labels for the selected language without translating arbitrary replay strings', () => {
+    language.value = 'pl';
+    expect(['Mines', 'Kopalnia', 'Abbey', 'Live Oaks', 'Fisherman’s Bay', 'Steppes', 'Serene Coast'].map(mapLabel))
+      .toEqual(['Kopalnie', 'Kopalnie', 'Klasztor', 'Dębina', 'Zatoka rybacka', 'Step', 'Cichy Brzeg']);
+    expect(['Region Enska', 'Ensk Region', 'Ensk'].map(mapLabel)).toEqual(['Region Enska', 'Region Enska', 'Ensk']);
+    expect(mapLabel('Glacier: Night')).toBe('Lodowiec: Noc');
+    expect(['Lakeville', 'Redshire', 'Damage', 'Test map', 'constructor', ''].map(mapLabel))
+      .toEqual(['Lakeville', 'Redshire', 'Damage', 'Test map', 'constructor', '']);
+    language.value = 'en';
+    expect(mapLabel('Lodowiec: Noc')).toBe('Glacier: Night');
+    expect(['Region Enska', 'Zatoka rybacka', 'Granica imperium'].map(mapLabel))
+      .toEqual(['Ensk Region', "Fisherman's Bay", "Empire's Border"]);
+    expect(['Kopalnie', 'Klasztor', 'Live Oaks', 'Cichy Brzeg'].map(mapLabel))
+      .toEqual(['Mines', 'Abbey', 'Live Oaks', 'Serene Coast']);
+  });
   it('compares only scored attempts and shows the full sample separately when it differs', () => {
     const previous = { met: 5, known: 30, count: 30 };
     expect(priorScore(previous)).toBe('Target met in 5 of 30 scored battles');

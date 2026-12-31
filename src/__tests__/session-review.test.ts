@@ -1,5 +1,7 @@
-import { creditGoals } from '../main/services/credit-goals';
-import { insights } from '../renderer/components/economy/metrics';
+import { creditHistory, recordBalance } from '../main/services/credit-history';
+import { creditGoals, creditOverview } from '../main/services/credit-goals';
+import { garageRows, hourlyEarners } from '../renderer/utils/wallet';
+import { insights, rankVehicles } from '../renderer/components/economy/metrics';
 import { saveSnapshot, saveSnapshotIfDistinct } from '../main/services/repos/tank-snapshots-repo';
 import { buildReplayBuffer } from './replay-fixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -151,6 +153,8 @@ describe('session bounds and coverage', () => {
     expect(await call('replays:economy', { period: 'all' })).toMatchObject({ totals: { battles: 1, damage: 1700 } });
     await expect(call('replays:economy', { period: 'all', accountId: 2 })).rejects.toThrow();
     await expect(call('replays:economy', { period: 'library' })).rejects.toThrow();
+    await expect(call('replays:economy', { period: 'all', tankId: -1 })).rejects.toThrow();
+    await expect(call('replays:economy', { period: 'all', tankId: 71, tankKey: 'key' })).rejects.toThrow();
     expect(await call('replays:count')).toBe(1);
     expect(await call('coach:evidence', 'na')).toEqual([]);
     expect(await call('coach:evidence', [getBattleByArenaId(1, 'na')!.id])).toEqual([]);
@@ -511,6 +515,55 @@ describe('session bounds and coverage', () => {
   });
 });
 
+describe('WG balance history', () => {
+  const eu = { accountId: 1, region: 'EU' };
+  const na = { ...eu, region: 'NA' };
+  const at = now.getTime();
+  it('records only after opt-in, separates owners, expires old readings and erases just the selected history', () => {
+    const sample = { syncedAt: at, credits: 990 };
+    recordBalance(eu, sample);
+    expect(creditHistory(eu, 'read', at)).toEqual({ enabled: false, readings: [] });
+    for (const owner of [na, eu]) {
+      creditHistory(owner, 'enable', at);
+      recordBalance(owner, { ...sample, syncedAt: at - 1 });
+      recordBalance(owner, sample);
+      recordBalance(owner, sample);
+      expect(creditHistory(owner, 'read', at).readings).toHaveLength(1);
+    }
+    expect(creditHistory({ ...eu, accountId: 2 }, 'read', at).readings).toHaveLength(0);
+    expect(creditHistory(eu, 'erase', at)).toEqual({ enabled: false, readings: [] });
+    recordBalance(eu, sample);
+    expect(creditHistory(eu, 'enable', at).readings).toHaveLength(0);
+    expect(creditHistory(na, 'read', at).readings).toHaveLength(1);
+    expect(creditHistory(na, 'read', at + 31 * DAY).readings).toHaveLength(0);
+  });
+
+  it('reconciles by end time once and updates after late reports without attributing estimates or other modes', () => {
+    creditHistory(eu, 'enable', midnight);
+    for (const i of [0, 5, 10]) recordBalance(eu, { syncedAt: midnight + i * MINUTE, credits: i ? 0 : 5000 });
+    insertBattles([
+      battle(midnight - 5 * MINUTE), battle(midnight), battle(midnight + 6 * MINUTE),
+      battle(midnight + 1, { duration: 0 }), battle(midnight, { statsEstimated: true }),
+      battle(midnight, { source: 'wg' }), battle(midnight, { result: 'incomplete' }),
+      battle(midnight, { bonusType: 27 }), battle(midnight, { accountId: 2 }),
+      { ...battle(midnight), region: 'NA' },
+    ]);
+    const read = () => creditHistory(eu, 'read', at).readings.map(s => [s.credits, s.battles, s.net]);
+    expect(read()).toEqual([[5000, 0, 0], [0, 1, 4500], [0, 0, 0]]);
+    insertBattles([battle(midnight + 5 * MINUTE, { source: 'report', netCredits: -100 })]);
+    expect(read()).toEqual([[5000, 0, 0], [0, 1, 4500], [0, 1, -100]]);
+  });
+
+  it('rejects forged balances, extra fields and other owners at the bridge', async () => {
+    registerHandlers(() => true);
+    const call = handlers.get('economy:history')!;
+    await expect(call(null, 'NA:1', 'enable')).rejects.toThrow();
+    await expect(call(null, 'EU:1', 'enable', 500)).rejects.toThrow();
+    await expect(call(null, 'EU:1', { credits: 1200 })).rejects.toThrow();
+    await expect(call(null, 'EU:1', 'read')).resolves.toEqual({ enabled: false, readings: [] });
+  });
+});
+
 describe('credit goals', () => {
   const eu = { accountId: 1, region: 'EU' };
   const create = { type: 'add', balance: 10000, target: 20000, name: 'IS-7', monitor: true } as const;
@@ -570,13 +623,53 @@ describe('credit goals', () => {
     expect(creditGoals(na, status)?.goals).toHaveLength(1);
   });
 
-  it('estimates only from profitable vehicles with five recent full results', () => {
+  it('uses only the latest full replay for the player and region to confirm a historical Premium bonus', () => {
+    const replay = { ...battle(midnight, { source: 'replay' }), region: 'EU', replayEvidence: { premiumCredits: true as const } };
+    insertBattles([replay, battle(midnight + 1, { source: 'report' })]);
+    const read = () => creditOverview(eu, status, now.getTime()).premiumBattleAt;
+    expect(read()).toBe(midnight);
+    expect(creditOverview({ ...eu, region: 'NA' }, status, now.getTime()).premiumBattleAt).toBeNull();
+    expect(creditOverview({ ...eu, accountId: 2 }, status, now.getTime()).premiumBattleAt).toBeNull();
+    insertBattles([battle(midnight + 2, { source: 'replay' })]);
+    expect(read()).toBeNull();
+  });
+
+  it('keeps garage totals, hourly advice and the opened report consistent across replay keys', () => {
+    insertBattles([
+      ...Array.from({ length: 5 }, (_, i) => battle(midnight + i)),
+      battle(midnight + 10, { tankKey: 'old', credits: 9000, netCredits: 8300, duration: 0 }),
+      battle(midnight + 11, { tankKey: 'other', tankId: 73 }),
+      battle(midnight + 12, { tankKey: 'ambiguous', tankId: 71 }),
+      battle(midnight + 13, { tankKey: 'ambiguous', tankId: 73 }),
+    ]);
+    const { vehicles } = creditOverview(eu, status, now.getTime());
+    const [row] = garageRows([{ id: 71, name: 'Tank' }], vehicles)!;
+    expect(row.result).toMatchObject({ battles: 6, net: 30800, timed: 5, timedNet: 22500, seconds: 1500 });
+    expect(hourlyEarners([row.result!])[0].hourly).toBe(54000);
+    expect(vehicles.find(v => v.key === 'old')?.battles).toBe(1);
+    const report = getEconomy(1, { period: 30, tankId: 71 }, 'EU', now);
+    expect(report.totals).toMatchObject({ battles: 6, net: 30800, hourly: 54000 });
+    expect(report.tanks).toHaveLength(1);
+    expect(report.tanks[0]).toMatchObject({
+      battles: 6, timed: 5, net: 30800, gross: 34000, repairs: 1200, hourly: 54000,
+      reportGroups: [{ key: 'key', battles: 5 }, { key: 'old', battles: 1 }],
+    });
+    expect(report.days[0].tankKeys).toEqual(['key', 'old']);
+  });
+
+  it('returns recent full reports for garage comparisons even without a goal', () => {
     for (let i = 0; i < 5; i++) insertBattles([
       battle(midnight + i), battle(midnight + 100 + i, { tankKey: 'loss', netCredits: -1 }),
       battle(midnight + 200 + i, { tankKey: 'few', statsEstimated: i === 4 }),
       battle(midnight - 32 * DAY + i, { tankKey: 'old' }),
     ]);
-    expect(creditGoals(eu, create, now.getTime())?.earners).toEqual([{ name: 'Tank', battles: 5, net: 22500 }]);
+    const result = creditOverview(eu, status, now.getTime());
+    expect(result.plan).toBeNull();
+    expect(result.vehicles).toEqual([
+      { key: 'key', tankId: 71, name: 'Tank', battles: 5, net: 22500, timed: 5, timedNet: 22500, seconds: 1500 },
+      { key: 'few', tankId: 71, name: 'Tank', battles: 4, net: 18000, timed: 4, timedNet: 18000, seconds: 1200 },
+      { key: 'loss', tankId: 71, name: 'Tank', battles: 5, net: -5, timed: 5, timedNet: -5, seconds: 1500 },
+    ]);
   });
 
   it('checks the active player and rejects malformed mutations at the bridge', async () => {
@@ -587,12 +680,27 @@ describe('credit goals', () => {
       { target: 3.14 }, { target: 2 ** 54 }, { monitor: 1 }, { since: 0 }, { accountId: 1 }]) {
       await expect(call({ ...create, ...patch })).rejects.toThrow();
     }
-    await expect(call(status)).resolves.toBeNull();
-    await expect(call(create)).resolves.toMatchObject({ opening: 10000, goals: [{ name: 'IS-7' }] });
+    await expect(call(status)).resolves.toEqual({ plan: null, vehicles: [], premiumBattleAt: null });
+    await expect(call(create)).resolves.toMatchObject({ plan: { opening: 10000, goals: [{ name: 'IS-7' }] } });
   });
 });
 
 describe('economy', () => {
+  it('changes only the verified base bonus for the selected replays, leaving expenses and other rewards alone', () => {
+    const replay = battle(midnight, { source: 'replay', credits: 10000, netCredits: 7500 });
+    insertBattles([
+      { ...replay, replayEvidence: { premiumBase: 3001, premiumCredits: true } },
+      { ...battle(midnight + 1, { source: 'replay', tankKey: 'second' }), replayEvidence: { premiumBase: 2000 } },
+      { ...battle(midnight + 2, { source: 'replay' }), replayEvidence: { premiumCredits: true } },
+      { ...battle(midnight + 3, { source: 'replay', accountId: 2 }), replayEvidence: { premiumBase: 1000 } },
+      battle(midnight + 4, { source: 'report' }),
+    ]);
+    expect(getEconomy(1, { period: 1 }, 'EU', now).premiumComparison)
+      .toEqual({ battles: 2, applied: 1, withBonus: 13000, withoutBonus: 10499 });
+    expect(getEconomy(1, { period: 1, tankKey: 'key' }, 'EU', now).premiumComparison)
+      .toEqual({ battles: 1, applied: 1, withBonus: 7500, withoutBonus: 5999 });
+  });
+
   it('reconciles itemised and legacy costs and weights hourly earnings by measured seconds', () => {
     insertBattles([
       battle(midnight - 1, { netCredits: 800 }),
@@ -651,15 +759,51 @@ describe('economy', () => {
     expect(read()).toMatchObject({ ammoCost: 500, netCredits: 4200 });
   });
 
+  it('ranks hourly earnings after five timed battles and keeps smaller samples available', () => {
+    let minute = 0;
+    function series(tankKey: string, count: number, netCredits: number, timed = count) {
+      const tankId = 100 + minute;
+      return Array.from({ length: count }, (_, i) => battle(midnight + minute++ * MINUTE, {
+        tankId, tankKey, tankName: tankKey, credits: netCredits + 500, netCredits, duration: i < timed ? 300 : 0,
+      }));
+    }
+    insertBattles([
+      ...series('single', 1, 120000), ...series('pair', 2, 90000), ...series('partial', 5, 80000, 4),
+      ...series('regular', 5, 50000), ...series('other', 6, 20000),
+    ]);
+    const { tanks } = getEconomy(1, { period: 1 }, 'EU', now);
+    const keys = (rows: typeof tanks) => rows.map(t => t.key);
+    const original = keys(tanks);
+    const { ranked, below } = rankVehicles(tanks, 'hourly', false);
+    expect(keys(ranked)).toEqual(['regular', 'other']);
+    expect(keys(below)).toEqual(['partial', 'pair', 'single']);
+    expect(keys(rankVehicles(tanks, 'average', true).ranked)).toEqual(['other', 'regular', 'partial']);
+    expect(rankVehicles(tanks, 'hourly', false, 1).ranked[0].key).toBe('single');
+    expect(rankVehicles(tanks, 'hourly', false, 10).below).toHaveLength(5);
+    expect(keys(tanks)).toEqual(original);
+  });
+
+  it.each([[500, 600, true], [501, 600, false], [505, 606, true]] as const)(
+    'compares ammo totals of %i and %i without rounding the averages', (previous, current, expected) => {
+      for (const [day, total] of [[midnight - DAY, previous], [midnight, current]]) {
+        for (let i = 0; i < 5; i++) {
+          const ammoCost = i ? 100 : total - 400;
+          insertBattles([battle(day + i * MINUTE, { ammoCost, consumableCost: 300 - ammoCost })]);
+        }
+      }
+      const tips = insights(getEconomy(1, { period: 1 }, 'EU', now));
+      expect(tips.some(t => t.includes('20.0% more on ammo'))).toBe(expected);
+    });
+
   it('compares qualified vehicles, checks matching prior costs and excludes small samples from advice', () => {
     for (let i = 0; i < 5; i++) {
       insertBattles([
         battle(midnight - (i + 1) * MINUTE, { ammoCost: 100, consumableCost: 200 }),
         battle(midnight + i * MINUTE, { ammoCost: 200, consumableCost: 100 }),
-        battle(midnight + (i + 10) * MINUTE, { tankKey: 'other', tankName: 'Other', netCredits: -1800 }),
+        battle(midnight + (i + 10) * MINUTE, { tankId: 73, tankKey: 'other', tankName: 'Other', netCredits: -1800 }),
       ]);
     }
-    insertBattles([battle(midnight + 30 * MINUTE, { tankKey: 'tiny', tankName: 'Tiny', credits: 100000, netCredits: 99000 })]);
+    insertBattles([battle(midnight + 30 * MINUTE, { tankId: 74, tankKey: 'tiny', tankName: 'Tiny', credits: 100000, netCredits: 99000 })]);
     const result = getEconomy(1, { period: 1 }, 'EU', now);
     const tips = insights(result);
     expect(tips[0]).toContain('Tank earned');
@@ -670,6 +814,29 @@ describe('economy', () => {
 });
 
 describe('training and history', () => {
+  it('orders the log by translated map name before pagination and keeps the original map filter', () => {
+    insertBattles([battle(midnight, { mapName: 'Airfield' }), battle(midnight + MINUTE, { mapName: 'Mines' })]);
+    const query = { period: 7, sort: 'mapName', ascending: true, limit: 1 } as const;
+    const pl = getSessionReview(1, query, now, 'EU', 'pl');
+    expect(pl.rows[0].mapName).toBe('Mines');
+    expect(getSessionReview(1, { ...query, offset: 1 }, now, 'EU', 'pl').rows[0].mapName).toBe('Airfield');
+    expect(getSessionReview(1, query, now, 'EU', 'en').rows[0].mapName).toBe('Airfield');
+    expect(getSessionReview(1, { ...query, mapName: pl.rows[0].mapName }, now, 'EU', 'pl').count).toBe(1);
+  });
+
+  it('excludes earlier reports for another vehicle sharing the replay key from damage comparisons', () => {
+    for (let i = 0; i < 5; i++) insertBattles([
+      battle(midnight - 8 * DAY + i, { tankId: 73, damage: 3000 }),
+      battle(midnight + i, { tankId: 71, damage: 800 }),
+    ]);
+    const read = () => getSessionReview(1, { period: 7 }, now, 'EU').comparisons[0];
+    expect(read().baseline.battles).toBe(0);
+    insertBattles([battle(midnight - 9 * DAY, { tankId: 71, damage: 905 })]);
+    expect(read().baseline).toMatchObject({ battles: 1, totalDamage: 905 });
+    insertBattles([battle(midnight + 10, { tankId: 73 })]);
+    expect(read().baseline.battles).toBe(0);
+  });
+
   it('compares a tank to its preceding 30 full random games and reads the first five after the start', () => {
     insertBattles([
       ...Array.from({ length: 31 }, (_, i) => battle(midnight - (31 - i) * MINUTE, { damage: i === 0 ? 50 : 1000, lifeTime: 180 })),

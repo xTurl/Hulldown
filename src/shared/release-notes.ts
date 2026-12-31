@@ -10,6 +10,17 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.17.0',
+    title: 'Your garage, earnings and credit goals',
+    highlights: [
+      'Compare net credits per hour in Economy. Tanks with fewer than five full reports appear separately by default.',
+      'Set a credit goal and pin it to Monitor. Enter your balance manually or use the latest balance from Wargaming.',
+      'Optional WG sign-in adds your wallet, garage and personal reserves. Open Discover to see what is available.',
+      'Turn on local balance history to compare changes in your credits with battle earnings over the last 30 days.',
+      'Polish map names now appear in past battles and new coaching tips when you use Polish.',
+    ],
+  },
+  {
     version: '1.16.0',
     title: 'A new look for your session and battle reports',
     highlights: [

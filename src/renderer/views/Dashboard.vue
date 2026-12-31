@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { language, tr } from '../i18n';
+import { mapLabel, language, tr } from '../i18n';
 import { computed, ref, shallowRef, watch, onDeactivated, onBeforeUnmount, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dayOptions } from '../../shared/utils/periods';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import type { BattleRecord, SessionPeriod, SessionReview, SessionSort, SessionQuery } from '../../shared/types';
 import { clock, date, number } from '../utils/format';
 import { useBattleSelection } from '../composables/useBattleSelection';
@@ -213,7 +212,7 @@ function reports() {
 const activeFilters = computed(() => {
   const f = filters.value;
   return [
-    f.mapName ? normalizeMapName(f.mapName) : '',
+    f.mapName ? mapLabel(f.mapName) : '',
     f.day,
     f.fromMs && Number.isFinite(new Date(f.fromMs).getTime()) ? tr('Since ') + date.format(f.fromMs) : '',
   ]
@@ -286,7 +285,7 @@ onDeactivated(() => {
       </div>
       <SessionCard v-if="summary && review" :review="review" :filters="filters" />
       <p v-if="summary && review?.lastChange && latest" class="note change">
-        {{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
+        {{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
       </p>
     </header>
     <div class="tools sample">
@@ -377,7 +376,7 @@ onDeactivated(() => {
       </p>
       <section v-else-if="single" class="single cover" :aria-label="$t('Battle log')">
         <div class="tools">
-          <h3 class="section-title">{{ single.tankName }} · {{ normalizeMapName(single.mapName) }}</h3>
+          <h3 class="section-title">{{ single.tankName }} · {{ mapLabel(single.mapName) }}</h3>
           <b class="uppercase" :class="single.result">{{ $t(battleStatus(single, scan.lastScan || Date.now())) }}</b>
         </div>
         <div class="tools note my-2">

@@ -254,7 +254,7 @@ export function getBattleByArenaId(accountId: number, arenaId: string, region?: 
 
 // Keep replay detail out of session queries, trainer snapshots and the general
 // battle list. Only a selected battle or a tank's short sample needs it.
-export function getReplayEvidence(accountId: number, rows: BattleRecord[], region?: string) {
+export function getReplayEvidence(accountId: number, rows: Pick<BattleRecord, 'source' | 'id'>[], region?: string) {
   const evidence = new Map<number, ReplayEvidence>();
   const ids = rows.filter(b => b.source === 'replay').map(b => b.id);
   if (!ids.length) return evidence;
@@ -447,7 +447,7 @@ export function getPreviousReports(accountId: number, tank: string | number, bef
 const ORDER_COLUMN: Record<SessionSort, string> = {
   playedAt: 'played_at',
   tankName: 'tank_name COLLATE NOCASE',
-  mapName: 'map_name COLLATE NOCASE',
+  mapName: 'battle_map_name(map_name) COLLATE NOCASE',
   result: "CASE result WHEN 'win' THEN 3 WHEN 'draw' THEN 2 WHEN 'loss' THEN 1 END",
   lifeTime: `CASE WHEN ${EXACT} AND ${VALID_LIFETIME} THEN life_time
     WHEN (result = 'incomplete' OR stats_estimated = 1) AND json_valid(local_details)

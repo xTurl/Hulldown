@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { tr } from '../i18n';
+import { mapLabel, tr } from '../i18n';
 import WnxValue from './WnxValue.vue';
 import Icon from './Icon.vue';
 import { battleStatus, battleTimes } from '../utils/battleStatus';
 import { validLifetime } from '../../shared/utils/training';
 import { computed } from 'vue';
 import type { BattleRecord } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { clock, date, duration, number } from '../utils/format';
 import { isReport } from '../utils/drill';
 import { useScanStore } from '../stores/scan';
@@ -36,7 +35,7 @@ const timing = computed(() => {
       <span class="truncate" :title="battle.tankName">{{ battle.tankName }}</span>
     </div>
     <h3 class="display">
-      {{ normalizeMapName(battle.mapName) }}
+      {{ mapLabel(battle.mapName) }}
       <span :class="battle.result">{{ $t(battleStatus(battle, scan.lastScan || Date.now())) }}</span>
     </h3>
     <p v-if="!report && battleTimes(battle) !== '—'" class="life">{{ $t('Alive / Battle') }} · <span class="whitespace-nowrap">{{ battleTimes(battle) }}</span></p>

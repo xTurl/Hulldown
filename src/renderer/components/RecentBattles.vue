@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { mapLabel } from '../i18n';
 import WnxValue from './WnxValue.vue';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach, type BattleView } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
 import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview, SessionSort } from '../../shared/types';
 import { getWn8Color } from '../../shared/utils/wn8';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { tankTypeIcon, masteryLabel } from '../utils/tankDisplay';
 import { clock, date, number, wnxDescription } from '../utils/format';
 import Icon from './Icon.vue';
@@ -74,13 +74,14 @@ onActivated(async () => {
   row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 function battleLabel(b: BattleRecord) {
-  return [b.tankName, normalizeMapName(b.mapName), date.format(b.playedAt), clock.format(b.playedAt)].join(' · ');
+  return [b.tankName, mapLabel(b.mapName), date.format(b.playedAt), clock.format(b.playedAt)].join(' · ');
 }
 function resetScroll() {
   if (scroller.value) scroller.value.scrollTop = 0;
 }
 function jump() {
   resetScroll();
+  log.value?.focus({ preventScroll: true });
   log.value?.scrollIntoView({ block: 'start' });
 }
 defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.value?.scrollTop), focusLog: () => log.value?.focus() });
@@ -117,7 +118,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
     <p class="note mb-2" v-if="earlyOnly">
       {{ $t('Only the log is filtered. Full reports with the tank destroyed before 2:00.') }}
     </p>
-    <div ref="scroller" class="scroll" :class="{ paged: total > limit }">
+    <div ref="scroller" class="scroll">
       <table class="data-table">
         <thead>
           <tr>
@@ -131,7 +132,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
               :title="key === 'wnx' ? $t(wnxDescription) : key === 'lifeTime' ? $t('Time alive / total battle time (mm:ss). Sort by time alive.') : ''"
             >
               <button @click="$emit('sort', key)">
-                <span class="sort-label">{{ $t(label) }}<span v-if="sort === key" class="sort-arrow" aria-hidden="true">{{ ascending ? '↑' : '↓' }}</span></span>
+                <span class="sort-label">{{ $t(label) }}<Icon v-if="sort === key" name="down" class="sort-arrow" :class="{ up: ascending }" /></span>
               </button>
             </th>
             <th scope="col" class="reports">{{ $t('Reports') }}</th>
@@ -170,8 +171,8 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
               </button>
             </td>
             <td data-field="mapName" class="left dim">
-              <span class="block truncate" :title="normalizeMapName(b.mapName)">{{
-                normalizeMapName(b.mapName)
+              <span class="block truncate" :title="mapLabel(b.mapName)">{{
+                mapLabel(b.mapName)
               }}</span>
               <small v-if="library">{{
                 b.bonusType === 1 ? $t('Random') : b.bonusType == null ? $t('Unknown mode') : $t('Other mode')
@@ -234,9 +235,9 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
         :disabled="loading || !review.offset"
         @click="$emit('page', Math.max(0, review.offset - limit))"
       >
-        {{ $t('← Previous') }}
+        <Icon name="next" class="size-4 rotate-180" /> {{ $t('Previous') }}
       </button>
-      <span class="note">{{ review.offset + 1 }}–{{ end }} {{ $t('of') }} {{ number(total) }}</span>
+      <span class="note" role="status">{{ number(review.offset + 1) }}–{{ number(end) }} {{ $t('of') }} {{ number(total) }}</span>
       <button class="btn" :disabled="loading || end >= total" @click="$emit('page', end)">{{ $t('Next') }} <Icon name="next" class="size-4" /></button>
     </div>
   </section>
@@ -273,8 +274,6 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
   scroll-padding-top: 52px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-}
-.scroll.paged {
   max-height: calc(100vh - 135px);
 }
 .data-table {
@@ -321,7 +320,8 @@ tbody tr { grid-template-rows: minmax(28px, auto) minmax(27px, auto); cursor: po
 .data-table th { position: static; background: none; }
 .data-table th button { position: relative; min-height: 0; height: 100%; }
 .sort-label { position: relative; }
-.sort-arrow { position: absolute; left: calc(100% + 3px); }
+.sort-arrow { position: absolute; left: calc(100% + 3px); top: 50%; translate: 0 -50%; width: 12px; height: 12px }
+.sort-arrow.up { transform: rotate(180deg) }
 th:not(.left) .sort-arrow { left: auto; right: calc(100% + 3px); }
 .data-table td:first-child, .data-table th:first-child { padding-left: 12px; }
 .ordinal { display: inline-block; font-size: 11px; width: 1.8em; color: var(--faint); }

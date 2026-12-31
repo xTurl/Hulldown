@@ -40,33 +40,35 @@ const reserve = z.object({
 });
 const profile = z.object({
   credits: amount, gold: amount.nullish(), bonds: amount.nullish(), free_xp: amount.nullish(),
-  premium_expires_at: time,
+  is_premium: z.boolean().nullish().catch(null), premium_expires_at: time.catch(null),
   garage: z.array(id).nullish().catch(null),
   boosters: z.union([z.record(z.string().regex(/^[1-9]\d{0,9}$/), reserve), z.tuple([])]).nullish().catch(null),
 });
 
 const fields = ['account_id', 'private.credits', 'private.bonds', 'private.gold', 'private.free_xp',
-  'private.premium_expires_at', 'private.garage', 'private.boosters.count', 'private.boosters.state',
+  'private.is_premium', 'private.premium_expires_at', 'private.garage', 'private.boosters.count', 'private.boosters.state',
   'private.boosters.expiration_time'].join(',');
 
-type Labels = Map<number, string>;
+type Labels = Map<number, { name: string; credits: boolean }>;
 const catalogues = new Map<string, { labels: Labels; until: number }>();
-async function labels(region: string, kind: 'vehicles' | 'boosters', language: Language, signal: AbortSignal) {
+async function labels(region: string, kind: 'vehicles' | 'boosters', language: Language, signal: AbortSignal): Promise<Labels> {
   const key = [region, kind, language].join('/');
   const cached = catalogues.get(key);
   if (cached && cached.until > Date.now()) return cached.labels;
   try {
     const data = await wgRequest(region, kind === 'vehicles' ? 'encyclopedia/vehicles' : 'encyclopedia/boosters', {
-      fields: kind === 'vehicles' ? 'tank_id,name' : 'booster_id,name,description', language,
+      fields: kind === 'vehicles' ? 'tank_id,name' : 'booster_id,name,description,resource', language,
     }, signal);
-    const entries = new Map<number, string>();
+    const entries: Labels = new Map();
     for (const [key, row] of Object.entries(z.record(z.string(), z.unknown()).parse(data))) {
-      const parsed = z.object({ name: z.string(), description: z.string().nullish() }).safeParse(row);
-      if (parsed.success) entries.set(Number(key), parsed.data.description || parsed.data.name);
+      const parsed = z.object({ name: z.string().trim(), description: z.string().trim().nullish(), resource: z.string().nullish() }).safeParse(row);
+      if (parsed.success) entries.set(Number(key), {
+        name: parsed.data.description || parsed.data.name, credits: parsed.data.resource === 'credits',
+      });
     }
     if (entries.size) catalogues.set(key, { labels: entries, until: Date.now() + 86400000 });
     return entries;
-  } catch { return cached?.labels ?? new Map<number, string>(); }
+  } catch { return cached?.labels ?? new Map(); }
 }
 
 export async function readWallet({ accountId, region }: Player, token: string, language: Language,
@@ -86,10 +88,11 @@ export async function readWallet({ accountId, region }: Player, token: string, l
   ]);
   return {
     syncedAt, credits: p.credits, gold: p.gold ?? null, bonds: p.bonds ?? null, freeXp: p.free_xp ?? null,
-    premiumUntil: p.premium_expires_at,
-    garage: p.garage ? Array.from(new Set(p.garage), id => ({ id, name: vehicles?.get(id) ?? null })) : null,
+    isPremium: p.is_premium ?? null, premiumUntil: p.premium_expires_at,
+    garage: p.garage ? Array.from(new Set(p.garage), id => ({ id, name: vehicles?.get(id)?.name ?? null })) : null,
     reserves: p.boosters ? Object.entries(p.boosters).map(([key, row]) => ({
-      id: Number(key), count: row.count, expires: row.expiration_time, state: row.state, label: boosters?.get(Number(key)) ?? null,
+      id: Number(key), count: row.count, expires: row.expiration_time, state: row.state,
+      label: boosters?.get(Number(key))?.name ?? null, credits: boosters?.get(Number(key))?.credits === true,
     })) : null,
   };
 }

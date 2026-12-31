@@ -1,3 +1,4 @@
+import { creditHistory, recordBalance } from '../main/services/credit-history';
 import { creditGoals } from '../main/services/credit-goals';
 import { buildReplayBuffer } from './replay-fixture';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -79,7 +80,7 @@ it.each([3, 7] as const)('repairs a schema %i Frontline result once and retains 
   const source = join(profile, '20250315_1510_usa-M48A5_mines.wotreplay');
   writeFileSync(source, frontlineFile());
   expect(getLastScanTime(101)).toBe(0);
-  expect(getDb().pragma('user_version', { simple: true })).toBe(13);
+  expect(getDb().pragma('user_version', { simple: true })).toBe(14);
   expect(await scanReplayDirectory(config)).toMatchObject({ added: 0, backfilled: 1, errors: 0 });
   expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 0, errors: 0 });
   const lastScan = getLastScanTime(101);
@@ -107,7 +108,7 @@ it('upgrades a version 8 profile without rewriting battles or resetting the scan
   legacy.close();
   for (let run = 0; run < 2; run++) {
     expect(getLastScanTime(101)).toBe(1900000000000);
-    expect(getDb().pragma('user_version', { simple: true })).toBe(13);
+    expect(getDb().pragma('user_version', { simple: true })).toBe(14);
     expect(getDb().prepare('SELECT id, arena_id, damage, local_details FROM battles').get())
       .toEqual({ id: 41, arena_id: exactId, damage: 1200, local_details: null });
     expect(getBattleDebrief(101, exactId)?.summary).toBe('Archived');
@@ -185,5 +186,22 @@ it('upgrades a version 12 profile and retains the balance and Monitor goal after
   const saved = creditGoals(owner, { type: 'add', name: 'IS-7', target: 6100000, balance: 4100000, monitor: true });
   closeDb();
   expect(creditGoals(owner, { type: 'status' })).toEqual(saved);
-  expect(getDb().pragma('user_version', { simple: true })).toBe(13);
+  expect(getDb().pragma('user_version', { simple: true })).toBe(14);
+});
+
+it('adds opt-in history to schema 13, preserves goals and keeps only consented readings across restarts', () => {
+  const player = { accountId: 101, region: 'EU' };
+  const saved = creditGoals(player, { type: 'add', name: 'IS-7', target: 6100000, balance: 4100000, monitor: true });
+  getDb().exec('DROP TABLE credit_tracking; DROP TABLE credit_readings; PRAGMA user_version = 13');
+  closeDb();
+  const at = Date.now();
+  expect(creditHistory(player, 'read')).toEqual({ enabled: false, readings: [] });
+  creditHistory(player, 'enable', at);
+  recordBalance(player, { syncedAt: at, credits: 0 });
+  closeDb();
+  expect(creditHistory(player, 'read').readings).toEqual([{ at, credits: 0, battles: 0, net: 0 }]);
+  creditHistory(player, 'erase');
+  closeDb();
+  expect(creditHistory(player, 'read').enabled).toBe(false);
+  expect(creditGoals(player, { type: 'status' })).toEqual(saved);
 });

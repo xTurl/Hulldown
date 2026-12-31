@@ -1,4 +1,6 @@
-import type { CreditAction, CreditPlan } from '../../shared/types/economy';
+import type { CreditAction, CreditOverview, CreditPlan, CreditVehicle } from '../../shared/types/economy';
+import { getReplayEvidence } from './repos/battles-repo';
+import { resolveTankId } from './wg-data';
 import { getDb } from './db';
 import { localStart, matchWindow } from './review-window';
 
@@ -54,18 +56,36 @@ export function creditGoals({ accountId, region }: Account, action: CreditAction
     if (!base) return null;
     const goals = db.prepare(`SELECT id, name, target FROM credit_goals WHERE ${scope} ORDER BY id`)
       .all(...owner) as CreditPlan['goals'];
-    const reports = (first: number) => matchWindow({ accountId, region, first, last: now }, undefined, true);
-    const after = reports(base.since ? base.since + 1 : now + 1);
+    const after = matchWindow({ accountId, region, first: base.since ? base.since + 1 : now + 1, last: now }, undefined, true);
     const { net, battles } = db.prepare(`
       SELECT COALESCE(SUM(net_credits), 0) AS net, COUNT(*) AS battles FROM battles WHERE ${after.where}
     `).get(...after.params) as Pick<CreditPlan, 'net' | 'battles'>;
-    const recent = reports(localStart(30, new Date(now)));
-    const earners = db.prepare(`
-      SELECT MAX(tank_name) AS name, COUNT(*) AS battles, SUM(net_credits) AS net
-      FROM battles WHERE ${recent.where}
-      GROUP BY tank_key HAVING COUNT(*) >= 5 AND SUM(net_credits) > 0 AND COUNT(DISTINCT tank_id) <= 1
-      ORDER BY AVG(net_credits) DESC, COUNT(*) DESC, tank_key LIMIT 3
-    `).all(...recent.params) as CreditPlan['earners'];
-    return { ...base, goals, net, battles, balance: base.opening + net, earners };
+    return { ...base, goals, net, battles, balance: base.opening + net };
   })();
+}
+
+// Return all candidates before the in-memory garage filter, even without a goal.
+export function creditOverview(owner: Account, action: CreditAction, now = Date.now()): CreditOverview {
+  const recent = matchWindow({ ...owner, first: localStart(30, new Date(now)), last: now }, undefined, true);
+  const vehicles = getDb().prepare(`
+    SELECT tank_key AS key, MAX(tank_id) AS tankId, MAX(tank_name) AS name,
+      COUNT(*) AS battles, SUM(net_credits) AS net,
+      SUM(CASE WHEN duration > 0 THEN 1 ELSE 0 END) AS timed,
+      SUM(CASE WHEN duration > 0 THEN net_credits ELSE 0 END) AS timedNet,
+      SUM(CASE WHEN duration > 0 THEN duration ELSE 0 END) AS seconds
+    FROM battles WHERE ${recent.where}
+    GROUP BY tank_key HAVING COUNT(DISTINCT tank_id) <= 1
+    ORDER BY AVG(net_credits) DESC, COUNT(*) DESC, tank_key
+  `).all(...recent.params) as CreditVehicle[];
+  for (const tank of vehicles) {
+    tank.name = tank.name.replace(/ v\d+$/, '');
+    tank.tankId ??= resolveTankId(tank.key, tank.name) ?? null;
+  }
+  // Check only the latest full replay, never search backwards for a positive signal.
+  const last = getDb().prepare(`
+    SELECT id, played_at AS at, source FROM battles WHERE ${recent.where} AND source = 'replay'
+    ORDER BY played_at DESC, id DESC LIMIT 1
+  `).get(...recent.params) as { id: number; at: number; source: 'replay' } | undefined;
+  const bonus = last && getReplayEvidence(owner.accountId, [last], owner.region).get(last.id)?.premiumCredits;
+  return { plan: creditGoals(owner, action, now), vehicles, premiumBattleAt: last && bonus ? last.at : null };
 }

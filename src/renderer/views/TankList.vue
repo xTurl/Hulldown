@@ -189,6 +189,14 @@ onBeforeRouteLeave(() => {
   restore = active instanceof HTMLElement && scroller.value?.contains(active) ? active : null;
 });
 onActivated(() => {
+  if (router.currentRoute.value.query.owned === '1' && wg.garage) {
+    mode.value = 'Career';
+    resetFilters();
+    owned.value = true;
+    page.value = 1;
+    restore = null;
+    void router.replace('/tanks');
+  }
   nextTick(() => {
     restore?.focus({ preventScroll: true });
     restore?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -289,7 +297,7 @@ function rating(row: Row, key: Column) {
       </select>
       <button v-if="hasFilters && (filtered.length || dropsOnly)" class="action" @click="resetFilters">{{ $t('Clear filters') }}</button>
       <button v-if="mode === 'Recent' && filtered.length" class="action sort-mastery" @click="sort('bestMastery')">
-        {{ $t('Best mastery') }} {{ sortBy === 'bestMastery' ? ascending ? '↑' : '↓' : '' }}
+        {{ $t('Best mastery') }} <Icon v-if="sortBy === 'bestMastery'" name="down" class="caret" :class="{ up: ascending }" />
       </button>
       <div v-if="filtered.length" class="tools pages">
         <span class="note" role="status">{{ start + 1 }}–{{ start + visible.length }} {{ $t('of') }} {{ filtered.length }}</span>

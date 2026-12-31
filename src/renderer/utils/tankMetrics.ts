@@ -126,8 +126,11 @@ export function comparableDamage({ recent, baseline }: TankComparison) {
 
 export function practiceDrop(comparison: TankComparison) {
   const { recent, baseline } = comparison;
-  if (!comparableDamage(comparison) ||
-      baseline.avgDamage - recent.avgDamage < Math.max(MIN_DAMAGE_DROP, baseline.avgDamage * MIN_DAMAGE_DROP_PERCENT / 100)) return null;
+  if (!comparableDamage(comparison)) return null;
+  // Compare exact averages before rounding the two values for the table.
+  const before = baseline.totalDamage * recent.battles;
+  const drop = before - recent.totalDamage * baseline.battles;
+  if (drop < MIN_DAMAGE_DROP * baseline.battles * recent.battles || drop * 100 < before * MIN_DAMAGE_DROP_PERCENT) return null;
   return {
     earlierBattles: baseline.battles, earlierDamage: baseline.avgDamage,
     damageDelta: recent.avgDamage - baseline.avgDamage,

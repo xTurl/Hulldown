@@ -1,3 +1,4 @@
+import { historyActions } from '../../shared/types/economy';
 import { wgCommands } from '../../shared/types/wg-account';
 import { COACH_PERIODS, SESSION_DAYS } from '../../shared/utils/periods';
 import { OPENING_SECONDS } from '../../shared/utils/training';
@@ -5,7 +6,9 @@ import { z } from 'zod';
 import type { AppConfig } from '../../shared/types';
 
 export const languageSchema = z.enum(['en', 'pl']).default('en');
-export const wgAccountArgs = z.tuple([z.string().regex(/^(EU|NA|ASIA):[1-9]\d*$/), z.enum(wgCommands), z.enum(['pl', 'en'])]);
+const playerKey = z.string().regex(/^(EU|NA|ASIA):[1-9]\d*$/);
+export const historyArgs = z.tuple([playerKey, z.enum(historyActions)]);
+export const wgAccountArgs = z.tuple([playerKey, z.enum(wgCommands), z.enum(['pl', 'en'])]);
 export const battleIconsArgs = z.tuple([z.string().max(120).regex(/^[a-z]+-[a-zA-Z0-9_-]+$/)]);
 export const setupIconsArgs = z.tuple([]);
 
@@ -85,7 +88,8 @@ export const economyQuerySchema = z.object({
   type: z.enum(['lightTank', 'mediumTank', 'heavyTank', 'AT-SPG', 'SPG']).optional(),
   premium: z.boolean().optional(),
   tankKey: z.string().min(1).max(256).optional(),
-}).strict();
+  tankId: z.int().positive().optional(),
+}).strict().refine(q => q.tankKey == null || q.tankId == null);
 
 export const labPeriodSchema = z.literal(COACH_PERIODS);
 export const evidenceSchema = z.union([z.array(z.int().positive()).min(1).max(30), z.string().min(1).max(256)]);

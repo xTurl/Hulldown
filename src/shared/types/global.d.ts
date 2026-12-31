@@ -1,6 +1,6 @@
 import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../diagnostics';
 import type { WgCommand, WgConnection } from './wg-account';
-import type { CreditAction, CreditPlan, EconomyQuery, EconomyReport } from './economy';
+import type { HistoryAction, CreditHistory, CreditAction, CreditOverview, EconomyQuery, EconomyReport } from './economy';
 import type { Language } from '../i18n';
 import type { BattleIcons, BattleMapResult } from './battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from './drill';
@@ -53,7 +53,8 @@ declare global {
       getMapStats(sinceMs?: number): Promise<ReplayMapStat[]>;
       getTankRecentStats(sinceMs?: number): Promise<ReplayTankStat[]>;
       wgAccount(owner: string, command: WgCommand, language: 'en' | 'pl'): Promise<WgConnection>;
-      creditGoals(owner: string, action: CreditAction): Promise<CreditPlan | null>;
+      creditHistory(owner: string, action: HistoryAction): Promise<CreditHistory>;
+      creditGoals(owner: string, action: CreditAction): Promise<CreditOverview>;
       getEconomy(query: EconomyQuery): Promise<EconomyReport>;
       getSessions(limit?: number): Promise<SessionSummary[]>;
       selectFolder(): Promise<string | null>;

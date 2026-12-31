@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '../i18n';
+import { mapLabel, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { computed, ref, onDeactivated } from 'vue';
 import type { BattleRecord } from '../../shared/types';
@@ -21,7 +21,7 @@ const slots = computed(() =>
     if (!b) return { label: tr('Awaiting report'), value: String(i + 1), symbol: '·' };
     const met = completion(b, goal.value);
     const value = attemptLabel(b, goal.value);
-    const label = `${date.format(b.playedAt)} · ${clock.format(b.playedAt)} · ${b.mapName} · ${value} · ${tr(met === null ? 'Unscored' : met ? 'Met' : 'Missed')}`;
+    const label = `${date.format(b.playedAt)} · ${clock.format(b.playedAt)} · ${mapLabel(b.mapName)} · ${value} · ${tr(met === null ? 'Unscored' : met ? 'Met' : 'Missed')}`;
     return { b, value, label, symbol: met === null ? '?' : met ? '✓' : '×', met };
   }),
 );

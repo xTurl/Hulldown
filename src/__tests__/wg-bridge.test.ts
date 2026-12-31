@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { startDiagnostics } from '../main/services/diagnostics';
+import { closeDb } from '../main/services/db';
 import { registerHandlers } from '../main/ipc/handlers';
 import { changeWgPlayer } from '../main/services/wg-account';
 
@@ -13,6 +14,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: handlers.set.bind(handlers) }, dialog: { showSaveDialog: native.save },
   shell: { openExternal: native.open }, app: { getPath: native.root, isPackaged: false },
 }));
+vi.mock('better-sqlite3', () => import('./sqlite'));
 vi.mock('../main/services/config', () => ({ getConfig: () => config }));
 vi.mock('../main/services/wg-mode', () => ({ configuredKey: 'canary-app', wgConfiguration: 'configured' }));
 
@@ -23,6 +25,7 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
   const event = {};
   registerHandlers(e => e === event);
   const invoke = handlers.get('wg:account')!;
+  const history = handlers.get('economy:history')!;
   const control = handlers.get('diagnostics:control')!;
   const owner = 'EU:780123456';
   const token = 'canary-secret-never-log';
@@ -59,6 +62,8 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
     const result = await invoke(event, owner, 'connect', 'pl', { hdRequest: true });
     expect(result).toMatchObject({ value: { linked: true, snapshot: { credits: 990123457 } } });
     expect(JSON.stringify(result)).not.toMatch(/canary|access_token|redirect_uri|127\.0\.0\.1/);
+    expect(await history(event, owner, 'read')).toEqual({ enabled: false, readings: [] });
+    expect(await history(event, owner, 'enable')).toEqual({ enabled: true, readings: [] });
     api.mockRejectedValueOnce(new Error(token));
     const failed = await invoke(event, owner, 'sync', 'pl');
     expect(failed).toMatchObject({ issue: 'failed' });
@@ -68,10 +73,15 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
     await expect(stale).rejects.toThrow('player changed');
     config.accountId--;
     expect(await invoke(event, owner, 'disconnect', 'pl')).toEqual({ linked: false, revocation: 'active' });
+    expect(await history(event, owner, 'read')).toEqual({ enabled: true, readings: [] });
     await invoke(event, owner, 'connect', 'pl');
+    const saved = await history(event, owner, 'read');
+    expect(saved).toEqual({ enabled: true, readings: [{ at: expect.any(Number), credits: 990123457, battles: 0, net: 0 }] });
     api.mockResolvedValueOnce(Response.json({ status: 'ok', data: null }))
       .mockResolvedValueOnce(Response.json({ status: 'error', error: { message: 'INVALID_ACCESS_TOKEN', value: token } }));
     expect(await invoke(event, owner, 'disconnect', 'pl')).toEqual({ linked: false, revocation: 'confirmed' });
+    expect(await history(event, owner, 'read')).toEqual(saved);
+    expect(await history(event, owner, 'erase')).toEqual({ enabled: false, readings: [] });
     mkdirSync(join(dir, 'wg-session.bin'));
     expect(await invoke(event, owner, 'disconnect', 'pl')).toMatchObject({ issue: 'removal', revocation: 'unconfirmed' });
     rmSync(join(dir, 'wg-session.bin'), { recursive: true });
@@ -97,6 +107,7 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
     }
   } finally {
     changeWgPlayer();
+    closeDb();
     await log.flush();
     vi.unstubAllGlobals();
     rmSync(dir, { recursive: true, force: true });

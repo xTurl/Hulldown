@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v1.17.0
+
+### Plan your next purchase
+
+- **Economy** ranks tanks by net credits per hour. The default minimum is five full reports per vehicle. Open **Outside the ranking** for smaller samples. Compare total spending and average cost per battle, with separate ammunition and consumable costs where the reports provide them.
+- Set a credit goal, estimate the battles and play time you need and pin your progress to **Monitor**. You can enter a balance manually. Battle earnings and expenses come from local reports.
+- With a linked Wargaming account, **Discover** opens the wallet, purchase planner and Monitor. Where available, compare total and average net earnings for your garage over 30 days, filter **Tanks** to owned vehicles and see when active personal reserves expire.
+
+### Optional Wargaming connection
+
+- Sign in through your browser from **Settings**. Hulldown checks your account ID and reads credits, gold, bonds, Free XP, Premium status and expiry, garage and personal reserves. WG offers broader access than Hulldown uses. Review the permissions before continuing.
+- By default the connection lasts until you quit or the session expires. You can opt to remember it for up to seven days on a device with secure storage. Disconnect in Settings.
+- Separately, you can enable local balance history to compare changes in your WG credits with earnings from full reports. **Economy**, **Balance**, **Stop and erase history** removes the readings. [Privacy and storage](https://hulldown.app/privacy/#wg)
+
+### Session, Tanks and Coach
+
+- Switch to Polish to see Polish map names in past battles, charts and new coaching tips. The battle log keeps its headings visible and supports keyboard navigation between pages.
+- Damage drops now use unrounded averages and exclude conflicting vehicle IDs. Coach preserves the selected week and drill history page when you return from Monitor. Starting a drill during a scan no longer asks you to confirm the same change twice.
+
 ## v1.16.0
 
 ### A new look for Hulldown

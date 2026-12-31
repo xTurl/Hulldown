@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { tr } from '../i18n';
+import { mapLabel, tr } from '../i18n';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { BattleRecord } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { clock, date, duration, number } from '../utils/format';
 import { attempt } from '../../shared/utils/training';
 import { attemptLabel, completion, type Goal } from '../utils/drill';
@@ -33,7 +32,7 @@ const bars = computed(() =>
   props.battles.map((b, index) => {
     const value = attempt(b, props.goal);
     const met = completion(b, props.goal);
-    const label = `${b.tankName} · ${normalizeMapName(b.mapName)} · ${attemptLabel(b, props.goal)} · ${tr(met === null ? 'Unscored' : met ? 'Met' : 'Missed')} · ${number(b.damage)} ${tr('dmg')}`;
+    const label = `${b.tankName} · ${mapLabel(b.mapName)} · ${attemptLabel(b, props.goal)} · ${tr(met === null ? 'Unscored' : met ? 'Met' : 'Missed')} · ${number(b.damage)} ${tr('dmg')}`;
     return { b, label, order: index + 1, value, met };
   }),
 );

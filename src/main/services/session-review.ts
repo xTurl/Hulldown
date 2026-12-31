@@ -1,4 +1,4 @@
-import type { Language } from '../../shared/i18n';
+import { translator, type Language } from '../../shared/i18n';
 import { earlyExit, validLifetime } from '../../shared/utils/training';
 import type {
   BattleRecord, SessionFigures, SessionQuery, SessionReview, SessionSummary, TankComparison, TrainingStats,
@@ -97,7 +97,7 @@ function groupsInWindow(window: ReviewWindow): Map<string, Group[]> {
 function trainingStats(stats: Pick<Totals, 'battles' | 'damage' | 'assist' | 'kills' | 'survived'>, validLifetime: number, earlyDeaths: number): TrainingStats {
   const n = stats.battles || 1;
   return {
-    battles: stats.battles,
+    battles: stats.battles, totalDamage: stats.damage,
     avgDamage: Math.round(stats.damage / n), avgAssist: Math.round(stats.assist / n),
     avgKills: stats.kills / n, survivalRate: stats.survived / n * 100, validLifetime, earlyDeaths,
   };
@@ -114,9 +114,10 @@ function priorReports({ accountId, first, region }: ReviewWindow) {
   const statement = getDb().prepare(`
     SELECT ${METRICS} FROM battles
     WHERE account_id = ? AND tank_key = ? AND played_at < ? AND bonus_type = 1 AND vehicle_count = 1 AND ${EXACT} AND ${REGION_MATCH}
+      AND (tank_id IS NULL OR tank_id = ?)
     ORDER BY played_at DESC, id DESC LIMIT 30
   `);
-  return (key: string) => statement.all(accountId, key, first, region ?? null) as (HistoryRow & { kills: number })[];
+  return (key: string, tankId?: number) => statement.all(accountId, key, first, region ?? null, tankId ?? null) as (HistoryRow & { kills: number })[];
 }
 
 function comparison(exact: Group, previous: (HistoryRow & { kills: number })[]): TankComparison {
@@ -201,7 +202,7 @@ function summarize(window: ReviewWindow, filter?: Pick<SessionQuery, 'tankKey' |
       // vehicle for this sample, never an estimate with a conflicting ID.
       const reportId = exact.ambiguous ? undefined : exact.tankId ?? resolveTankId(key, exact.name);
       reports.push({ key, totals: exact, ...reportWnx(reportId, exact), expected: reportId ? expForTank(reportId) : undefined });
-      const earlier = previous?.(key) ?? [];
+      const earlier = exact.ambiguous ? [] : previous?.(key, reportId) ?? [];
       history.prior.set(key, earlier);
       if (exact.total * 3 < count * 2) history.sparseTanks.add(key);
       comparisons.push(comparison(exact, earlier));
@@ -299,6 +300,7 @@ export function getSessionReview(accountId: number, query: SessionQuery, now = n
     ? sessionInsights(window, query, history, summary.total, language) : undefined;
   const count = query.reportsOnly ? fullCount : summary.total;
   if (query.sort === 'wn8' || query.sort === 'wnx') registerRatingSort(query.sort);
+  if (query.sort === 'mapName') getDb().function('battle_map_name', translator(language).mapName);
   const earlyDeaths = summary.comparisons.reduce((sum, tank) => sum + tank.recent.earlyDeaths, 0);
   const logCount = query.earlyOnly && !window.library ? earlyDeaths : count;
   const { rows, offset, chart } = reviewRows(window, query, count, logCount);

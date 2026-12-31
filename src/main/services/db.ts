@@ -180,6 +180,8 @@ export function getDb(): Database.Database {
     `);
     stage = 'sqlite-migration';
     runMigrations(db);
+    // Expire old private readings even when the owner remains disconnected.
+    db.prepare(`DELETE FROM credit_readings WHERE at < unixepoch('now','localtime','start of day','-29 days','utc') * 1000`).run();
     diag('data','sqlite-ready','ok',{schema:db.pragma('user_version', {simple:true}) as number, durationMs:Date.now()-start});
     return db;
   } catch (error) {
@@ -311,6 +313,17 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
       name TEXT NOT NULL, target INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_credit_goals_owner ON credit_goals(account_id, region);
+  `),
+  // v14 — opt-in WG credit history, independent of manually tracked goals.
+  (db) => db.exec(`
+    CREATE TABLE IF NOT EXISTS credit_tracking (
+      account_id INTEGER NOT NULL, region TEXT NOT NULL, enabled_at INTEGER NOT NULL,
+      PRIMARY KEY (account_id, region)
+    );
+    CREATE TABLE IF NOT EXISTS credit_readings (
+      account_id INTEGER NOT NULL, region TEXT NOT NULL, at INTEGER NOT NULL, credits INTEGER NOT NULL,
+      PRIMARY KEY (account_id, region, at)
+    );
   `),
 ];
 

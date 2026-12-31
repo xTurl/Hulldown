@@ -35,7 +35,7 @@ b, .reached .remaining { color: var(--fill) }
 .compact strong { font-size: clamp(18px, 1.45vw, 26px); max-width: 24vw; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
 .compact .remaining { grid-column: auto }
 .compact span { font-size: clamp(14px, 1.1vw, 20px) }
-@media (max-width: 1000px) {
+@media (max-width: 840px) {
   .compact { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px }
   .compact strong { max-width: none }
   .compact .remaining { grid-column: 1 / -1 }

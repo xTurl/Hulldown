@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { language } from '../i18n';
+import { mapLabel, language } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { dateFormatter, date, number } from '../utils/format';
 import { COACH_PERIODS, coachLabels, coachPeriod } from '../../shared/utils/periods';
 import { isReport, OPENING_SECONDS } from '../../shared/utils/training';
 import { computed, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue';
 import type { BattleRecord, SessionReview, WeeklyCoachReport } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { useRoute, useRouter } from 'vue-router';
 import { useGoal } from '../composables/useGoal';
 import { useScanStore } from '../stores/scan';
@@ -23,9 +22,7 @@ const scan = useScanStore();
 const { run } = useGoal();
 const route = useRoute(),
   router = useRouter();
-const tab = computed(() =>
-  route.query.tab === 'lab' || route.query.tab === 'history' ? route.query.tab : 'review',
-);
+const tab = ref<'review' | 'history' | 'lab'>('review');
 function go(to: 'review' | 'history' | 'lab') {
   if (tab.value === to) return;
   void router.push({ path: '/coach', query: to === 'review' ? {} : { tab: to } });
@@ -43,9 +40,12 @@ const highlight = ref<number | null>(null);
 const pendingGoal = shallowRef<Goal | null>(null);
 const week = ref('');
 watch(() => route.fullPath, () => {
-  if (route.path === '/coach' && route.query.weekly === '1') {
-    period.value = 7;
-    week.value = '';
+  // Keep the current tab and its pagination when a battle or Monitor covers Coach.
+  if (route.path !== '/coach') return;
+  tab.value = route.query.tab === 'lab' || route.query.tab === 'history' ? route.query.tab : 'review';
+  if (route.query.weekly === '1') {
+    lastWeek();
+    void router.replace({ path: '/coach', query: { ...route.query, weekly: undefined } });
   }
 }, { immediate: true });
 function lastWeek() {
@@ -417,7 +417,7 @@ watch(
                   <p class="metric-label">
                     {{ week ? $t('Saved highlight') : review?.count === 1 ? $t('Battle review') : $t('Highest damage') }}
                   </p>
-                  <h3 class="section-title">{{ top.tankName }} · {{ normalizeMapName(top.mapName) }}</h3>
+                  <h3 class="section-title">{{ top.tankName }} · {{ mapLabel(top.mapName) }}</h3>
                 </div>
                 <div class="tools">
                   <b class="section-title">{{ number(top.damage) }} {{ $t('dmg') }}</b>
@@ -458,13 +458,13 @@ watch(
             <section v-if="maps.length">
               <h3 class="section-title">{{ $t('Map notes') }}</h3>
               <div v-for="(m, i) of maps" :key="i" class="entry">
-                <b v-if="week">{{ normalizeMapName(m.mapName) }}</b>
+                <b v-if="week">{{ mapLabel(m.mapName) }}</b>
                 <router-link
                   v-else
                   class="map-link"
                   :to="{ path: '/', query: { period: 7, reports: 1, map: m.mapName } }"
                 >
-                  {{ normalizeMapName(m.mapName) }} <Icon name="next" />
+                  {{ mapLabel(m.mapName) }} <Icon name="next" />
                 </router-link>
                 <b>{{ Math.round(m.winRate) }}{{ $t('% wins') }}</b>
                 <span class="dim">{{ $t(m.tip) }}</span>

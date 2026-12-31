@@ -187,6 +187,24 @@ describe('replay coaching', () => {
     expect(lookup()).toBeUndefined();
   });
 
+  it('recognises only the applied Premium credit multiplier from a matching personal result', () => {
+    const f = fixture();
+    Object.assign(f.personal, { premiumCreditsFactor100: 150, isPremium: true, appliedPremiumCreditsFactor100: 100 });
+    expect(f.evidence()?.premiumCredits).toBeUndefined();
+    Object.assign(f.personal, { appliedPremiumCreditsFactor100: 150 });
+    expect(f.parse().replayEvidence?.premiumCredits).toBe(true);
+    Object.assign(f.personal, { credits: 14502, originalCredits: 3001, subtotalCredits: 4502 });
+    expect(f.parse().replayEvidence?.premiumBase).toBe(3001);
+    Object.assign(f.personal, { subtotalCredits: 4501 });
+    expect(f.evidence()?.premiumBase).toBeUndefined();
+    Object.assign(f.personal, { appliedPremiumCreditsFactor100: 100, subtotalCredits: 3001 });
+    expect(f.evidence()?.premiumBase).toBe(3001);
+    Object.assign(f.personal, { appliedPremiumCreditsFactor100: undefined });
+    expect(f.evidence()?.premiumBase).toBeUndefined();
+    f.personal.accountDBID++;
+    expect(f.evidence()).toBeUndefined();
+  });
+
   it('joins roster and results, preserves the score and keeps raw IDs and names out of the evidence', () => {
     const replay = fixture().parse();
     expect(replay.replayEvidence?.exposure).toEqual({ unseen: 900, maxHp: 1700 });

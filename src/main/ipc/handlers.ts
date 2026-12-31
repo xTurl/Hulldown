@@ -16,7 +16,8 @@ import * as replayScan from '../services/replay-scan';
 import { getSessionReview, getSessions, enrichBattle } from '../services/session-review';
 import { changeWgPlayer, wgAccount } from '../services/wg-account';
 import { recordWgResult } from '../services/wg-diagnostics';
-import { creditGoals } from '../services/credit-goals';
+import { creditHistory, recordBalance } from '../services/credit-history';
+import { creditOverview } from '../services/credit-goals';
 import { getEconomy } from '../services/economy';
 import { getSessionReport } from '../services/session-report';
 import { detectReplayDirectory } from '../services/wot-cache';
@@ -24,7 +25,7 @@ import * as updaterService from '../services/updater';
 import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
-  wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
+  historyArgs, wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
   labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo } from '../../shared/types';
@@ -130,6 +131,10 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
     return wgAccount(player, command, language).then(result => {
       activePlayer(owner);
       recordWgResult(command, result);
+      if (result.linked && result.snapshot && !result.issue && command !== 'cancel') {
+        try { recordBalance(player, result.snapshot); }
+        catch { result.historyFailed = true; }
+      }
       return result;
     });
   });
@@ -353,8 +358,13 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
       wgData.expForTank, wgData.resolveTankId, config.region);
   });
 
+  handle('economy:history', (...args) => {
+    const [owner, action] = historyArgs.parse(args);
+    return creditHistory(activePlayer(owner), action);
+  });
+
   handle('economy:goals', (owner, raw) =>
-    creditGoals(activePlayer(assertString(owner, 'player')), creditActionSchema.parse(raw)));
+    creditOverview(activePlayer(assertString(owner, 'player')), creditActionSchema.parse(raw)));
 
   handle('replays:economy', (raw) => {
     const query = economyQuerySchema.parse(raw);

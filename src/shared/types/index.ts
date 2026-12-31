@@ -371,6 +371,7 @@ export interface SessionQuery {
 
 export interface TrainingStats {
   battles: number;
+  totalDamage: number;
   avgDamage: number;
   avgAssist: number;
   avgKills: number;

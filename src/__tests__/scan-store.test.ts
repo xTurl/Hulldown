@@ -14,14 +14,14 @@ afterEach(() => {
 });
 
 describe('Monitor credit goals', () => {
-  const plan = {
-    monitor: 1, goals: [{ id: 1, name: 'Tank', target: 2000 }], earners: [],
+  const plan = { vehicles: [], plan: {
+    monitor: 1, goals: [{ id: 1, name: 'Tank', target: 2000 }],
     since: 1, opening: 1000, balance: 1000, net: 0, battles: 0,
-  };
+  } };
   it('updates the pinned balance on a late report, including while a change is being saved', async () => {
     const save = Promise.withResolvers<typeof plan>();
     const creditGoals = vi.fn().mockResolvedValueOnce(plan).mockReturnValueOnce(save.promise)
-      .mockResolvedValue({ ...plan, balance: 1450, net: 450, battles: 1 });
+      .mockResolvedValue({ vehicles: [], plan: { ...plan.plan, balance: 1450, net: 450, battles: 1 } });
     const scanReplays = vi.fn().mockResolvedValue({ ...noChange, backfilled: 1 });
     vi.stubGlobal('window', { api: { creditGoals, scanReplays, getConfig: () => ({ accountId: 7, region: 'EU' }) } });
     await useConfigStore().loadConfig();
@@ -40,7 +40,7 @@ describe('Monitor credit goals', () => {
   });
   it('ignores a pending balance refresh after switching players', async () => {
     const old = Promise.withResolvers<typeof plan>();
-    const creditGoals = vi.fn().mockResolvedValueOnce(plan).mockReturnValueOnce(old.promise).mockResolvedValue(null);
+    const creditGoals = vi.fn().mockResolvedValueOnce(plan).mockReturnValueOnce(old.promise).mockResolvedValue({ plan: null, vehicles: [] });
     const getConfig = vi.fn().mockReturnValueOnce({ accountId: 7, region: 'EU' }).mockReturnValue({ accountId: 8, region: 'EU' });
     vi.stubGlobal('window', { api: { creditGoals, getConfig } });
     await useConfigStore().loadConfig();

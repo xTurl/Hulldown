@@ -33,6 +33,7 @@ export const useWgAccount = defineStore('wgAccount', () => {
   });
   let generation = 0;
   let lastAttempt = 0;
+  let scanPending = false;
 
   function expire() {
     if (!state.value.expiresAt || state.value.expiresAt > Date.now()) return;
@@ -52,6 +53,7 @@ export const useWgAccount = defineStore('wgAccount', () => {
     if (!owner.value || (busy.value && command !== 'cancel' && command !== 'disconnect')) return;
     if (command === 'sync' && !state.value.linked) return;
     const seq = ++generation;
+    scanPending = false;
     if (command === 'disconnect' || state.value.revocation) state.value = { linked: false };
     busy.value = command;
     lastAttempt = Date.now();
@@ -71,13 +73,17 @@ export const useWgAccount = defineStore('wgAccount', () => {
 
   watch(owner, () => {
     generation++;
+    scanPending = false;
     busy.value = undefined;
     state.value = { linked: false };
     if (owner.value) void run('restore');
   }, { flush: 'sync', immediate: true });
   watch(language, () => void run('sync'));
-  watch(() => scan.battlesVersion, (_v, _previous, cleanup) => {
+  watch([() => scan.battlesVersion, busy], ([version, command], [previous], cleanup) => {
     if (!state.value.linked) return;
+    // A long-running sync may have fetched credits before the new battle.
+    if (version !== previous) scanPending = true;
+    if (!scanPending || command) return;
     const timer = setTimeout(() => void run('sync'), Math.max(1000, lastAttempt + 30000 - Date.now()));
     cleanup(() => clearTimeout(timer));
   });

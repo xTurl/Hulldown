@@ -7,10 +7,12 @@ export const percent = (n: number) => fixed(n, 1) + '%';
 export const rate = (s: EconomyFigures) => s.profitable * 100 / s.battles;
 export const nullable = (n: number | null) => n == null ? '—' : signed(n);
 
+export const minimumRankingBattles = 5;
+
 export function insights({ tanks, totals, previous }: EconomyReport) {
   if (!totals) return [];
   const tips: string[] = [];
-  const eligible = tanks.filter(t => t.timed >= 5 && t.hourly != null);
+  const eligible = tanks.filter(t => t.timed >= minimumRankingBattles && t.hourly != null);
   const fastest = eligible.sort((a, b) => b.hourly! - a.hourly!)[0];
   const loss = tanks.filter(t => t.battles >= 5 && t.net < 0).sort((a, b) => a.net - b.net)[0];
   if (eligible.length >= 2 && fastest.hourly! > 0) {
@@ -21,12 +23,15 @@ export function insights({ tanks, totals, previous }: EconomyReport) {
     tips.push(tr('At {0}’s average profit, about {1} battles would cover the {2} credits lost on {3}.',
       fastest.name, number(Math.ceil(-loss.net * fastest.battles / fastest.net)), number(-loss.net), loss.name));
   }
-  const rising = tanks.filter(t => t.previousAmmo && t.detailed === t.battles && t.battles >= 5)
-    .map(t => ({ name: t.name, increase: t.ammo / t.battles / t.previousAmmo! - 1 }))
-    .sort((a, b) => b.increase - a.increase)[0];
-  if (rising && rising.increase >= 0.2) {
+  const rising = tanks.flatMap(t => {
+    const prior = t.previousAmmo;
+    if (!prior?.total || t.detailed !== t.battles || t.battles < 5) return [];
+    // Divide once so an exact 20% increase reaches the threshold even for fractional averages.
+    return [{ name: t.name, ratio: (t.ammo * prior.battles) / (prior.total * t.battles) }];
+  }).sort((a, b) => b.ratio - a.ratio)[0];
+  if (rising && rising.ratio >= 1.2) {
     tips.push(tr('{0} spent {1} more on ammo per battle than in the previous period. Check the cost per shot.',
-      rising.name, percent(rising.increase * 100)));
+      rising.name, percent((rising.ratio - 1) * 100)));
   }
   if (previous && previous.battles >= 5 && totals.battles >= 5) {
     const delta = totals.average - previous.average;
@@ -59,6 +64,23 @@ export function value(t: EconomyTank, key: Metric) {
   if (key === 'ammo' || key === 'consumables') return t.detailed ? Math.round(t[key] / t.detailed) : null;
   if (key === 'gross' || key === 'repairs') return Math.round(t[key] / t.battles);
   return t[key];
+}
+
+export function rankVehicles(tanks: EconomyTank[], metric: Metric, ascending: boolean, minimum = minimumRankingBattles) {
+  const ranked: EconomyTank[] = [], below: EconomyTank[] = [];
+  for (const tank of tanks) {
+    // Only timed reports contribute to the hourly rate.
+    const count = metric === 'hourly' ? tank.timed : tank.battles;
+    if (count >= minimum) ranked.push(tank);
+    else below.push(tank);
+  }
+  ranked.sort((a, b) => {
+    const x = value(a, metric), y = value(b, metric);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return (ascending ? x - y : y - x) || b.battles - a.battles || a.name.localeCompare(b.name);
+  });
+  below.sort((a, b) => b.battles - a.battles || a.name.localeCompare(b.name));
+  return { ranked, below };
 }
 
 export function formatted(t: EconomyTank, key: Metric) {

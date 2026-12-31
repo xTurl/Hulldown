@@ -1,6 +1,6 @@
 import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../shared/diagnostics';
 import type { WgCommand, WgConnection } from '../shared/types/wg-account';
-import type { CreditAction, CreditPlan, EconomyQuery, EconomyReport } from '../shared/types/economy';
+import type { HistoryAction, CreditHistory, CreditAction, CreditOverview, EconomyQuery, EconomyReport } from '../shared/types/economy';
 import type { Language } from '../shared/i18n';
 import type { BattleIcons, BattleMapResult } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
@@ -95,7 +95,8 @@ contextBridge.exposeInMainWorld('api', {
   getRecentStats: (limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wnxEstimated: boolean; battles: number }> => invoke('replays:recent-stats', limit),
   getMapStats: (sinceMs?: number): Promise<ReplayMapStat[]> => invoke('replays:map-stats', sinceMs),
   getTankRecentStats: (sinceMs?: number): Promise<ReplayTankStat[]> => invoke('replays:tank-stats', sinceMs),
-  creditGoals: (owner: string, action: CreditAction): Promise<CreditPlan | null> => invoke('economy:goals', owner, action),
+  creditHistory: (owner: string, action: HistoryAction): Promise<CreditHistory> => invoke('economy:history', owner, action),
+  creditGoals: (owner: string, action: CreditAction): Promise<CreditOverview> => invoke('economy:goals', owner, action),
   getEconomy: (query: EconomyQuery): Promise<EconomyReport> => invoke('replays:economy', query),
   getSessions: (limit?: number): Promise<SessionSummary[]> => invoke('replays:sessions', limit),
   selectFolder: (): Promise<string | null> => invoke('dialog:openFolder'),

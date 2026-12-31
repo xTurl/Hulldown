@@ -8,7 +8,7 @@ vi.mock('../main/services/diagnostics', () => ({ diag: vi.fn() }));
 it('distinguishes confirmed reads, missing data, cancellation and memory-only fallback', () => {
   const snapshot: WgSnapshot = {
     credits: 897654, gold: 98765, garage: [], reserves: [], freeXp: null, bonds: null,
-    syncedAt: Date.now(), premiumUntil: null,
+    syncedAt: Date.now(), isPremium: null, premiumUntil: null,
   };
   const ok = { linked: true, snapshot };
   vi.mocked(diag).mockClear();

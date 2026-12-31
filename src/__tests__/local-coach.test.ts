@@ -150,7 +150,7 @@ describe('local coach', () => {
     vi.mocked(repo.getPreviousReports).mockReturnValue([b]);
     vi.mocked(repo.getBattlesInWindow).mockReturnValue([b]);
     const pl = getLocalBattleDebrief(7, '42', 'EU', 'pl');
-    expect(pl.summary).toContain('Damage {2} na mapie Steppes · wygrana');
+    expect(pl.summary).toContain('Damage {2} na mapie Step · wygrana');
     expect(pl.wentWrong.join(' ')).toContain('45 s');
     expect(getLocalTankTips(7, 77, 'EU', 'pl')?.summary).toContain('bitwy losowe 1');
     expect(getLocalWeeklyReport(7, now, 'EU', 'pl')?.summary).toContain('zwycięstwa 1');

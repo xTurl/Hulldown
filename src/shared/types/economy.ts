@@ -6,6 +6,7 @@ export interface EconomyQuery {
   type?: string;
   premium?: boolean;
   tankKey?: string;
+  tankId?: number;
 }
 
 export interface EconomyFigures {
@@ -33,6 +34,7 @@ export interface EconomyFigures {
 }
 
 export interface EconomyVehicle {
+  tankId?: number;
   key: string;
   name: string;
   type?: string;
@@ -41,11 +43,12 @@ export interface EconomyVehicle {
 }
 
 export interface EconomyTank extends EconomyVehicle, EconomyFigures {
+  reportGroups?: { key: string; battles: number }[];
   wn8: number | null;
   wnx: number | null;
   wnxRated: number;
   wnxFallback?: boolean;
-  previousAmmo?: number;
+  previousAmmo?: { total: number; battles: number };
 }
 
 export interface EconomyBand {
@@ -54,7 +57,15 @@ export interface EconomyBand {
   average: number;
 }
 
+export interface PremiumComparison {
+  battles: number;
+  applied: number;
+  withBonus: number;
+  withoutBonus: number;
+}
+
 export interface EconomyReport {
+  premiumComparison?: PremiumComparison;
   vehicles: EconomyVehicle[];
   totals: EconomyFigures | null;
   previous: EconomyFigures | null;
@@ -64,6 +75,13 @@ export interface EconomyReport {
   tiers: EconomyBand[];
   damage: EconomyBand[];
   distribution: EconomyBand[];
+}
+
+export const historyActions = ['read', 'enable', 'erase'] as const;
+export type HistoryAction = typeof historyActions[number];
+export interface CreditHistory {
+  enabled: boolean;
+  readings: { at: number; credits: number; net: number; battles: number }[];
 }
 
 export interface CreditGoal {
@@ -88,5 +106,21 @@ export interface CreditPlan {
   net: number;
   battles: number;
   balance: number;
-  earners: { name: string; battles: number; net: number }[];
+}
+
+export interface CreditVehicle {
+  timed: number;
+  timedNet: number;
+  seconds: number;
+  tankId: number | null;
+  key: string;
+  name: string;
+  battles: number;
+  net: number;
+}
+
+export interface CreditOverview {
+  plan: CreditPlan | null;
+  vehicles: CreditVehicle[];
+  premiumBattleAt: number | null;
 }

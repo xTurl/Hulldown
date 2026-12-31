@@ -4,9 +4,11 @@ import type { EconomyQuery, EconomyReport } from '../../shared/types/economy';
 import { useRoute, useRouter } from 'vue-router';
 import { dayOptions } from '../../shared/utils/periods';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
+import { tr } from '../i18n';
 import { date, number, signed } from '../utils/format';
 import { TANK_TYPE_LABELS } from '../utils/tankDisplay';
 import { color, insights, nullable, percent, rate } from '../components/economy/metrics';
+import BalanceHistory from '../components/economy/BalanceHistory.vue';
 import BalanceChart from '../components/economy/BalanceChart.vue';
 import Vehicles from '../components/economy/Vehicles.vue';
 import Expenses from '../components/economy/Expenses.vue';
@@ -16,12 +18,12 @@ import Bands from '../components/economy/Bands.vue';
 import Icon from '../components/Icon.vue';
 
 const router = useRouter(), route = useRoute();
-const tabs = { overview: 'Overview', vehicles: 'Vehicles', expenses: 'Expenses', goals: 'Goals' };
+const tabs = { overview: 'Overview', vehicles: 'Vehicles', expenses: 'Expenses', balance: 'Balance', goals: 'Goals' };
 const expanded = ref(false);
 const active = ref<keyof typeof tabs>('overview');
 watch(() => route.fullPath, () => {
   if (route.path !== '/economy') return;
-  if (route.query.tab === 'goals' || route.query.tab === 'overview') active.value = route.query.tab;
+  if (route.query.tab === 'balance' || route.query.tab === 'goals' || route.query.tab === 'overview') active.value = route.query.tab;
 }, { immediate: true });
 function selectTab(tab: keyof typeof tabs) {
   active.value = tab;
@@ -29,12 +31,19 @@ function selectTab(tab: keyof typeof tabs) {
 }
 const periods = [['last', 'Last session'], ...dayOptions, ['all', 'All time']] as const;
 const query = ref<EconomyQuery>({ period: 30 });
+const selectedName = ref('');
+function showEarnings(tankId: number, name: string) {
+  selectedName.value = name;
+  query.value = { period: 30, tankId };
+  selectTab('overview');
+}
 const report = shallowRef<EconomyReport>();
 const error = ref(false);
 let request = 0;
+const localReport = computed(() => active.value !== 'goals' && active.value !== 'balance');
 async function load() {
   const id = ++request;
-  if (active.value === 'goals') return;
+  if (!localReport.value) return;
   error.value = false;
   try {
     const result = await window.api.getEconomy({ ...query.value });
@@ -43,19 +52,35 @@ async function load() {
     if (id === request) error.value = true;
   }
 }
-watch([query, () => active.value === 'goals'], load, { deep: true, immediate: true });
+watch([query, localReport], load, { deep: true, immediate: true });
 useBattlesInvalidation(load);
 const totals = computed(() => report.value?.totals);
 const tips = computed(() => report.value ? insights(report.value) : []);
 const vehicles = computed(() => [...report.value?.vehicles ?? []].sort((a,b) => a.name.localeCompare(b.name)));
-const filtered = computed(() => query.value.tier != null || query.value.type || query.value.tankKey || query.value.premium != null);
+const vehicleOptions = computed(() => new Map(vehicles.value.map(v => [v.tankId ?? v.key, v.name])));
+const vehicleFilter = computed({
+  get: () => query.value.tankId ?? query.value.tankKey,
+  set(value: number | string | undefined) {
+    selectedName.value = value == null ? '' : vehicleOptions.value.get(value) ?? '';
+    query.value.tankId = typeof value === 'number' ? value : undefined;
+    query.value.tankKey = typeof value === 'string' ? value : undefined;
+  },
+});
+const filtered = computed(() => query.value.tier != null || query.value.type || vehicleFilter.value != null || query.value.premium != null);
+const canReset = computed(() => filtered.value || query.value.period !== 'all');
 const days = computed(() => report.value?.days.toReversed() ?? []);
 const charts = { tiers: 'Profit by tier', damage: 'Profit by damage', distribution: 'Battle results by net credits' };
 const chart = ref<keyof typeof charts>('tiers');
 const dayLink = (day: string, tank = query.value.tankKey) => ({
   path: '/', query: { period: String(query.value.period), tank, day, reports: '1' },
 });
-const names = computed(() => new Map(vehicles.value.map(v => [v.key, v.name])));
+const names = computed(() => {
+  const labels = new Map(vehicles.value.map(v => [v.key, v.name]));
+  for (const t of report.value?.tanks ?? []) {
+    t.reportGroups?.forEach(({ key }, i) => labels.set(key, t.name + ' · ' + tr('Report group {0}', i + 1)));
+  }
+  return labels;
+});
 function openTank(event: Event, day: string) {
   const select = event.target as HTMLSelectElement;
   if (select.value) void router.push(dayLink(day, select.value));
@@ -72,18 +97,19 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
         <button v-for="(label, key) in tabs" :key="key" :aria-pressed="active === key" @click="selectTab(key)">{{ $t(label) }}</button>
       </div>
     </div>
-    <WgWallet v-if="active === 'overview' || active === 'goals'" />
-    <Goals v-if="active === 'goals'" />
+    <WgWallet @report="showEarnings" v-if="active === 'overview' || active === 'goals'" />
+    <BalanceHistory v-if="active === 'balance'" />
+    <Goals v-else-if="active === 'goals'" />
     <template v-else>
       <div class="spread filters">
         <button class="btn toggle" :aria-expanded="expanded" @click="expanded = !expanded">
           {{ $t('Filters') }} <span v-if="filtered">({{ Object.values(query).filter(v => v != null).length - 1 }})</span><Icon name="down" />
         </button>
         <div class="tools" :class="{ expanded }">
-          <select class="field" v-model="query.tankKey" :aria-label="$t('Vehicle')">
+          <select class="field" v-model="vehicleFilter" :aria-label="$t('Vehicle')">
             <option :value="undefined">{{ $t('All vehicles') }}</option>
-            <option v-if="query.tankKey && !vehicles.some(v => v.key === query.tankKey)" :value="query.tankKey">{{ query.tankKey }}</option>
-            <option v-for="v in vehicles" :key="v.key" :value="v.key">{{ v.name }}</option>
+            <option v-if="vehicleFilter != null && !vehicleOptions.has(vehicleFilter)" :value="vehicleFilter">{{ selectedName }}</option>
+            <option v-for="[value, name] in vehicleOptions" :key="value" :value="value">{{ name }}</option>
           </select>
           <select class="field" v-model="query.tier" :aria-label="$t('Tier')">
             <option :value="undefined">{{ $t('All tiers') }}</option>
@@ -110,9 +136,9 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
       <div v-else-if="!report" class="blank" role="status">{{ $t('Loading…') }}</div>
       <div v-else-if="!totals" class="blank">
         <h3>{{ $t('No matching full reports') }}</h3>
-        <p>{{ $t('Choose another period or check that you have full Random Battle reports.') }}</p>
+        <p>{{ $t(canReset ? 'Choose another period or check that you have full Random Battle reports.' : 'Full Random Battle reports are needed to calculate earnings and expenses.') }}</p>
         <p v-if="filtered">{{ $t('Tier, class and category filters need cached vehicle data.') }}</p>
-        <button class="btn mt-3" @click="query = { period: 'all' }">{{ $t('Show all vehicles and dates') }}</button>
+        <button v-if="canReset" class="btn mt-3" @click="query = { period: 'all' }">{{ $t('Show all vehicles and dates') }}</button>
       </div>
       <template v-else>
         <section class="summary">
@@ -133,6 +159,7 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
         <div class="spread note coverage">
           <span>{{ $t('Random battles · Full reports only · Local dates') }} · <b>{{ number(totals.battles) }} {{ $noun(totals.battles, 'full report') }}</b></span>
           <span>{{ $t('Hourly rate uses battle duration · {0} of {1} reports', number(totals.timed), number(totals.battles)) }}</span>
+          <span v-if="report.tanks.some(t => t.reportGroups)">{{ $t('Some vehicles have multiple names in replay files. Their results are combined here. Open each report group to see its battles.') }}</span>
         </div>
         <template v-if="active === 'overview'">
           <div class="split">
@@ -140,9 +167,22 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
             <aside class="tips">
               <h3 class="section-title"><Icon name="coach" /> {{ $t('Economy tips') }}</h3>
               <p v-for="tip in tips" :key="tip">{{ tip }}</p>
-              <button class="action" @click="active = 'vehicles'">{{ $t('Compare vehicles') }} <Icon name="next" /></button>
+              <button class="action" @click="selectTab('vehicles')">{{ $t('Compare vehicles') }} <Icon name="next" /></button>
             </aside>
           </div>
+          <section v-if="report.premiumComparison" class="premium panel">
+            <div class="spread">
+              <h3 class="section-title">{{ $t('Premium credit bonus') }}</h3>
+              <span class="note">{{ $t('Eligible replays · {0} of {1} reports', number(report.premiumComparison.battles), number(totals.battles)) }}</span>
+            </div>
+            <div class="records">
+              <div><span>{{ $t('Net with the 50% bonus') }}</span><b>{{ signed(report.premiumComparison.withBonus) }}</b></div>
+              <div><span>{{ $t('Net without the bonus') }}</span><b>{{ signed(report.premiumComparison.withoutBonus) }}</b></div>
+              <div><span>{{ $t('Difference') }}</span><b class="positive">{{ signed(report.premiumComparison.withBonus - report.premiumComparison.withoutBonus) }}</b></div>
+              <div><span>{{ $t('Battles with the bonus applied') }}</span><b>{{ number(report.premiumComparison.applied) }} / {{ number(report.premiumComparison.battles) }}</b></div>
+            </div>
+            <p class="note">{{ $t('Simulation for the same battles. Only the 50% bonus on base credits changes. Costs and other rewards stay fixed.') }}</p>
+          </section>
           <div class="records">
             <div><span>{{ $t('Best battle') }}</span><b :class="color(totals.best)">{{ signed(totals.best) }}</b></div>
             <div><span>{{ $t('Worst battle') }}</span><b :class="color(totals.worst)">{{ signed(totals.worst) }}</b></div>
@@ -150,10 +190,10 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
             <div><span>{{ $t('Net / win') }}</span><b>{{ nullable(totals.winNet) }}</b></div>
             <div><span>{{ $t('Net / loss') }}</span><b>{{ nullable(totals.lossNet) }}</b></div>
           </div>
-          <div class="split">
+          <div class="split daily">
             <section>
               <div class="spread mb-3">
-                <h3 class="section-title">{{ $t('Daily balance') }}</h3>
+                <h3 class="section-title">{{ $t('Daily battle earnings') }}</h3>
                 <span class="note">{{ $t('Select a day to see its battles.') }}</span>
               </div>
               <div class="table-wrap">
@@ -203,6 +243,8 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
 </template>
 
 <style scoped>
+.premium { margin-top: 20px }
+.premium .records { margin-block: 12px }
 .toggle { display: none }
 .filters { margin-bottom: 20px }
 .filters .tools { gap: 8px }
@@ -227,13 +269,20 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
 .records span { color: var(--muted); font-size: 13px }
 .day { min-height: 44px; font-weight: 700 }
 .day:hover { text-decoration: underline }
+.daily td select { width: 144px; padding-left: 8px }
+.daily :is(th, td):first-child { position: sticky; left: 0 }
+.daily td:first-child { background: var(--card) }
+.daily th:first-child { z-index: 3 }
 .economy :deep(.table-wrap) { max-height: 58vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius) }
 @media (max-width: 1100px) {
   .split { grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr) }
   .records div { display: grid; gap: 4px }
 }
+@media (max-width: 1279px) {
+  .split.daily { grid-template-columns: minmax(0, 1fr) }
+}
 @media (max-width: 930px) {
-  .split { grid-template-columns: 1fr }
+  .split { grid-template-columns: minmax(0, 1fr) }
   .summary { display: grid; grid-template-columns: repeat(3, 1fr) }
   .balance { border: 0 }
   .summary strong { font-size: 24px }

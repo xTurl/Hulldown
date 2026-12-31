@@ -189,7 +189,7 @@ function compare(text: Message, group: Group, metric: Metric, family: 'vehicle' 
   const quality = !skipped ? '' : text(' {0} reports excluded for {1}.', skipped, text(shot ? 'too few or inconsistent shots' : 'missing or invalid timers'));
   const figures = text('{0} {1}{2} in {3} battles vs {4} in {5}', display(text, recent, metric), shot ? '' : 'average ', metricName(text, metric), recent.length, display(text, prior, metric), prior.length);
   const title = pace ? up ? 'Stronger finish' : moved ? 'Late-session dip' : 'A steady finish'
-    : map ? `${tank.mapName} · ${metricName(text, metric)}` : moved && kind !== 'opening' ? titles[kind][Number(up)] : text(label[metric]);
+    : map ? `${text.mapName(tank.mapName)} · ${metricName(text, metric)}` : moved && kind !== 'opening' ? titles[kind][Number(up)] : text(label[metric]);
   const reason = family === 'vehicle'
     ? text(metric === 'assist'
       ? 'Average assist was {0} over {1} battles, compared with {2} over the previous {3}.'
@@ -296,7 +296,7 @@ function highlight(text: Message, games: Sample[]): Ranked | undefined {
   return {
     ...context(best), family: 'highlight', direction: 'observation', kind: metric, target: Math.max(1, best[metric]),
     title: best.result === 'loss' ? 'Highest combined result despite a loss' : 'Highest combined result',
-    reason: text('{0} · {1} damage and {2} assisted.', best.mapName, text.integer(best.damage), text.integer(best.assist)),
+    reason: text('{0} · {1} damage and {2} assisted.', text.mapName(best.mapName), text.integer(best.damage), text.integer(best.assist)),
     detail: [text('Highest combined result in {0} full reports.', games.length), roleContext(text, [best])].filter(Boolean).join(' '),
     instruction: contribution(text, best.damage, best.assist),
     evidenceIds: [best.id],
@@ -363,7 +363,7 @@ export function analyzeReports(games: Sample[], history: Map<string, HistoryRow[
       reason, detail: text('{0} earlier reports. A pattern needs four current and five earlier games in the same tank and mode.', prior.length) + opening,
       instruction: sparse
         ? 'Fewer than two thirds of battles in this tank have a full report. There is too little evidence to recommend a drill.'
-        : [text('Latest full report for this tank and mode'), tank.mapName, latest].filter(Boolean).join(' · '),
+        : [text('Latest full report for this tank and mode'), text.mapName(tank.mapName), latest].filter(Boolean).join(' · '),
       evidenceIds: ids(games.slice().reverse()),
     });
   }

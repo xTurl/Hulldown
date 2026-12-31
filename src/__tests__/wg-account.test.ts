@@ -31,7 +31,7 @@ function location(redirect: string, realm = 'eu', suffix = 'eu') {
   return 'https://' + realm + '.wargaming.net/id/openid/?' + new URLSearchParams({ 'openid.return_to': target });
 }
 const profile = {
-  credits: 0, bonds: 150, gold: 13, free_xp: 7, premium_expires_at: expires, garage: [10, 11, 10],
+  credits: 0, bonds: 150, gold: 13, free_xp: 7, is_premium: true, premium_expires_at: expires, garage: [10, 11, 10],
   boosters: { 15: { count: 3, state: 'ACTIVE', expiration_time: expires } }, unrelated: 'secret',
 };
 const ok = (data: unknown) => Response.json({ status: 'ok', data });
@@ -58,7 +58,7 @@ beforeEach(() => {
     if (url.endsWith('auth/logout/')) return ok(null);
     if (url.endsWith('account/info/')) return ok({ 7: { account_id: 7, private: profile } });
     if (url.endsWith('vehicles/')) return ok({ 10: { name: 'Tank' } });
-    if (url.endsWith('boosters/')) return ok({ 15: { name: 'XP', description: '+50%' } });
+    if (url.endsWith('boosters/')) return ok({ 15: { name: 'Bonus', description: '+50%', resource: 'credits' } });
     throw new Error('Unrecognized request');
   });
   vi.stubGlobal('fetch', api);
@@ -95,9 +95,9 @@ it('accepts one loopback return and limits private data to the verified owner', 
   expect(mocks.open).toHaveBeenCalledWith(location(callback));
   expect(callback).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/wg\/[a-f0-9]{64}$/);
   expect(result).toMatchObject({ linked: true, temporary: false, snapshot: {
-    credits: 0, gold: 13, bonds: 150, freeXp: 7, premiumUntil: expires * 1000,
+    credits: 0, gold: 13, bonds: 150, freeXp: 7, isPremium: true, premiumUntil: expires * 1000,
     garage: [{ id: 10, name: 'Tank' }, { id: 11, name: null }],
-    reserves: [{ id: 15, label: '+50%', count: 3, expires: expires * 1000, state: 'ACTIVE' }],
+    reserves: [{ id: 15, label: '+50%', credits: true, count: 3, expires: expires * 1000, state: 'ACTIVE' }],
   } });
   expect(JSON.stringify(result)).not.toMatch(/secret|token|test-app/);
   expect(readFileSync(file, 'utf8')).toBe('protected');
@@ -127,7 +127,7 @@ it('requests only the private fields disclosed before sign-in, including on refr
     expect(body.get('fields')?.split(',').sort()).toEqual([
       'account_id', 'private.bonds', 'private.boosters.count', 'private.boosters.expiration_time',
       'private.boosters.state', 'private.credits', 'private.free_xp', 'private.garage', 'private.gold',
-      'private.premium_expires_at',
+      'private.is_premium', 'private.premium_expires_at',
     ]);
   }
 });
@@ -197,6 +197,10 @@ it('distinguishes missing inventories from empty ones and rejects invalid credit
   const reply = (data: unknown) => api.mockResolvedValueOnce(ok({ 7: { account_id: 7, private: data } }));
   reply({ credits: 100 });
   expect(await run('sync')).toMatchObject({ snapshot: { garage: null, reserves: null, credits: 100 } });
+  reply({ credits: 120, is_premium: true, premium_expires_at: 0 });
+  expect(await run('sync')).toMatchObject({ snapshot: { isPremium: true, premiumUntil: null } });
+  reply({ credits: 130, is_premium: false, premium_expires_at: -1 });
+  expect(await run('sync')).toMatchObject({ snapshot: { isPremium: false, premiumUntil: null } });
   reply({ credits: 200, garage: [], boosters: [] });
   expect(await run('sync')).toMatchObject({ snapshot: { garage: [], reserves: [], credits: 200 } });
   reply({ credits: -1 });

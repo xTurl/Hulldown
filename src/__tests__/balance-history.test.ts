@@ -1,0 +1,60 @@
+import { ref } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useBalanceHistory } from '../renderer/components/economy/useBalanceHistory';
+import type { CreditHistory } from '../shared/types/economy';
+
+const enabled = { enabled: true, readings: [] };
+const disabled = { enabled: false, readings: [] };
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('keeps the confirmation and failed erase visible across background reads until a successful retry', async () => {
+  const erase = Promise.withResolvers<CreditHistory>();
+  const creditHistory = vi.fn().mockResolvedValue(enabled);
+  vi.stubGlobal('window', { api: { creditHistory } });
+  const state = useBalanceHistory(ref('EU:1'), vi.fn());
+  await Promise.resolve();
+  state.confirmErase.value = true;
+  await state.load();
+  expect(state.confirmErase.value).toBe(true);
+  creditHistory.mockReturnValueOnce(erase.promise);
+  const deleting = state.load('erase');
+  await state.load();
+  expect(state.busy.value).toBe('erase');
+  erase.reject(new Error('disk full'));
+  await deleting;
+  await state.load();
+  expect(state.confirmErase.value).toBe(true);
+  expect(state.failed.value).toBe('erase');
+  expect(state.history.value).toEqual(enabled);
+  creditHistory.mockResolvedValueOnce(disabled);
+  await state.load('erase');
+  expect(state.confirmErase.value).toBe(false);
+  expect(state.failed.value).toBeUndefined();
+  expect(state.history.value).toEqual(disabled);
+});
+
+it('syncs once after enabling despite a scan and ignores a response for the previous player', async () => {
+  const enable = Promise.withResolvers<CreditHistory>();
+  const creditHistory = vi.fn().mockResolvedValue(disabled).mockResolvedValueOnce(disabled).mockReturnValueOnce(enable.promise);
+  vi.stubGlobal('window', { api: { creditHistory } });
+  const sync = vi.fn(), owner = ref('EU:1');
+  const state = useBalanceHistory(owner, sync);
+  await Promise.resolve();
+  const saving = state.load('enable');
+  await state.load();
+  enable.resolve(enabled);
+  await saving;
+  expect(sync).toHaveBeenCalledTimes(1);
+  expect(state.history.value).toEqual(enabled);
+  const old = Promise.withResolvers<CreditHistory>();
+  creditHistory.mockReturnValueOnce(old.promise);
+  state.confirmErase.value = true;
+  const previous = state.load('erase');
+  owner.value = 'NA:1';
+  old.reject(new Error('stale'));
+  await previous;
+  expect(state.failed.value).toBeUndefined();
+  expect(state.confirmErase.value).toBe(false);
+  expect(state.history.value).toEqual(disabled);
+  expect(creditHistory).toHaveBeenLastCalledWith('NA:1', 'read');
+});

@@ -2,12 +2,12 @@
 import { useWgAccount } from '../stores/wgAccount';
 import CreditProgress from '../components/economy/CreditProgress.vue';
 import { useCreditGoals } from '../stores/creditGoals';
-import { language } from '../i18n';
+import { usePersonalReserves } from '../composables/usePersonalReserves';
+import { mapLabel, language } from '../i18n';
 import { battleStatus } from '../utils/battleStatus';
 import { computed, ref, shallowRef } from 'vue';
 import { uiEvent } from '../diagnostics';
 import type { SessionReview } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { clock, date, number } from '../utils/format';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { useScanStore } from '../stores/scan';
@@ -23,7 +23,8 @@ const review = shallowRef<SessionReview | null>(null);
 const scan = useScanStore();
 const credits = useCreditGoals();
 const wg = useWgAccount();
-const activeReserves = computed(() => wg.data?.reserves?.filter(r => r.state === 'ACTIVE') ?? []);
+const reserves = usePersonalReserves();
+const activeReserves = computed(() => reserves.value?.filter(r => r.state === 'ACTIVE') ?? []);
 const latest = computed(() => review.value?.rows[0]);
 const message = ref('');
 const { openBattle } = useBattleStore();
@@ -67,24 +68,26 @@ useBattlesInvalidation(load);
       <header class="spread">
         <div class="tools">
           <h2 class="view-title">{{ $t('Monitor · Last session') }}</h2>
-          <span class="dim" v-if="review?.startedAt"
-            >{{ date.format(review.startedAt) }} · {{ clock.format(review.startedAt) }} {{ $t('start ·') }}
-            {{ review.combined.battles }}/{{ review.total }} {{ $t('included') }}</span
-          >
+          <span class="dim" v-if="review?.startedAt">
+            {{ $t('Started {0} · Battles included {1}/{2}', date.format(review.startedAt) + ' ' + clock.format(review.startedAt),
+              review.combined.battles, review.total) }}
+          </span>
         </div>
         <div v-if="latest" class="tools">
           <span v-if="review?.lastChange" class="dim"
-            >{{ $t('Change after') }} {{ normalizeMapName(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
+            >{{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
           >
           <button class="btn" @click="details = true">{{ $t('Details') }}</button>
         </div>
       </header>
-      <div v-if="wg.data && (activeReserves.length || credits.pinned)" class="tools note">
+      <div v-if="wg.data && (activeReserves.length || credits.pinned)" class="wallet note">
         <router-link class="action" to="/economy?tab=overview">{{ $t('WG wallet') }} · {{ clock.format(wg.data.syncedAt) }}</router-link>
-        <span v-if="wg.message" class="negative">{{ $t(wg.message) }}</span>
-        <span v-for="r in activeReserves" :key="r.id">
-          {{ r.label || $t('Personal reserve #{0}', r.id) }}<template v-if="r.expires"> · {{ $t('Expires') }} {{ clock.format(r.expires) }}</template>
-        </span>
+        <div v-if="activeReserves.length" class="reserves">
+          <span v-for="r in activeReserves" :key="r.id">
+            {{ r.label }} <b v-if="r.expires">{{ $t('Expires') }} {{ clock.format(r.expires) }}</b>
+          </span>
+        </div>
+        <span v-if="wg.message" class="negative" role="status">{{ $t(wg.message) }}</span>
       </div>
       <router-link v-else-if="credits.pinned && !credits.needsBalance && wg.message && wg.state.issue !== 'unavailable'" class="note" to="/settings?section=wg">
         {{ $t(wg.message) }} {{ $t('Showing the local balance.') }}
@@ -99,7 +102,7 @@ useBattlesInvalidation(load);
         :title="$t('Credit goals')" aria-live="polite">
         <CreditProgress compact :name="credits.pinned.name" :balance="credits.plan.balance" :target="credits.pinned.target" />
       </router-link>
-      <div v-if="message" class="error-line">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
+      <div v-if="message" class="error-line spread" role="alert">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
       <template v-if="review && latest">
         <SessionCard :review="review" monitor />
         <div class="layout">
@@ -120,7 +123,7 @@ useBattlesInvalidation(load);
         </div>
         <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
           <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="openBattle(b)">
-            <span>{{ clock.format(b.playedAt) }} · {{ normalizeMapName(b.mapName) }} · {{ b.tankName }}</span>
+            <span>{{ clock.format(b.playedAt) }} · {{ mapLabel(b.mapName) }} · {{ b.tankName }}</span>
             <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
             <span v-if="b.result !== 'incomplete'"
               >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ b.wn8 ?? '—' }} WN8 ·
@@ -157,6 +160,11 @@ useBattlesInvalidation(load);
   </div>
 </template>
 <style scoped>
+.wallet { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 12px }
+.wallet .negative { grid-column: 1 / -1 }
+.reserves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 8px }
+.reserves span { padding-left: 12px; border-left: 1px solid var(--control); overflow-wrap: anywhere }
+.reserves b { display: inline-block; color: var(--fg) }
 .credit-link {
   display: flex;
   align-items: center;
@@ -181,7 +189,7 @@ useBattlesInvalidation(load);
   mask-image: linear-gradient(transparent, black 62%);
 }
 .screen {
-  padding-block: clamp(12px, 2.45vh, 60px);
+  padding-block: clamp(12px, 1.8vh, 60px);
   display: grid;
   gap: clamp(12px, 2.35vh, 50px);
   grid-template-columns: minmax(0, 1fr);
@@ -225,13 +233,23 @@ header .dim {
 @media (max-height: 740px) {
   .screen {
     padding-block: 10px;
-    gap: 12px;
+    gap: 8px;
   }
   .layout {
     margin-top: 0;
     gap: 2.5vw;
     font-size: 16px;
   }
+  .screen:has(.wallet, .credit-link) :deep(.figures.monitor) { padding-block: 6px }
+  .screen:has(.wallet, .credit-link) :deep(.figures.monitor dd) { font-size: min(5.5vw, 8.5vh) }
+  .screen:has(.wallet, .credit-link) :deep(.spotlight.monitor .display) { font-size: min(5vw, 7.5vh); margin-block: 4px }
+  .screen:has(.wallet, .credit-link) :deep(.spotlight.monitor .life) { font-size: min(2.6vw, 4.5vh) }
+}
+@media (max-height: 560px) {
+  .screen:has(.wallet, .credit-link) { padding-block: 4px; gap: 4px }
+  .screen:has(.wallet, .credit-link) :deep(.figures.monitor) { padding-block: 3px }
+  .screen:has(.wallet, .credit-link) :deep(.spotlight.monitor dl) { margin-block: 4px }
+  .screen:has(.wallet, .credit-link) :deep(.monitor .lesson h4) { margin-block: 4px }
 }
 @media (max-width: 1100px) {
   header.spread,

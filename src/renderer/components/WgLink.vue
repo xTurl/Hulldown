@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onDeactivated, ref } from 'vue';
+import WgDiscover from './WgDiscover.vue';
 import PanelDialog from './PanelDialog.vue';
 import { useWgAccount } from '../stores/wgAccount';
 import { useConfigStore } from '../stores/config';
@@ -24,6 +25,17 @@ const player = useConfigStore();
       <h3 class="section-title">{{ $t('Wargaming account') }}</h3>
       <span class="note">{{ player.config?.username }} · {{ player.config?.region }}</span>
     </div>
+    <div v-if="!wg.state.linked" class="connection-info">
+      <div>
+        <h4>{{ $t('Without a WG connection') }}</h4>
+        <p>{{ $t('Local reports provide earnings, expenses, vehicle rankings and Premium comparisons. You can enter a balance for goals manually. Public statistics stay available.') }}</p>
+      </div>
+      <div>
+        <h4>{{ $t('With a WG connection') }}</h4>
+        <p>{{ $t('WG supplies wallet balances, Premium status, garage and reserves. Goals use your current credits and recommendations can focus on vehicles you own.') }}</p>
+      </div>
+    </div>
+    <p class="note">{{ $t('Optional balance history compares changes in WG credits with battle earnings. It is off by default. Manage readings in Economy under Balance, even after disconnecting.') }}</p>
     <p v-if="wg.message" :class="wg.state.revocation === 'unconfirmed' && !wg.state.issue ? 'text-gold' : 'negative'" role="alert">{{ $t(wg.message) }}</p>
     <p v-if="wg.state.issue === 'removal' && wg.state.revocation !== 'confirmed'" class="negative" role="alert">
       {{ $t('End the application session in Wargaming Account Management now.') }}
@@ -43,13 +55,14 @@ const player = useConfigStore();
       <p class="note">{{ $t('Disconnecting or switching players clears the connection. Saved goals and battle history stay on this device.') }}</p>
       <p class="note">{{ $t('After logout, Hulldown checks once whether WG still allows access to your credit balance. The result contains no balance.') }}</p>
       <div class="tools">
-        <router-link class="btn primary" to="/economy?tab=overview">{{ $t('Open wallet') }}</router-link>
+        <WgDiscover v-if="wg.data" />
+        <router-link class="btn" to="/economy?tab=overview">{{ $t('Open wallet') }}</router-link>
         <button class="btn" :disabled="!!wg.busy" @click="wg.run('sync')">{{ $t(wg.busy === 'sync' ? 'Syncing…' : 'Refresh') }}</button>
         <button class="action" @click="wg.run('disconnect')">{{ $t('Disconnect WG') }}</button>
       </div>
     </template>
     <template v-else-if="wg.state.issue !== 'unavailable'">
-      <p class="note">{{ $t('Optional. Sign in on the Wargaming website to sync your wallet, garage and personal reserves every five minutes and after new reports. Hulldown never receives your password.') }}</p>
+      <p class="note">{{ $t('Sign-in takes place on the Wargaming website. Hulldown never receives your password. Sync runs every five minutes and after new reports.') }}</p>
       <p class="note">{{ $t('Never share the return address from your browser. It may contain a private access token.') }}</p>
       <label v-if="!needsRemoval" class="tools cursor-pointer min-h-11">
         <input v-model="remember" type="checkbox" class="accent-gold w-5 h-5" :disabled="!!wg.busy" />
@@ -64,7 +77,7 @@ const player = useConfigStore();
           <p>{{ $t('Wargaming asks you to grant broader access than Hulldown uses. You cannot select individual permissions on the WG screen.') }}</p>
           <div>
             <h4>{{ $t('What Hulldown reads') }}</h4>
-            <p>{{ $t('Your account ID to verify the player, wallet balances, Premium expiry, garage and personal reserves.') }}</p>
+            <p>{{ $t('Your account ID to verify the player, wallet balances, Premium status and expiry, garage and personal reserves.') }}</p>
           </div>
           <div>
             <h4>{{ $t('What Hulldown skips') }}</h4>
@@ -84,6 +97,9 @@ const player = useConfigStore();
 </template>
 <style scoped>
 .wg-link { display: grid; gap: 10px }
+.connection-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; padding-block: 14px; border-block: 1px solid var(--line) }
+.connection-info h4 { font-weight: 700 }
+.connection-info p { margin-top: 5px; font-size: 14px; color: var(--muted); line-height: 1.5 }
 .permissions { display: grid; gap: 16px; line-height: 1.5 }
 .permissions h4 { color: var(--gold); font-weight: 700; margin-bottom: 4px }
 </style>

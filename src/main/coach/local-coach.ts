@@ -148,7 +148,7 @@ export function getLocalBattleDebrief(accountId: number, arenaId: string, region
   const combined = contribution(text, b.damage, b.assist);
   if (b.assist && !tips.includes(combined)) wentWell.push(combined);
   return {
-    summary: text('{0} on {1} · {2} · {3} damage · {4} assisted', b.tankName, b.mapName, text(b.result), text.integer(b.damage), text.integer(b.assist)),
+    summary: text('{0} on {1} · {2} · {3} damage · {4} assisted', b.tankName, text.mapName(b.mapName), text(b.result), text.integer(b.damage), text.integer(b.assist)),
     rowId: b.id, context, lesson, comparison, shooting, wentWell, wentWrong,
     tips: replayLesson ? [replayLesson.next] : tips.slice(0, 2), generatedAt: Date.now(), model,
   };
@@ -164,9 +164,9 @@ export function getLocalTankTips(accountId: number, tankId: number, region?: str
   const tips = issues.map(issue => issue.fix);
   const top = best(rows);
   if (top.damage) strengths.push(
-    text('Best damage on {0} with {1} dealt and {2} assisted.', top.mapName, text.integer(top.damage), text.integer(top.assist))
+    text('Best damage on {0} with {1} dealt and {2} assisted.', text.mapName(top.mapName), text.integer(top.damage), text.integer(top.assist))
   );
-  else if (top.assist) strengths.push(text('Highest assistance · {0} on {1}.', text.integer(top.assist), top.mapName));
+  else if (top.assist) strengths.push(text('Highest assistance · {0} on {1}.', text.integer(top.assist), text.mapName(top.mapName)));
   // The best battle can be anywhere in this selection. Exclude it from
   // its comparison and keep the vehicle variant and game mode fixed.
   const others = rows.filter(b => b !== top && b.tankKey === top.tankKey && b.battleType === top.battleType);

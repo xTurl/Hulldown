@@ -14,9 +14,17 @@
 
 ## Dlaczego WG pokazuje tak długą listę uprawnień?
 
-Wargaming udziela szerszego dostępu, niż Hulldown wykorzystuje. Nie możesz wybrać pojedynczych uprawnień. Hulldown sprawdza identyfikator gracza i pobiera stan portfela, datę wygaśnięcia konta premium, listę pojazdów w garażu i rezerwy osobiste. Nie pobiera kontaktów, prywatnych danych klanu, postępów w misjach ani informacji o powiązaniu telefonu z kontem.
+Wargaming udziela szerszego dostępu, niż Hulldown wykorzystuje. Nie możesz wybrać pojedynczych uprawnień. Hulldown sprawdza identyfikator gracza i pobiera stan portfela, status i datę wygaśnięcia konta premium, listę pojazdów w garażu i rezerwy osobiste. Nie pobiera kontaktów, prywatnych danych klanu, postępów w misjach ani informacji o powiązaniu telefonu z kontem.
 
 Ograniczenie listy pobieranych danych nie zmniejsza uprawnień samego tokenu. Jeśli nie chcesz udzielić pełnej zgody widocznej na stronie WG, anuluj logowanie. Nadal możesz ręcznie śledzić saldo.
+
+## Jak czytać dane w Ekonomii
+
+[Profil WG](https://developers.wargaming.net/reference/eu/wot/account/info/) podaje status premium i datę wygaśnięcia. [Konto premium WoT i konto premium Wargaming](https://worldoftanks.eu/en/news/general-news/premium-account/) to odrębne produkty. Jeśli WG nie potwierdzi statusu, Hulldown może pokazać datę bitwy, w której gra zastosowała premię do kredytów. Sprawdza tylko ostatnią pełną powtórkę bitwy losowej z ostatnich 30 dni. Informacja o premii pochodzi z powtórki i pozostaje w historii bitwy. Aktualny termin sprawdzisz w grze.
+
+Portfel wskazuje czołg z garażu z najwyższym średnim zyskiem netto na bitwę i rezerwę na kredyty, jeśli jest dostępna. Do rekomendacji i prognozy celu potrzeba co najmniej pięciu pełnych raportów z bitew losowych danym pojazdem z ostatnich 30 dni oraz dodatniej średniej. Garaż pokazuje średnią na bitwę i sumę kredytów netto z ostatnich 30 dni. Pojazdy są uporządkowane według sumy. Kliknij wynik, aby otworzyć raport. Rezerwę włącz w grze. Wyniki bitew mogą już uwzględniać premie, dlatego aplikacja nie dolicza ich ponownie.
+
+Nazwy pojazdów pochodzą z katalogu WG, lokalnego katalogu lub raportów pasujących do identyfikatora czołgu. Listy i liczniki pomijają pojazdy i rezerwy bez rozpoznanej nazwy.
 
 ## Co pozostaje na komputerze
 
@@ -26,6 +34,8 @@ Ograniczenie listy pobieranych danych nie zmniejsza uprawnień samego tokenu. Je
 | Zapamiętanie na tym urządzeniu | Hulldown prosi WG o sesję na 7 dni. Zapisuje ją w zaszyfrowanym pliku `wg-session.bin`, jeśli system udostępnia bezpieczny magazyn. Gdy zapis jest niemożliwy, połączenie pozostaje tymczasowe. |
 
 Portfel, lista pojazdów i rezerwy są trzymane w pamięci. W bazie pozostają Twoje cele, kwoty docelowe, ręcznie podane saldo i lokalna historia bitew. Nowy cel korzystający z portfela WG nie zapisuje pobranego salda. Po odłączeniu wróci wcześniejsze ręczne śledzenie. Jeśli go nie było, wpisz saldo lub ponownie połącz konto.
+
+Historia salda jest domyślnie wyłączona. W sekcji **Saldo** w **Ekonomii** możesz włączyć lokalny zapis salda kredytów i czasu synchronizacji. Dane są przypisane do konta i regionu. Trafiają do niezaszyfrowanej bazy `cache.db`. Odczyty sprzed ostatnich 30 dni kalendarzowych są usuwane przy otwarciu bazy, odczycie historii lub zapisaniu nowego salda. Odłączenie konta wstrzymuje zapis. Ponowne połączenie go wznawia. Opcja **Wyłącz i usuń historię** działa również po odłączeniu. Usuwa odczyty tego gracza i wyłącza zapis bez zmiany celów i raportów bitew. Wcześniejsze kopie zapasowe mogą nadal zawierać te dane.
 
 Do synchronizacji Hulldown korzysta z oficjalnego API WG. Gra może być zamknięta. Integracja nie czyta pamięci gry, nie steruje klientem i nie przechwytuje jego ruchu.
 

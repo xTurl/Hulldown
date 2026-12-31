@@ -36,7 +36,11 @@ const useTraining = defineStore('training', () => {
   const pin = computed(() => run.value?.goal ?? null);
   const error = ref('');
   let generation = 0;
+  let writing = false;
   async function save(action: DrillAction) {
+    if (writing || !owner.value) return false;
+    writing = action.type !== 'status';
+    const version = scan.battlesVersion;
     const request = ++generation;
     const player = owner.value;
     const started = Date.now();
@@ -55,12 +59,16 @@ const useTraining = defineStore('training', () => {
       trace(result || action.type === 'clear' ? 'ok' : 'empty', result?.battles.length);
       if (result?.archived) {
         toast.show(
-          tr('Late report · {0} drill from {1} saved in Coach → Drill history.', result.goal.name, date.format(result.battles.at(-1)!.playedAt)),
+          tr('Late report · {0} drill from {1} saved in Drill history in Coach.', result.goal.name, date.format(result.battles.at(-1)!.playedAt)),
           'info',
           9000,
         );
       }
       error.value = '';
+      writing = false;
+      // A scan during a write must not cancel the user's confirmation. Read
+      // any reports that arrived during the write once the new drill is saved.
+      if (action.type === 'start' && scan.battlesVersion !== version) void refresh();
       if (action.type === 'status' && action.legacy) {
         try {
           localStorage.removeItem('hd-drill:' + player);
@@ -72,6 +80,7 @@ const useTraining = defineStore('training', () => {
     } catch (e) {
       trace(request === generation ? 'error' : 'cancel');
       if (request === generation) {
+        writing = false;
         error.value = e instanceof Error ? e.message : 'Drill unavailable. Try again.';
         if (action.type === 'start') {
           await refresh();
@@ -90,6 +99,7 @@ const useTraining = defineStore('training', () => {
     owner,
     () => {
       generation++;
+      writing = false;
       run.value = null;
       error.value = '';
       refresh();

@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { language, tr } from '../i18n';
+import { mapLabel, language, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import Icon from '../components/Icon.vue';
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { TankAdvice, ReplayTankStat, TankDetails } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { friendlyWgError } from '../../shared/utils/wgErrors';
 import { getWrColor } from '../../shared/utils/wn8';
 import { DAY } from '../../shared/utils/time';
@@ -271,7 +270,7 @@ watch([() => props.id, period, language], ([id], [previous]) => {
             </thead>
             <tbody>
               <tr v-for="map in maps" :key="map.mapName">
-                <td><RouterLink v-if="recent" class="hover:text-gold" :to="{path:'/',query:{...history.query,map:map.mapName}}">{{ normalizeMapName(map.mapName) }} <Icon name="next" class="size-4" /></RouterLink><span v-else>{{ normalizeMapName(map.mapName) }}</span></td>
+                <td><RouterLink v-if="recent" class="hover:text-gold" :to="{path:'/',query:{...history.query,map:map.mapName}}">{{ mapLabel(map.mapName) }} <Icon name="next" class="size-4" /></RouterLink><span v-else>{{ mapLabel(map.mapName) }}</span></td>
                 <td>{{ map.battles }}</td>
                 <td><span class="rating" :style="{ '--rating': getWrColor(map.winRate) }">{{ formatMetric('winRate', map.winRate) }}</span></td>
                 <td>{{ formatMetric('avgDamage', map.avgDamage) }}</td>

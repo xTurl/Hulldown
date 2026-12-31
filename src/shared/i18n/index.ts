@@ -1,3 +1,4 @@
+import { localizedMapName } from '../utils/mapNames';
 import translations from './pl.json';
 
 export type Language = 'en' | 'pl';
@@ -16,6 +17,7 @@ function createTranslator(locale: string) {
     return output.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ''));
   }
   return Object.assign(text, {
+    mapName: (name: string) => localizedMapName(name, locale === 'pl-PL' ? 'pl' : 'en'),
     integer: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format,
     decimal: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format,
     signed: new Intl.NumberFormat(locale, { maximumFractionDigits: 0, signDisplay: 'exceptZero' }).format,

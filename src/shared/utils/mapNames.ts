@@ -1,9 +1,6 @@
-/**
- * Polish → English map name translations.
- * WoT replays from Polish-locale clients store map names in Polish.
- * This dictionary normalizes them for display.
- * Full list of current active World of Tanks maps.
- */
+import type { Language } from '../i18n';
+
+// Replay names remain stable across UI languages.
 export const ENGLISH_MAP_NAMES = {
   // Summer
   Abbey:          'Abbey',
@@ -11,6 +8,7 @@ export const ENGLISH_MAP_NAMES = {
   Cliff:          'Cliff',
   EmpiresBorder:  "Empire's Border",
   Ensk:           'Ensk',
+  EnskRegion:     'Ensk Region',
   FishermansBay:  "Fisherman's Bay",
   Fjords:         'Fjords',
   Highway:        'Highway',
@@ -53,7 +51,7 @@ export const ENGLISH_MAP_NAMES = {
   // Frontline
   Kraftwerk:      'Kraftwerk',
   Normandy:       'Normandy',
-  // Legacy — removed maps that may appear in older replays
+  // Other maps and legacy replays
   FierySalient:   'Fiery Salient',
   Kharkov:        'Kharkov',
   Mittengard:     'Mittengard',
@@ -127,5 +125,36 @@ export const POLISH_TO_ENGLISH_MAP_NAMES: Record<string, string> = {
 
 /** Returns the English map name, or the original string if no translation found. */
 export function normalizeMapName(mapName: string): string {
-  return POLISH_TO_ENGLISH_MAP_NAMES[mapName] ?? mapName;
+  return Object.hasOwn(POLISH_TO_ENGLISH_MAP_NAMES, mapName) ? POLISH_TO_ENGLISH_MAP_NAMES[mapName] : mapName;
+}
+
+// Preferred labels from the Polish WoT map pool. Replay aliases above include
+// historical spellings, so reversing that lookup would produce the wrong labels.
+// https://worldoftanks.eu/pl/news/general-news/arcade-cabinet-railgun-eos-feb-2025/
+const polish = new Map<string, string>([
+  ['Abbey', 'Klasztor'], ['Airfield', 'Lotnisko'], ['Cliff', 'Urwisko'],
+  ["Empire's Border", 'Granica imperium'], [ENGLISH_MAP_NAMES.EnskRegion, 'Region Enska'],
+  ["Fisherman's Bay", 'Zatoka rybacka'], ['Fjords', 'Fiordy'], ['Ghost Town', 'Miasto duchów'],
+  ['Glacier', 'Lodowiec'], ['Highway', 'Autostrada'], ['Live Oaks', 'Dębina'],
+  ['Malinovka', 'Malinowka'], ['Mannerheim Line', 'Linia Mannerheima'], ['Mines', 'Kopalnie'],
+  ['Mountain Pass', 'Przełęcz'], ['Murovanka', 'Murowanka'], ['Outpost', 'Posterunek'],
+  ['Oyster Bay', 'Zatoka małży'], ['Paris', 'Paryż'], ['Pearl River', 'Rzeka Perłowa'],
+  ['Pilsen', 'Pilzno'], ['Prokhorovka', 'Prochorowka'], ['Province', 'Prowincja'],
+  ['Safe Haven', 'Bezpieczna przystań'], ['Sand River', 'Piaszczysta rzeka'],
+  ['Serene Coast', 'Cichy Brzeg'], ['Siegfried Line', 'Linia Zygfryda'], ['Steppes', 'Step'],
+  ['Glacier: Night', 'Lodowiec: Noc'], ['Outpost: Night', 'Posterunek: Noc'],
+  ['Sand River: Night', 'Piaszczysta rzeka: Noc'], ['Steppes: Night', 'Step: Noc'],
+  ['Hinterland', 'Zaplecze'], ['Normandy', 'Normandia'],
+  ['Fiery Salient', 'Łuk Ognia'], ['Kharkov', 'Charków'], ['Sacred Valley', 'Święta Dolina'],
+  ['Swamp', 'Bagno'], ['Windstorm', 'Wichura'],
+]);
+
+// Accept current Polish labels as well as the older names used for replay matching.
+const displayAliases = new Map([...polish].map(([en, pl]) => [pl, en]));
+displayAliases.set('Normandie', ENGLISH_MAP_NAMES.Normandy);
+
+export function localizedMapName(raw: string, language: Language): string {
+  const name = displayAliases.get(raw) ?? normalizeMapName(raw);
+  if (language === 'en') return name;
+  return polish.get(name.replaceAll('’', "'")) ?? name;
 }

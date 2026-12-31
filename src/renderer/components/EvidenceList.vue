@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { tr } from '../i18n';
+import { mapLabel, tr } from '../i18n';
 import { dateFormatter, clock, number } from '../utils/format';
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { BattleRecord } from '../../shared/types';
-import { normalizeMapName } from '../../shared/utils/mapNames';
 import { attemptLabel, type Drill } from '../utils/drill';
 import Icon from './Icon.vue';
 
@@ -98,7 +97,7 @@ function metric(b: BattleRecord) {
     >
       <span class="note">{{ shortDate.format(b.playedAt) }} · {{ clock.format(b.playedAt) }}</span>
       <b
-        >{{ normalizeMapName(b.mapName) }}<small v-if="b.tankKey !== drill.goal.key"> · {{ b.tankName }}</small></b
+        >{{ mapLabel(b.mapName) }}<small v-if="b.tankKey !== drill.goal.key"> · {{ b.tankName }}</small></b
       >
       <b class="uppercase text-xs" :class="b.result">{{ $t(b.result) }}</b>
       <b>{{ metric(b) }}</b

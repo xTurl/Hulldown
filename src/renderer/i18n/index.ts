@@ -29,6 +29,8 @@ export const language = computed({
 });
 
 // Translate only UI labels. Keep stored keys, identifiers and imported values unchanged.
+export const mapLabel = (name: string) => translate.value.mapName(name);
+
 export function tr(value: string | null | undefined, ...args: (number | string)[]): string {
   return value ? translate.value(value, ...args) : '';
 }
@@ -44,6 +46,7 @@ export function localizedError(message: string | null | undefined) {
 }
 
 const forms = {
+  day: ['dzień', 'dni', 'dni'],
   'full report': ['pełny raport', 'pełne raporty', 'pełnych raportów'],
   'rated battle': ['ocenioną bitwę', 'ocenione bitwy', 'ocenionych bitew'],
   'Random Battle': ['bitwa losowa', 'bitwy losowe', 'bitew losowych'],

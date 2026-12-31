@@ -104,6 +104,7 @@ Append a migration to `MIGRATIONS` in [db.ts](../src/main/services/db.ts). Each 
 | 11 | The legacy `wnx` field held WN8 plus assistance. Read Tomato.gg WNX from `tomato_wnx` with `wnx_rated_battles` for coverage. Older snapshots can lack both. |
 | 12 | Nullable ammunition and consumable costs preserve older balances. Attach a verified breakdown without changing the battle ID or score correction timestamp. |
 | 13 | Each account and region has its own credit goals, balance checkpoint and Monitor selection. New reports and corrections update the computed balance. |
+| 14 | Credit history starts disabled for each account and region. Keep WG readings separate from manual balances and credit goals. The first 30-day window begins with an explicit opt-in. |
 
 Exercise the migrations in [session review tests](../src/__tests__/session-review.test.ts) and the [replay upgrade test](../src/__tests__/replay-upgrade.test.ts) with `npm test -- session-review replay-upgrade`.
 

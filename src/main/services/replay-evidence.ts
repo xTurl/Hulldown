@@ -15,6 +15,8 @@ const moment = z.object({
   allies: count.max(15), enemies: count.max(15),
 });
 export const evidenceSchema = z.object({
+  premiumCredits: z.literal(true).optional(),
+  premiumBase: count.optional(),
   exposure: z.object({ maxHp: id, unseen: count }).optional(),
   duels: z.array(duel).max(15).optional(),
   moments: z.array(moment).max(17).optional(),
@@ -269,6 +271,16 @@ export function readReplayEvidence(personal: unknown, owner: number, results: un
   const maxHp = id.safeParse(personal.maxHealth).data;
   const unseen = count.safeParse(personal.damageReceivedFromInvisibles).data;
   const evidence: ReplayEvidence = {};
+  // The available Premium and vehicle factors can be present without being applied.
+  if (personal.appliedPremiumCreditsFactor100 === 150) evidence.premiumCredits = true;
+  // Check the subtotal before missions, platoon bonuses and reserves. Never scale the final payout.
+  const base = count.safeParse(personal.originalCredits).data;
+  const gross = count.safeParse(personal.credits).data;
+  const factor = personal.appliedPremiumCreditsFactor100;
+  if (base != null && gross != null && (factor === 100 || factor === 150)) {
+    const subtotal = factor === 150 ? base + Math.round(base / 2) : base;
+    if (subtotal === personal.subtotalCredits && subtotal <= gross) evidence.premiumBase = base;
+  }
   if (maxHp && unseen != null && unseen <= player.damageReceived && player.damageReceived <= maxHp &&
       maxHp - player.damageReceived === Math.max(player.health, 0)) {
     evidence.exposure = { maxHp, unseen };

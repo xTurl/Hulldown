@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { EconomyReport } from '../../../shared/types/economy';
 import { clock, date, number, signed } from '../../utils/format';
+import { tr } from '../../i18n';
 import { chartDestination } from '../trend-values';
 import { color } from './metrics';
 
@@ -20,6 +21,15 @@ const points = computed(() => {
 });
 watch(points, rows => { index.value = rows.length - 1; }, { immediate: true });
 const point = computed(() => points.value[index.value]);
+const headline = computed(() => daily.value ? point.value.netCredits : point.value.total);
+const description = computed(() => {
+  const p = point.value;
+  const net = tr('Net credits') + ' ' + signed(p.netCredits);
+  const details = daily.value
+    ? tr('Gross') + ' ' + number(p.grossCredits) + ' · ' + tr('Expenses') + ' ' + number(p.cost)
+    : tr('Cumulative net') + ' ' + signed(p.total);
+  return [p.label, details, net].join(' · ');
+});
 const scale = computed(() => {
   let low = 0, high = 0;
   for (const p of points.value) {
@@ -49,11 +59,11 @@ function move(e: KeyboardEvent) {
       <button :aria-pressed="!daily" @click="daily = false">{{ $t('Cumulative net') }}</button>
       <button :aria-pressed="daily" @click="daily = true">{{ $t('Income and expenses') }}</button>
     </div>
-    <b>{{ point.label }} · <span :class="color(point.netCredits)">{{ signed(point.netCredits) }}</span></b>
+    <b>{{ point.label }} · {{ $t(daily ? 'Net credits' : 'Cumulative net') }} <span :class="color(headline)">{{ signed(headline) }}</span></b>
   </div>
   <div class="plot" role="slider" tabindex="0" :aria-label="$t(timeline ? 'Battle' : 'Active day')" :aria-valuemin="1"
     :aria-valuemax="points.length" :aria-valuenow="index + 1"
-    :aria-valuetext="point.label + ' · ' + $t('Net credits') + ' ' + signed(point.netCredits)"
+    :aria-valuetext="description"
     @keydown="move" @pointermove="select" @pointerdown="select">
     <svg viewBox="0 -6 1000 172" preserveAspectRatio="none" aria-hidden="true">
       <path v-for="tick in [0, 40, 80, 120, 160]" :key="tick" :d="'M0 ' + tick + 'h1000'" stroke="var(--line)" stroke-dasharray="4 5" />
@@ -76,7 +86,7 @@ function move(e: KeyboardEvent) {
   <div class="spread note">
     <span v-if="points.length > 1">{{ points[0].label }} – {{ points.at(-1)!.label }}</span>
     <span v-if="daily">{{ $t('Gross') }} <b class="positive">{{ number(point.grossCredits) }}</b> · {{ $t('Expenses') }} <b class="negative">{{ signed(-point.cost) }}</b></span>
-    <span v-else>{{ $t('Cumulative net') }} <b class="text-fg">{{ signed(point.total) }}</b></span>
+    <span v-else>{{ $t(timeline ? 'Battle' : 'Active day') }} · {{ $t('Net credits') }} <b :class="color(point.netCredits)">{{ signed(point.netCredits) }}</b></span>
   </div>
 </template>
 
