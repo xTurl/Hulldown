@@ -101,7 +101,27 @@ The log shows when the scanner read a result. It cannot tell which WoT window th
 
 ## Developer checks
 
+The `wg:account` channel records generic IPC metadata. A completed call can carry a failed sign-in or refresh. In **Settings**, open **Diagnostics** and preview the report. The line **Ostatni problem z kontem WG** identifies the last account warning or failure in the retained history. Match its run and operation number with the network events below. A later successful operation can supersede an earlier warning. The separate public statistics indicator does not establish a private session.
+
+The browser allows three minutes for consent. Its slow-operation timer allows extra time for the private read and public catalogues. Explicit cancellation is a normal event. The main process records only predefined categories and standard event metadata. Never include the browser callback URL, session file, token or private account data in a report.
+
+| Network event | Meaning |
+|---|---|
+| `wg-link`, `wg-link-saved`, `wg-restore`, `wg-sync` | Operation outcome. An empty restore is normal without a saved session. A requested save that falls back to memory produces a warning instead of saved success. |
+| `wg-link-cancel` | The player cancelled the pending request. |
+| `wg-auth-listener`, `wg-auth-login-request`, `wg-auth-location`, `wg-auth-browser`, `wg-auth-return` | Last sign-in stage when the failure occurred. Check the loopback listener, WG request, sign-in address validation, browser launch or browser return respectively. |
+| `wg-auth-blocked`, `wg-auth-timeout`, `wg-auth-wrong-player` | Incomplete or rejected sign-in, approval deadline exceeded, or selected player mismatch. |
+| `wg-auth-denied`, `wg-auth-expired`, `wg-auth-unavailable` | Access denied, session expired or private data missing, or linking unavailable in this build. |
+| `wg-auth-storage`, `wg-link-memory-only` | Saved session unavailable or the requested secure save was unavailable. Check the OS key store. |
+| `wg-auth-request-failed`, `wg-auth-partial` | A request failed or the private profile could not be validated. A partial response lacks a usable garage or reserve list. |
+| `wg-revocation-confirmed` | WG explicitly rejected the token as invalid or expired during logout or the single follow-up check. |
+| `wg-revocation-unconfirmed` | No conclusive token-specific response. Check Sessions in WG Account Management. |
+| `wg-revocation-active` | WG still returned private data for the player during the check. End the application session on the WG site. |
+| `wg-removal-failed` | Local session removal failed. This event can accompany any remote outcome. |
+
 Register new channels through the shared `handle` function. Maintain the [IPC policy](../src/main/services/diagnostic-policy.ts) and [allowed screens and events](../src/shared/diagnostics.ts). Record only predefined codes, counts and flags. Keep call arguments, result objects, error messages and form contents out of the log.
+
+The `/economy` screen uses the existing `replays:economy` data channel. Validate the period and vehicle filters in the main process. The configured profile supplies the account and region. The `economy:goals` data channel validates the requested action and checks that the owner matches the active profile. Keep goal names, amounts, balances and filter values out of the log.
 
 The battle:icons data channel accepts only a vehicle key and reads local game packages. The two guide icon channels take no arguments. `tanks:field-icons` belongs to `data`. Keep `tanks:setup-icons` under `network` because it can request missing equipment and perk icons from WG. Keep installation paths and image data out of diagnostics.
 

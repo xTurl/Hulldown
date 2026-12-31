@@ -18,6 +18,10 @@ npm ci
 
 For live player and vehicle statistics, copy [`.env.example`](../.env.example) to `.env` and set `WG_API_KEY` to a [Wargaming application ID](https://developers.wargaming.net/applications/). Use `cp .env.example .env` in a shell or `Copy-Item .env.example .env` in PowerShell. Keep the file out of Git. [Vite](../vite.main.config.ts) embeds the ID in the main process at build time.
 
+Optional account linking uses the same application ID. The main process requests a [WG OpenID login](https://developers.wargaming.net/reference/all/wot/auth/login/) and opens the approved regional HTTPS page in the system browser. The short-lived callback binds to IPv4 loopback on an ephemeral port with a random path. Requests for [private player data](https://developers.wargaming.net/reference/all/wot/account/info/) and logout send credentials in the HTTPS POST body with redirects disabled. The renderer receives only connection status and selected account fields. Keep tokens, redirect URLs and raw responses out of diagnostics. An explicit opt-in enables an encrypted session file with Electron safeStorage when supported. Linux plaintext and unknown backends use memory only.
+
+See the [security model and release checklist](wargaming-security.md). Run `npm run test:wg-security` on Linux with local loopback available. The unit tests simulate WG and the system keyring. On Windows, use the [native DPAPI and live test procedures](wargaming-security.md#windows-verification). Never include a real credential in a fixture or screenshot.
+
 For local replay and recovery tests, `WG_API_KEY=offline-qa` disables Wargaming API calls. Other services such as news, updates and rating feeds may still use the network. The local coach requires no AI key.
 
 Run `npm start` to open the development build with Electron Forge and Vite.
@@ -98,6 +102,8 @@ Append a migration to `MIGRATIONS` in [db.ts](../src/main/services/db.ts). Each 
 | 7–8 | Region, correction timestamps and WN8 coverage can be missing on older rows. Use `vehicle_count` to distinguish combined Frontline totals from a single vehicle's result. |
 | 9–10 | `local_details` stores inferred details separately from measured results. `replay_evidence` holds evidence extracted from the recording. Keep estimates out of drill scoring. |
 | 11 | The legacy `wnx` field held WN8 plus assistance. Read Tomato.gg WNX from `tomato_wnx` with `wnx_rated_battles` for coverage. Older snapshots can lack both. |
+| 12 | Nullable ammunition and consumable costs preserve older balances. Attach a verified breakdown without changing the battle ID or score correction timestamp. |
+| 13 | Each account and region has its own credit goals, balance checkpoint and Monitor selection. New reports and corrections update the computed balance. |
 
 Exercise the migrations in [session review tests](../src/__tests__/session-review.test.ts) and the [replay upgrade test](../src/__tests__/replay-upgrade.test.ts) with `npm test -- session-review replay-upgrade`.
 
@@ -170,10 +176,14 @@ Run `npm test -- desktop-package` to check binary selection, archive metadata an
 
 ## Releases
 
+For the first release with WG sign-in, complete the [account linking checklist](wargaming-security.md#manual-release-checklist), including the README, privacy policy and website updates.
+
 The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/workflows/build-linux.yml) build workflows accept manual runs and pushes to `qa/desktop-*` branches. Those QA branches use the `offline-qa` application ID.
 
-- Windows runs a clean install and an upgrade from the pinned 1.12.2 installer on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history.
+- Windows runs WG security tests and an Electron DPAPI test before packaging. A clean install and an upgrade from the pinned 1.12.2 installer run on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history. A synthetic WG session in an isolated profile spans the installer run.
 - Linux checks the ZIP, desktop launcher, repeat installation and AppImage. Both formats must restore history after a restart. The AppImage runtime sets `APPIMAGE`, which lets the update banner select the matching format.
+
+The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and either installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
 
 For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Before bumping the version, prepare both sets of release notes.
 
