@@ -45,6 +45,7 @@ const entry = dev ? new URL(dev).href :
 const createWindow = () => {
   const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
   const mainWindow = new BrowserWindow({
+    title: `Hulldown ${app.getVersion()}`,
     width: Math.min(width, 1600),
     height: Math.min(height, 960),
     minWidth: Math.min(width, 960),
@@ -62,6 +63,8 @@ const createWindow = () => {
     },
   });
 
+  // Keep the versioned window title when the renderer loads or reloads.
+  mainWindow.on('page-title-updated', event => event.preventDefault());
   journal?.checkpoint('window');
   diag('startup','window-created');
   const web = mainWindow.webContents;

@@ -17,16 +17,26 @@ export const useScanStore = defineStore('scan', () => {
   const scanning = ref(false);
   const background = ref(false);
   const error = ref('');
+  const errorDismissed = ref(false);
+  let lastIssue = '';
   const partial = ref(false);
   const lastScan = ref(0);
   const unverified = ref(0);
   let generation = 0;
   let queued = false;
   let queuedFull = false;
+  function dismissError() {
+    errorDismissed.value = true;
+  }
+  function setError(message: string, quiet: boolean, issue = message) {
+    if (!quiet || issue !== lastIssue) errorDismissed.value = false;
+    lastIssue = issue;
+    error.value = message;
+  }
   function resetStatus() {
     generation++;
     toast.clearScan();
-    error.value = '';
+    setError('', false);
     partial.value = false;
     lastScan.value = 0;
     unverified.value = 0;
@@ -63,7 +73,9 @@ export const useScanStore = defineStore('scan', () => {
       if (lastScan.value && changedDay) void uiEvent('day-change','ok');
       lastScan.value = now.getTime();
       partial.value = result.errors > 0;
-      error.value = partial.value ? scanSummary(result) : '';
+      // Imports can change the summary while the same files remain unreadable.
+      if (partial.value) setError(scanSummary(result), quiet, JSON.stringify([result.errors, result.errorFiles]));
+      else setError('', quiet);
       if (partial.value || !quiet || result.added || result.backfilled) toast.clearScan();
       if (changedDay || result.added || result.backfilled || result.countersChanged || !quiet) invalidateBattles();
       void uiEvent(info.version === battlesVersion.value ? 'scan-unchanged' : 'scan-applied',
@@ -78,7 +90,7 @@ export const useScanStore = defineStore('scan', () => {
       toast.clearScan();
       partial.value = false;
       void uiEvent('scan-request','error', info);
-      error.value = failureMessage(e);
+      setError(failureMessage(e), quiet);
     } finally {
       scanning.value = false;
       background.value = false;
@@ -97,6 +109,8 @@ export const useScanStore = defineStore('scan', () => {
     scanning,
     background,
     error,
+    errorDismissed,
+    dismissError,
     partial,
     summary: scanSummary,
     lastScan,

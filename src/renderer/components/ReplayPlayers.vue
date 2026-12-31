@@ -11,10 +11,10 @@ const manual = ref(!props.current?.accountId);
 
 watch(
   () => props.folder,
-  ({ players, files, lastOnly }) => {
+  ({ players, files, unsupported, lastOnly }) => {
     const current = props.current;
     const existing = players.find(p => p.accountId === current?.accountId && p.region === current.region);
-    if (!files && !lastOnly && current) player.value = current;
+    if (files === unsupported && !lastOnly && current) player.value = current;
     else if (players.length === 1) player.value = players[0];
     else player.value = existing ?? null;
   },
@@ -40,8 +40,9 @@ const selected = computed(() => props.folder.players.find(p =>
     <p v-if="folder.lastOnly" class="error-line" role="alert">
       {{ $t('Only the last battle is saved. In WoT, set replay recording to All battles and finish a new battle.') }}
     </p>
-    <template v-else-if="!folder.files">
-      <p class="dim">{{ $t('This folder has no replays. Pick another folder or finish a battle with recording enabled.') }}</p>
+    <template v-else-if="folder.files === folder.unsupported">
+      <p v-if="folder.unsupported" class="dim">{{ $t('This folder only contains replays from unsupported modes. Play a Random Battle with recording enabled or choose another folder.') }}</p>
+      <p v-else class="dim">{{ $t('This folder has no replays. Pick another folder or finish a battle with recording enabled.') }}</p>
       <label v-if="current" class="tools">
         <input v-model="manual" type="checkbox" class="w-5 h-5 accent-gold" /> {{ $t('Enter a different player manually') }}
       </label>

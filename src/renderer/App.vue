@@ -11,6 +11,7 @@ import { useThemeStore } from './stores/theme';
 import PanelDialog from './components/PanelDialog.vue';
 import DiagnosticsPanel from './components/DiagnosticsPanel.vue';
 import AppHeader from './components/AppHeader.vue';
+import Icon from './components/Icon.vue';
 import Setup from './views/Setup.vue';
 import { useRoute } from 'vue-router';
 import ToastContainer from './components/ToastContainer.vue';
@@ -181,10 +182,13 @@ async function openUpdate() {
       <Setup v-else-if="needsSetup" @complete="onSetupComplete" @diagnostics="diagnosticsOpen = true" />
       <template v-else>
         <AppHeader />
-        <div v-if="scanStore.error && route.name !== 'battle'" role="alert" class="error-line spread !mb-0 !py-0">
+        <div v-if="scanStore.error && !scanStore.errorDismissed && route.name !== 'battle'" role="alert" class="error-line spread !mb-0 !py-0">
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere]" :title="$t(scanStore.error)">{{ $t(scanStore.error) }}</span>
           <router-link class="action" to="/settings">{{ $t('Check folder') }}</router-link>
           <button class="action" :disabled="scanStore.scanning" @click="scanStore.scan()">{{ $t('Retry') }}</button>
+          <button class="action w-11" :aria-label="$t('Dismiss notification')" :title="$t('Dismiss notification')" @click="scanStore.dismissError()">
+            <Icon name="close" />
+          </button>
         </div>
         <main ref="content" class="flex-1 overflow-y-auto" :class="{ '[scrollbar-gutter:stable]': route.name === 'battle' }">
           <!-- Cache only the data-heavy list views. TankDetail (per-id data)

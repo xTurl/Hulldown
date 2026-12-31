@@ -20,7 +20,7 @@ export function fileIssue(error: unknown) {
   }
 }
 
-export type ReadIssue = ReturnType<typeof fileIssue> | 'format' | 'owner' | 'region' | 'duplicate';
+export type ReadIssue = ReturnType<typeof fileIssue> | 'format' | 'owner' | 'region' | 'duplicate' | 'unsupported-mode';
 
 /** Aggregate even detailed scans. Thousands of old files shouldn't evict the last incident. */
 export function readIssues(source: 'dossier' | 'garage' | 'replay') {
@@ -29,7 +29,7 @@ export function readIssues(source: 'dossier' | 'garage' | 'replay') {
     add(issue: ReadIssue) { counts.set(issue, (counts.get(issue) ?? 0) + 1); },
     report() {
       for (const [issue, count] of counts) {
-        const outcome = issue === 'owner' || issue === 'region' || issue === 'duplicate' ? 'skip'
+        const outcome = issue === 'owner' || issue === 'region' || issue === 'duplicate' || issue === 'unsupported-mode' ? 'skip'
           : issue === 'missing' ? 'empty' : 'warn';
         diag(source === 'replay' ? 'scan' : 'recovery', `${source}-${issue}`, outcome, { count });
       }

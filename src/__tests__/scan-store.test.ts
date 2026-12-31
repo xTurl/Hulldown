@@ -59,6 +59,46 @@ describe('Monitor credit goals', () => {
 });
 
 describe('Replay poller', () => {
+  it('keeps a dismissed warning in the header across polls until the issue changes or the user retries', async () => {
+    const partial = { ...noChange, errors: 9, errorFiles: ['bad.wotreplay'] };
+    const scanReplays = vi.fn().mockResolvedValue(partial);
+    vi.stubGlobal('window', { api: { scanReplays } });
+    const store = useScanStore();
+    await store.scan();
+    store.dismissError();
+    scanReplays.mockResolvedValueOnce({ ...partial, added: 1 });
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(true);
+    expect(store.partial).toBe(true);
+    expect(store.error).toContain('1 added');
+    await store.scan();
+    expect(store.errorDismissed).toBe(false);
+    store.dismissError();
+    scanReplays.mockResolvedValueOnce({ ...partial, errorFiles: ['other.wotreplay'] });
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(false);
+    store.dismissError();
+    scanReplays.mockResolvedValueOnce({ ...partial, errors: 10, errorFiles: ['other.wotreplay'] });
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(false);
+  });
+  it('shows folder failures again after recovery or a profile change', async () => {
+    const scanReplays = vi.fn().mockRejectedValue(new Error('ENOENT'));
+    vi.stubGlobal('window', { api: { scanReplays } });
+    const store = useScanStore();
+    await store.scan(true);
+    store.dismissError();
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(true);
+    scanReplays.mockResolvedValueOnce(noChange);
+    await store.scan(true);
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(false);
+    store.dismissError();
+    store.resetStatus();
+    await store.scan(true);
+    expect(store.errorDismissed).toBe(false);
+  });
   it('distinguishes partial imports, folder errors and a successful retry', async () => {
     const scanReplays = vi.fn()
       .mockResolvedValueOnce({ ...noChange, added: 2, pending: 1, errors: 1, errorFiles: ['bad.wotreplay'] })

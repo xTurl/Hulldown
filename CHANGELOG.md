@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.17.1
+
+### Replay imports and scan warnings
+
+- Hulldown skips replays it recognises as unsupported modes, including Steel Hunter and seasonal events. They no longer trigger unreadable file warnings or add pending results. Random Battles still count towards your stats, and Frontline stays in the library. Your saved history is unchanged.
+- Select **X** to hide a scan warning. The same warning stays hidden during automatic scans. You can still check the status in the header or scan manually to see the details again.
+- The window title now shows the installed Hulldown version.
+
 ## v1.17.0
 
 ### Plan your next purchase

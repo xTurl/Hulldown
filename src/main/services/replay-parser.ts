@@ -111,7 +111,16 @@ function readSizedBlock(fd: number, sizeOffset: number): Buffer | null | undefin
   return buf;
 }
 
-export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => void): ParsedBattle | null {
+// Only Random Battles and Frontline have supported result formats. Older files
+// without a mode can still go into the library, never the Random statistics.
+function unsupportedMode(mode: number | undefined) {
+  return mode !== undefined && mode !== 1 && mode !== 27;
+}
+
+/** Undefined means an unsupported mode, null means a read failure. */
+export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => void): ParsedBattle | null | undefined {
+  // WoT's original names include both the event vehicle and the Battle Royale map.
+  if (/_SH_\d+_br_battle_city\d+\.wotreplay$/i.test(path.basename(filePath))) return undefined;
   function reject(reason: ReadIssue) { issue?.(reason); return null; }
   let fd = -1;
   try {
@@ -126,6 +135,12 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     const block0Buf = readSizedBlock(fd, 8);
     if (!block0Buf) return reject(block0Buf === null ? 'incomplete' : 'format');
     const block0 = JSON.parse(block0Buf.toString('utf-8'));
+
+    // Event results need not have teams, vehicles or even the same JSON layout.
+    const mode = count(block0?.battleType) ? block0.battleType : undefined;
+    if (unsupportedMode(mode)) return undefined;
+    if (mode == null && (block0?.gameplayID === 'fallout' ||
+        (typeof block0?.playerVehicle === 'string' && /_SH$/i.test(block0.playerVehicle)))) return undefined;
 
     if (typeof block0?.dateTime !== 'string' || typeof block0.playerVehicle !== 'string' || !block0.playerVehicle.trim()) return reject('format');
     const playedAt = replayDate(block0.dateTime);
@@ -165,7 +180,6 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
         abandoned: true, statsEstimated: false,
       };
     }
-    const mode = count(block0.battleType) ? block0.battleType : undefined;
     if (mode === 27) setup.battleType = 'Frontline';
     if (numBlocks < 2) return incomplete(replayOwner(block0.playerID), mode);
 
@@ -186,13 +200,14 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
     fd = -1;
 
     const result = Array.isArray(block1) ? block1[0] : block1;
+    const common = result?.common ?? {};
+    const bonusType = count(common.bonusType) ? common.bonusType : mode;
+    if (unsupportedMode(bonusType)) return undefined;
     if ([result, result?.personal, result?.common].some(v => v != null && (typeof v !== 'object' || Array.isArray(v))))
       return reject('format');
     const vehicles = Object.keys(result?.personal ?? {}).filter(key => key !== 'avatar').map(key => result.personal[key]);
     if (vehicles.some(v => v != null && (typeof v !== 'object' || Array.isArray(v)))) return reject('format');
-    const common = result?.common ?? {};
     const playerAccountId = replayOwner(block0.playerID, vehicles.find(v => v?.accountDBID != null)?.accountDBID);
-    const bonusType = count(common.bonusType) ? common.bonusType : mode;
     // A conflicting or unrecognized marker cannot confirm a Random result.
     if (bonusType === 1 && ((block0.battleType != null && mode !== 1) ||
         (common.bonusType != null && common.bonusType !== 1))) return reject('format');
@@ -294,7 +309,7 @@ function isReplay(file: string): boolean {
   return name.endsWith('.wotreplay') && name !== 'temp.wotreplay' && name !== 'replay_last_battle.wotreplay';
 }
 
-function ownerOf(battle: ParsedBattle | null): DetectedPlayer | null {
+function ownerOf(battle: ParsedBattle | null | undefined): DetectedPlayer | null {
   if (!battle?.playerName || !battle.region || !battle.playerAccountId) return null;
   return { playerName: battle.playerName, accountId: battle.playerAccountId, region: battle.region };
 }
@@ -351,7 +366,7 @@ export async function inspectReplayFolder(dir: string): Promise<ReplayFolderInfo
   }
   const files = names.filter(isReplay).sort().reverse();
   const summary: ReplayFolderInfo = {
-    players: [], errors: 0, unverified: 0, files: files.length,
+    players: [], errors: 0, unverified: 0, unsupported: 0, files: files.length,
     lastOnly: !files.length && names.some(name => name.toLowerCase() === 'replay_last_battle.wotreplay'),
   };
   const owners: OwnerIndex = new Map();
@@ -362,6 +377,7 @@ export async function inspectReplayFolder(dir: string): Promise<ReplayFolderInfo
   for (const [i, file] of files.entries()) {
     if (i && i % 100 === 0) await yieldToApp();
     const battle = parseReplay(path.join(dir, file));
+    if (battle === undefined) { summary.unsupported++; continue; }
     if (!battle) { summary.errors++; continue; }
     const owner = ownerOf(battle);
     owners.set(file, owner);
@@ -477,6 +493,12 @@ export async function scanReplays(
     }
 
     const parsed = parseReplay(filePath, issues.add);
+    if (parsed === undefined) {
+      issues.add('unsupported-mode');
+      result.skipped++;
+      settled.add(file);
+      continue;
+    }
     if (!parsed) {
       result.errors++;
       if (result.errors <= 3) (result.errorFiles ??= []).push(file);

@@ -1,4 +1,8 @@
 {
+  "Fewer replay warnings": "Mniej ostrzeżeń przy wczytywaniu powtórek",
+  "Hulldown skips replays from unsupported modes such as Steel Hunter without showing a file error.": "Hulldown pomija powtórki z nieobsługiwanych trybów, takich jak Stalowy łowca, bez zgłaszania błędu pliku.",
+  "Select X to hide a scan warning. Scan manually to see it again if the problem persists.": "Kliknij X, aby ukryć ostrzeżenie. Jeśli problem nadal występuje, zobaczysz je ponownie po ręcznym skanowaniu.",
+  "You can now find the Hulldown version in the window title.": "Numer wersji Hulldown znajdziesz teraz w tytule okna.",
   "Your garage, earnings and credit goals": "Garaż, zarobki i cele finansowe",
   "Compare net credits per hour in Economy. Tanks with fewer than five full reports appear separately by default.": "Porównaj zarobki netto na godzinę w Ekonomii. Czołgi z mniej niż pięcioma pełnymi raportami domyślnie trafiają na osobną listę.",
   "Set a credit goal and pin it to Monitor. Enter your balance manually or use the latest balance from Wargaming.": "Ustaw cel finansowy i przypnij go do Monitora. Wpisz saldo ręcznie lub skorzystaj z ostatniego odczytu z Wargaming.",
@@ -865,6 +869,7 @@
   "Hull-Down Positioning": "Gra na wieżę",
   "Hull-down positions": "Gra na wieżę",
   "Hulldown always scans once at startup and when you change the player or folder.": "Hulldown skanuje przy uruchomieniu oraz po zmianie gracza lub folderu.",
+  "This folder only contains replays from unsupported modes. Play a Random Battle with recording enabled or choose another folder.": "W tym folderze są tylko powtórki z nieobsługiwanych trybów. Rozegraj bitwę losową z włączonym zapisem powtórek lub wybierz inny folder.",
   "Identify one enemy gun to avoid trading with before the countdown ends.": "Przed końcem odliczania wybierz działo przeciwnika, z którym lepiej unikać wymiany.",
   "If 8 of your teammates all go one direction, the other flank is undefended. One or two tanks on a weak flank can delay an entire push. An empty flank collapsed = game over.": "Gdy większość drużyny rusza w jednym kierunku, druga flanka zostaje bez obrony. Jeden lub dwa czołgi za osłoną mogą spowolnić natarcie.",
   "If a shell's caliber is MORE than 3× the thickness of the armor it hits, it overmatches — meaning it automatically penetrates regardless of angle. Normal ricochets (>70° autobounce) do NOT apply.": "Gdy kaliber pocisku AP lub APCR przekracza trzykrotność grubości trafionej płyty, kąt powyżej 70° nie spowoduje automatycznego rykoszetu.",

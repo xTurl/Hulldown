@@ -89,6 +89,7 @@ The log shows when the scanner read a result. It cannot tell which WoT window th
 
 ### Other outcomes
 
+- `replay-unsupported-mode` counts replays skipped because their mode is unsupported. Hulldown imports Random Battles (1) and keeps Frontline (27) in the library. It checks the mode in the setup and the results before validating team statistics. Older replays without a mode can still appear in the library. Skipped files do not count as unreadable or pending battles.
 - `empty` means the source was checked and returned nothing. `skip` means it was skipped. `cancel` marks a canceled operation or a stale result. `retry` marks another attempt.
 - A successful interprocess communication (IPC) call means the call completed. For an empty response, check the service events. HTTP 200 followed by `wg-tanks-api error` means WG rejected the request. `confirmed` means at least one valid WG response arrived during this run.
 - `unconfirmed-*` means the previous process did not confirm shutdown. Check the last startup stage and unfinished operations. A crash and a computer shutdown can leave the same trace.

@@ -10,6 +10,15 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.17.1',
+    title: 'Fewer replay warnings',
+    highlights: [
+      'Hulldown skips replays from unsupported modes such as Steel Hunter without showing a file error.',
+      'Select X to hide a scan warning. Scan manually to see it again if the problem persists.',
+      'You can now find the Hulldown version in the window title.',
+    ],
+  },
+  {
     version: '1.17.0',
     title: 'Your garage, earnings and credit goals',
     highlights: [

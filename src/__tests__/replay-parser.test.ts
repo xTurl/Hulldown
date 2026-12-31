@@ -246,7 +246,7 @@ describe('parseReplay — playerAccountId', () => {
     const original = identity();
     expect(identity({ serverName: 'EU2' }, 'copy')).toBe(original);
     for (const change of [{ playerID: 222 }, { serverName: 'NA1' }, { mapDisplayName: 'Mines' },
-      { playerVehicle: 'test:A' }, { gameplayID: 'encounter' }, { battleType: 2 },
+      { playerVehicle: 'test:A' }, { gameplayID: 'encounter' }, { battleType: 27 },
       { dateTime: '03.04.2026 12:16:10' }]) {
       expect(identity(change)).not.toBe(original);
     }
@@ -595,6 +595,57 @@ describe('detectAllPlayersFromReplays', () => {
     mockReaddirAsync.mockResolvedValue(['replay_last_battle.wotreplay']);
     expect(await inspectReplayFolder(dir)).toMatchObject({ players: [], files: 0, lastOnly: true });
     expect(mockOpenSync).not.toHaveBeenCalled();
+  });
+
+  it('skips original Steel Hunter files without opening them or reporting a folder error', async () => {
+    const files = [
+      '20261122_0031_china-Ch24_Type64_SH_251_br_battle_city3.wotreplay',
+      '20261122_0040_france-F43_AMC_35_SH_252_br_battle_city4.WOTREPLAY',
+    ];
+    mockReaddirAsync.mockResolvedValue(files);
+    mockReaddirSync.mockReturnValue(files);
+    expect(await inspectReplayFolder(dir)).toMatchObject({ files: 2, unsupported: 2, players: [], errors: 0, unverified: 0 });
+    expect(detectPlayerFromReplays(dir)).toBeNull();
+    const batch = vi.fn();
+    expect(await scanReplays(dir, 112233, new Set(), batch)).toEqual({ added: 0, skipped: 2, errors: 0 });
+    expect(batch).not.toHaveBeenCalled();
+    expect(mockOpenSync).not.toHaveBeenCalled();
+  });
+
+  it('ignores renamed and pending Steel Hunter files but still warns on invalid Random results', async () => {
+    const invalid = { ...BLOCK1_WIN, common: { winnerTeam: 12 } };
+    const random = { ...BLOCK0_NORMAL, battleType: 1 };
+    setupDetectDir([
+      { name: 'renamed.wotreplay', block0: { ...BLOCK0_NORMAL, playerVehicle: 'china:Ch24_Type64_SH' }, block1: invalid },
+      { name: 'pending.wotreplay', block0: { ...BLOCK0_NORMAL, playerID: 222, gameplayID: 'fallout' } },
+      { name: 'broken.wotreplay', block0: random, block1: invalid },
+      { name: 'standard.wotreplay', block0: random, block1: BLOCK1_WIN },
+    ]);
+    expect(await inspectReplayFolder(dir)).toMatchObject({
+      files: 4, unsupported: 2, errors: 1, players: [{ accountId: 112233, reports: 1, pending: 0 }],
+    });
+    expect(detectPlayerFromReplays(dir)?.accountId).toBe(112233);
+    const batch = vi.fn();
+    const result = await scanReplays(dir, 112233, new Set(), batch);
+    expect(result).toEqual({ added: 1, skipped: 2, errors: 1, errorFiles: ['broken.wotreplay'] });
+    expect(batch).toHaveBeenCalledWith([expect.objectContaining({ arenaId: '9999', bonusType: 1 })]);
+  });
+
+  it('skips new modes by setup or result code before interpreting event-specific data', async () => {
+    const event = { ...BLOCK0_NORMAL, playerID: 222, battleType: 9876 };
+    setupDetectDir([
+      { name: 'winter.wotreplay', block0: event, block1: Buffer.from('unsupported event payload') },
+      { name: 'pending.wotreplay', block0: event },
+      { name: 'complete.wotreplay', block0: { ...BLOCK0_NORMAL, battleType: 2 }, block1: BLOCK1_WIN },
+      { name: 'result.wotreplay', block0: BLOCK0_NORMAL, block1: [{ common: { bonusType: 9877 }, personal: [] }] },
+      { name: 'legacy.wotreplay', block0: BLOCK0_NORMAL, block1: BLOCK1_WIN },
+    ]);
+    expect(await inspectReplayFolder(dir)).toMatchObject({
+      files: 5, unsupported: 4, errors: 0, players: [{ accountId: 112233, reports: 1, pending: 0 }],
+    });
+    const batch = vi.fn();
+    expect(await scanReplays(dir, 112233, new Set(), batch)).toEqual({ added: 1, skipped: 4, errors: 0 });
+    expect(batch).toHaveBeenCalledWith([expect.objectContaining({ arenaId: '9999', bonusType: undefined })]);
   });
 
   it('counts unique reports per player and separates pending replays', async () => {

@@ -413,6 +413,7 @@ export interface ReplayFolderInfo {
   players: (DetectedPlayer & { accountId: number; reports: number; pending: number })[];
   errors: number;
   unverified: number;
+  unsupported: number;
   lastOnly: boolean;
   files: number;
 }
