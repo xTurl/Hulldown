@@ -47,7 +47,7 @@ To uninstall a desktop menu installation, remove the following entries from `$XD
 - The chart shows up to 30 battles in chronological order. Each reference line uses up to 30 earlier full reports in the same tank before the selected period. Outlined bars have no baseline. Use the arrow keys to inspect a battle and **Enter** to open its report.
 - Sorting applies across all pages of the battle log. **Under 2:00** filters the log to verified early destructions without changing the scores or chart.
 - Choose **All battles** for the replay library. **All modes** includes older entries with an unknown mode. A Frontline battle with several vehicles appears once under **Multiple vehicles**. Open it for combined figures and the vehicle count. Rescanning the original replay corrects earlier single-vehicle results.
-- Open **Monitor** for a compact view, with or without a drill. **Previous battles** opens the two earlier reports when available.
+- Open **Monitor** for a compact view, with or without a drill. **Previous battles** opens the two earlier reports when available. Choose a [credit goal](#credit-goals) to show its progress alongside the session.
 
 ### Ratings and coverage
 
@@ -129,8 +129,40 @@ An unfinished drill carries over between sessions. If you have attempts, **End d
 ## Tanks and trends
 
 - **Tanks** lets you compare the Wargaming (WG) career statistics of two vehicles or follow local results for 7, 30 or 60 days or all time. **Damage drops** flags a decline of at least 150 average damage and 20% against up to 30 earlier battles. Each sample needs at least five full reports.
-- **Trends** covers sessions, economy, maps and career progress. Select a session, map or day to view the underlying battles.
+- **Trends** covers sessions, maps and career progress. Select a session or map to view the underlying battles.
 - **News** brings together official WoT news and patch updates.
+
+### Economy
+
+Open **Economy** from the main navigation to review full Random Battle reports for the active account and region. Choose the last session, today, 3, 7 or 30 local calendar days, or all time. When there are earlier results, the comparison uses the preceding session or the same number of preceding calendar days. Vehicle, tier, class and category filters apply to both periods. A filter that needs a missing vehicle classification excludes that vehicle. Sync WG data to update the vehicle catalogue.
+
+- **Overview** shows net credits after repairs, ammunition and consumables. Move over the chart or focus it and use the arrow keys, Home or End. Each point represents a day you played, or a battle when the sample covers one active day. Choose a day in the table to open its battles. For filters covering several vehicles, choose a vehicle in the date menu. Switch the second chart between tier, damage and the distribution of net credits.
+- **Vehicles** ranks your tanks by net credits per hour. This divides net credits from timed reports by their combined battle duration. Waiting in the garage is excluded. Select a heading to sort, set a minimum sample or use **Columns** to compare costs, results and ratings. The profitable share counts battles with positive net credits. Cost per shot divides recorded ammunition spending by shots in itemised reports. Cost per 1,000 damage uses all recorded costs.
+- **Expenses** separates repairs, ammunition and consumables. Reports saved before the split retain their original totals. The next scan can recover the breakdown from matching replays or garage reports. Remaining combined costs appear under **Unitemised**. The report covers post-battle charges and does not track garage purchases or inventory value.
+
+Economy tips run offline. The hourly comparison needs two vehicles with at least five timed battles each. A recovery estimate uses the earning vehicle’s average net credits per battle. An ammunition warning needs at least five itemised battles in each period, full cost coverage and an increase of at least 20% per battle.
+
+### Optional Wargaming connection
+
+In **Settings**, open **Preferences**, check the player and region under **Wargaming account**, and select **Connect Wargaming account**. Review the permissions and choose **Continue to Wargaming** to open your browser. Sign in on Wargaming’s site and return to Hulldown. A different account is rejected. Leaving the account disconnected keeps public statistics, replay analysis and manual goals available.
+
+Wargaming grants access to more data than Hulldown uses. You cannot select individual permissions. Hulldown checks your account ID and requests your wallet, Premium expiry, garage and personal reserves. It skips contacts, private clan information, mission progress and phone link status. If the full WG grant is too broad for you, cancel and use manual tracking.
+
+- Open **Economy** and select **Overview** or **Goals** to see credits, gold, bonds, Free XP and the reported Premium Account expiry. **Last sync** shows when Hulldown read the data. Wargaming may take time to reflect a battle or purchase.
+- Open **Garage** in the wallet to search all reported vehicles, including those without battle statistics. In **Tanks**, use **In garage only** to narrow the results in the current table.
+- Open **Personal reserves** to see quantities, status and expiry when reported. **Monitor** shows reserves marked active at the last sync. Missing inventories show a dash. Unknown vehicles and reserves show an ID if the official catalogue has no label.
+- Hulldown reads the official WG API on connection, on startup with a saved session, every five minutes and after changes to battle history. Select **Refresh** in the wallet to check sooner. After a network failure the last reading stays visible for this run with a warning.
+- **Disconnect WG** in Settings removes the local session and requests sign-out at WG. After logout Hulldown checks once whether the former token can still read your credit balance. The check never displays or saves the amount. An explicit invalid or expired token response confirms loss of access. If the check is inconclusive or access still works, end the application session under **Sessions** in Wargaming Account Management. Switching players also clears the connection.
+
+Hulldown never asks for your Wargaming password. It uses the system browser and a temporary return address on this computer. The wallet, garage and reserve list stay in memory. The default connection lasts until you quit or WG authorization expires. Only select **Remember on this device** on a trusted computer. With your consent and secure system storage, Hulldown saves an encrypted session in `wg-session.bin` for up to seven days. The browser return address may contain a private token. Never share that address or finish a cancelled sign-in in an old tab. Read the [safety guide](wargaming-security.md) or [Polish instructions](wargaming-bezpieczenstwo.md). Keep the session file private. The integration does not inspect or control the game process.
+
+### Credit goals
+
+In **Economy**, select **Goals**. Enter a name and the **total balance** you want to reach. With a successful WG sync, goals and Monitor use the reported credits directly. Creating a goal does not save the WG balance. Disconnecting preserves your goals and restores any previous manual balance. If you have never set a manual balance, tracking pauses until you reconnect or enter one. If you have no synced wallet, enter your current garage balance manually. For example, with 4 million credits saved toward a 6 million vehicle, enter 6 million as the target. Select **Add goal**. All goals for the same player and region use that balance. Selecting a goal shows estimated battle counts for up to three vehicles with positive average earnings and at least five full reports over the last 30 days.
+
+- Use **Show in Monitor** to track one goal alongside your session and any active drill. The progress bar opens **Goals**. Hiding a goal keeps it saved.
+- In manual mode the balance adds net credits from full Random Battle reports for battles started after you saved the balance. It follows scans across sessions, independently of Economy filters. Losses and corrected results can reduce progress, even after reaching the target.
+- In manual mode use **Update balance** after spending credits or receiving other rewards. Enter the new garage balance between battles. This starts counting from that point for all goals. Editing a target keeps your starting balance. Removing the last goal clears the tracked balance and keeps your battle history.
 
 ### Equipment and crew
 

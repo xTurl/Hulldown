@@ -40,13 +40,16 @@ Zoom in up to 8× and open **Legend and layers** to follow your route, check fir
 
 - **[Try a five-battle drill](docs/player-guide.md#following-a-drill)** based on your recent openings or shooting. Track each attempt in Monitor and review the results in Coach.
 - **[Explore WN8 and WNX](docs/wn8-lab.md)** by changing past results or planning your next 5, 10 or 20 battles. See how much damage you would need to reach a target.
-- **[Compare tanks and trends](docs/player-guide.md#tanks-and-trends)** across sessions, maps and days. Open the battles behind a change in performance or credits.
+- **[Compare tanks and trends](docs/player-guide.md#tanks-and-trends)** across sessions and maps. Open the battles behind a change in performance.
+- **[Review your economy](docs/player-guide.md#economy)** to rank vehicles by net credits per hour and compare spending on ammunition, repairs and consumables.
 - **[Plan equipment and crew training](docs/player-guide.md#equipment-and-crew)** offline for 702 Tier VI–X vehicles, including tanks you have never played. Compare two setups and check battle averages from Tomato.gg where available.
 - **[Preview field modifications](docs/player-guide.md#field-modifications)** to weigh bonuses against penalties without changing your tank in the game.
 
 ## Privacy and local analysis
 
 Your `.wotreplay` files stay on your computer. Hulldown stores battle history in a local SQLite database. Coach uses local rules to [analyze full single-vehicle Random Battle reports](docs/battle-analysis.md) and [suggest a drill](docs/insights.md).
+
+[Optional WG sign-in](docs/player-guide.md#optional-wargaming-connection) syncs your wallet, garage and personal reserves through the official API. Credit goals use the last balance reported by WG. You can also keep tracking goals manually. See [sign-in security](docs/wargaming-security.md) and [the Polish safety guide](docs/wargaming-bezpieczenstwo.md).
 
 The app contacts Wargaming for public statistics, vehicle details, icons and news, XVM and Tomato.gg for rating values, and GitHub for updates.
 

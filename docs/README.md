@@ -14,6 +14,8 @@
 | Choose a goal and track five attempts | [Follow a drill](player-guide.md#following-a-drill) |
 | See how much damage I need for a target rating | [WN8 and WNX lab](wn8-lab.md) |
 
+- [Wargaming sign-in and device privacy](wargaming-security.md) · [Bezpieczne logowanie po polsku](wargaming-bezpieczenstwo.md)
+
 ## Troubleshooting
 
 - [Find a missing result](player-guide.md#missing-results) after leaving early and distinguish estimates from full reports.
