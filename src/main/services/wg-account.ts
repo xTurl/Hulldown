@@ -2,6 +2,7 @@ import { shell } from 'electron';
 import { z } from 'zod';
 import type { WgCommand, WgConnection, WgRevocation, WgSnapshot } from '../../shared/types/wg-account';
 import { configuredKey } from './wg-mode';
+import { diag } from './diagnostics';
 import { LoginError, loginLocation, waitForLogin, type WgSession } from './wg-login';
 import { forget, persist, restore, savedSession } from './wg-session';
 import { readWallet, stillHasAccess, wgRequest, type Language, type Player } from './wg-wallet';
@@ -120,13 +121,23 @@ export async function wgAccount(player: Player, command: WgCommand, language: La
     if (signingIn) {
       // Never silently supersede a locked or undeletable credential.
       try { if (savedSession()) return status('storage'); } catch { return status('storage'); }
-      candidate = await waitForLogin(player.region, signal, language, async callback => {
-        const data = await wgRequest(player.region, 'auth/login', {
-          nofollow: '1', redirect_uri: callback, expires_at: String(maxSeconds),
-        }, signal);
-        const url = loginLocation(z.object({ location: z.string() }).parse(data).location, player.region, callback, configuredKey);
-        if (!signal.aborted) await shell.openExternal(url);
-      });
+      let stage = 'wg-auth-listener';
+      try {
+        candidate = await waitForLogin(player.region, signal, language, async callback => {
+          stage = 'wg-auth-login-request';
+          const data = await wgRequest(player.region, 'auth/login', {
+            nofollow: '1', redirect_uri: callback, expires_at: String(maxSeconds),
+          }, signal);
+          stage = 'wg-auth-location';
+          const url = loginLocation(z.object({ location: z.string() }).parse(data).location, player.region, callback, configuredKey);
+          stage = 'wg-auth-browser';
+          if (!signal.aborted) await shell.openExternal(url);
+          stage = 'wg-auth-return';
+        });
+      } catch (error) {
+        if (!signal.aborted) diag('network', stage, 'error');
+        throw error;
+      }
       if (candidate.owner !== owner) throw new LoginError('wrongPlayer');
     }
     const session = current ?? candidate;

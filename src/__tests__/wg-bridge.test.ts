@@ -50,6 +50,12 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
     await expect(invoke(event, owner, token, 'pl')).rejects.toThrow(/^Invalid WG request\.$/);
     await expect(invoke(event, 'NA:780123456', 'restore', 'en')).rejects.toThrow('player changed');
     expect(api).not.toHaveBeenCalled();
+    api.mockRejectedValueOnce(new Error(token));
+    expect(await invoke(event, owner, 'connect', 'pl')).toMatchObject({ issue: 'blocked' });
+    expect(log.report()).toContain('wg-auth-login-request error');
+    api.mockResolvedValueOnce(Response.json({ status: 'ok', data: { location: 'https://example.invalid/' + token } }));
+    expect(await invoke(event, owner, 'connect', 'pl')).toMatchObject({ issue: 'blocked' });
+    expect(log.report()).toContain('wg-auth-location error');
     const result = await invoke(event, owner, 'connect', 'pl', { hdRequest: true });
     expect(result).toMatchObject({ value: { linked: true, snapshot: { credits: 990123457 } } });
     expect(JSON.stringify(result)).not.toMatch(/canary|access_token|redirect_uri|127\.0\.0\.1/);

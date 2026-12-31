@@ -84,7 +84,11 @@ async function test() {
     assert.equal(result.temporary, false);
     assert.equal(result.snapshot?.credits, 990123457);
     assert.equal(requests, 1);
-    assert.deepEqual(await run('disconnect'), { linked: false, revocation: 'confirmed' });
+    const disconnected = await run('disconnect');
+    assert.equal(disconnected.linked, false);
+    assert.equal(disconnected.issue, undefined);
+    assert.equal(disconnected.snapshot, undefined);
+    assert.equal(disconnected.revocation, 'confirmed');
     assert.equal(requests, 3);
     clean();
   } else if (phase === 'signed-out') {
