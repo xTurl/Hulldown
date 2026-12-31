@@ -75,3 +75,6 @@ if ($Scenario -eq 'upgrade') {
 Test-Hulldown $version $Scenario
 Test-Hulldown $version 'restart'
 Test-HulldownShortcut
+if ($Scenario -eq 'fresh') {
+  ./scripts/test-windows-wg-live.ps1 -CheckControls -Executable "$root\app-$version\hulldown.exe"
+}

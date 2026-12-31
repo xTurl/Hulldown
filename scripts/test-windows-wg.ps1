@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'Windows DPAPI is required.' }
 $directory = Join-Path $env:LOCALAPPDATA ('Hulldown-WG-Test-' + [guid]::NewGuid().ToString('N'))
 $bundle = Join-Path $directory 'wg-native.cjs'
+node node_modules/electron/install.js
+if ($LASTEXITCODE) { throw 'Electron test runtime installation failed.' }
 $electron = (Resolve-Path 'node_modules/electron/dist/electron.exe').Path
 $previousKey = $env:WG_API_KEY
 function Start-WgTestPhase([string]$Phase) {
@@ -22,7 +24,7 @@ function Start-WgTestPhase([string]$Phase) {
 New-Item $directory -ItemType Directory | Out-Null
 try {
   $env:WG_API_KEY = 'synthetic-only'
-  & ./node_modules/.bin/esbuild.cmd scripts/qa/wg-native.mjs --platform=node --format=cjs --bundle --alias:electron=./scripts/qa/wg-electron.cjs "--outfile=$bundle"
+  & ./node_modules/.bin/esbuild.cmd scripts/qa/wg-native.mjs --platform=node --format=cjs --bundle --alias:electron=./scripts/qa/wg-electron.mjs "--outfile=$bundle"
   if ($LASTEXITCODE) { throw 'Could not build the isolated Electron test.' }
   Start-WgTestPhase 'save'
   $file = Join-Path $directory 'wg-session.bin'

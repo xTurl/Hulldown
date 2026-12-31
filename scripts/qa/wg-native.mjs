@@ -1,6 +1,6 @@
 // Bundled only by the Windows test script. No provider or browser traffic leaves the machine.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { app, safeStorage } from 'electron';
 import { wgAccount, closeWgSession } from '../../src/main/services/wg-account';
