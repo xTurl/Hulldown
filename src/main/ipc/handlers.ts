@@ -14,13 +14,17 @@ import * as patchesService from '../services/patches';
 import * as replayParser from '../services/replay-parser';
 import * as replayScan from '../services/replay-scan';
 import { getSessionReview, getSessions, enrichBattle } from '../services/session-review';
+import { changeWgPlayer, wgAccount } from '../services/wg-account';
+import { recordWgResult } from '../services/wg-diagnostics';
+import { creditGoals } from '../services/credit-goals';
+import { getEconomy } from '../services/economy';
 import { getSessionReport } from '../services/session-report';
 import { detectReplayDirectory } from '../services/wot-cache';
 import * as updaterService from '../services/updater';
 import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
-  assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, languageSchema,
+  wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
   labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo } from '../../shared/types';
@@ -35,24 +39,25 @@ import { readBattleIcons, readFieldIcons } from '../services/game-icons';
 
 const ALLOWED_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
-function handle(channel: keyof typeof policy, fn: (...args: unknown[]) => unknown): void {
-  ipcMain.handle(channel, async (_event, ...args) => {
-    const bridge = (args.at(-1) as { hdRequest?: boolean } | undefined)?.hdRequest === true;
-    if (bridge) args.pop();
-    let operation = 0;
-    const value = await trace(channel, op => {
-      operation = op;
-      return fn(...args);
-    });
-    return bridge ? { operation, value } : value;
-  });
-}
-
 function forceRefresh(raw: unknown) {
   return raw === undefined ? false : assertBoolean(raw, 'force');
 }
 
-export function registerHandlers(): void {
+export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) => boolean): void {
+  function handle(channel: keyof typeof policy, fn: (...args: unknown[]) => unknown): void {
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!allowed(event)) throw new Error('Untrusted application frame.');
+      const bridge = (args.at(-1) as { hdRequest?: boolean } | undefined)?.hdRequest === true;
+      if (bridge) args.pop();
+      let operation = 0;
+      const value = await trace(channel, op => {
+        operation = op;
+        return fn(...args);
+      }, channel === 'wg:account' && (args[1] === 'connect' || args[1] === 'connectSaved') ? 220000 : undefined);
+      return bridge ? { operation, value } : value;
+    });
+  }
+
   handle('diagnostics:event', (...args) => {
     const parsed = eventSchema.safeParse(args);
     const log = diagnostics();
@@ -94,6 +99,7 @@ export function registerHandlers(): void {
     const validated = assertConfig(config);
     const removeKey = (config as Record<string, unknown>).removeClaudeApiKey === true;
     const recover = (config as Record<string, unknown>).recoverConfig === true;
+    if (prev.accountId && (prev.accountId !== validated.accountId || prev.region !== validated.region)) changeWgPlayer();
     configService.saveConfig(validated, removeKey, recover);
     if (prev.accountId !== validated.accountId || prev.region !== validated.region) {
       const log = diagnostics();
@@ -116,6 +122,17 @@ export function registerHandlers(): void {
     wgService.searchPlayer(assertString(username, 'username'), wgData.WG_API_KEY, assertString(region, 'region'))
   );
 
+  handle('wg:account', (...args) => {
+    const parsed = wgAccountArgs.safeParse(args);
+    if (!parsed.success) throw new Error('Invalid WG request.');
+    const [owner, command, language] = parsed.data;
+    const player = activePlayer(owner);
+    return wgAccount(player, command, language).then(result => {
+      activePlayer(owner);
+      recordWgResult(command, result);
+      return result;
+    });
+  });
   handle('player:info', force => readPlayerInfo(configService.getConfig(), forceRefresh(force)));
   handle('tanks:list', force => readTankList(configService.getConfig(), forceRefresh(force)));
   handle('tanks:details', (tankId, force) =>
@@ -336,9 +353,14 @@ export function registerHandlers(): void {
       wgData.expForTank, wgData.resolveTankId, config.region);
   });
 
-  handle('replays:economy', (days) => {
-    const config = configService.getConfig();
-    return cacheService.getEconomyByDay(config.accountId, assertOptionalNumber(days, 'days', 30), config.region);
+  handle('economy:goals', (owner, raw) =>
+    creditGoals(activePlayer(assertString(owner, 'player')), creditActionSchema.parse(raw)));
+
+  handle('replays:economy', (raw) => {
+    const query = economyQuerySchema.parse(raw);
+    const { accountId, region } = configService.getConfig();
+    wgData.restoreVehicleLookups(accountId, region);
+    return getEconomy(accountId, query, region);
   });
 
   handle('replays:sessions', async (limit) => {

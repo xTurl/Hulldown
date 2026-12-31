@@ -57,7 +57,7 @@ export function battleLabel(stableKey: string) {
   return instance?.label(stableKey) ?? 0;
 }
 
-export async function trace<T>(channel: keyof typeof policy, fn: (operation: number) => T | Promise<T>) {
+export async function trace<T>(channel: keyof typeof policy, fn: (operation: number) => T | Promise<T>, slowMs = 15000) {
   const log = instance;
   const area = policy[channel];
   if (!log || !area || !log.settings.enabled) return fn(0);
@@ -69,7 +69,7 @@ export async function trace<T>(channel: keyof typeof policy, fn: (operation: num
     log.record(area, channel, 'start');
     const timer = setTimeout(
       () => log.record(area, 'slow-operation', 'timeout', { durationMs: Date.now() - started }),
-      15000,
+      slowMs,
     );
     timer.unref();
     try {
@@ -480,6 +480,7 @@ export class Journal {
           e.result !== 'cancel',
       );
     const issue = rows.findLast((e) => e.result === 'error' || e.result === 'timeout');
+    const wgIssue = rows.findLast(e => isProblem(e) && /^wg-(auth-|link-|removal-|revocation-)/.test(e.code));
     const failedIpc = rows.findLast(e => e.result === 'error' && Object.hasOwn(policy, e.code));
     const cause = failedIpc && rows.findLast(e =>
       e.run === failedIpc.run && e.op === failedIpc.op && e.code.startsWith('failure-'));
@@ -560,6 +561,7 @@ export class Journal {
       'Pominięte szczegóły / utracone zapisy / zgrupowane / rotacja / uszkodzone / nadmiar: ' +
         Object.values(this.counts).join(' / '),
       'Ostatnie odczyty: ' + (sources.join(' | ') || 'brak danych'),
+      ...(wgIssue ? ['Ostatni problem z kontem WG · ' + fmt(wgIssue)] : []),
       'Autoskan ' + (this.automatic ?? '—') + ' · ostatni skan ' + (lastScan ? fmt(lastScan) : 'brak zakończenia'),
       'Odbiór skanu: ' +
         (latestUI?.code ?? 'niepotwierdzony') +

@@ -310,7 +310,7 @@ describe('five-battle history', () => {
   });
 
   it('validates owner, score thresholds and pagination on the live IPC handlers without XVM', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     const invoke = (name: string, ...args: unknown[]) => handlers.get(name)!(null, ...args);
     insertBattles([battle(1)]);
     await expect(invoke('session:review', { period: 'all' })).resolves.toMatchObject({ expectedAt: null });

@@ -14,7 +14,7 @@ const app = Object.assign(new EventEmitter(), {
 });
 const power = new EventEmitter();
 const web = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
-const window = Object.assign(new EventEmitter(), { webContents: web, loadFile: vi.fn() });
+const window = Object.assign(new EventEmitter(), { webContents: web, loadURL: vi.fn() });
 
 vi.mock('../main/setup-packaged-modules', () => ({}));
 vi.mock('../main/squirrel-startup', () => ({ handleSquirrelStartup: () => false }));
@@ -43,6 +43,14 @@ it('distinguishes suspend, resume, renderer hangs, recovery, preload failure and
   try {
     await import('../main/index');
     await Promise.all(app.listeners('ready').map((fn) => fn()));
+    const entry = window.loadURL.mock.calls[0][0];
+    const preventDefault = vi.fn();
+    web.emit('will-navigate', { url: entry + '#/settings', preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    web.emit('will-navigate', { url: 'file:///other/index.html', preventDefault });
+    web.emit('will-redirect', { url: 'https://other.invalid/', preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(2);
+    expect(web.setWindowOpenHandler.mock.calls[0][0]()).toEqual({ action: 'deny' });
     power.emit('suspend');
     power.emit('resume');
     window.emit('unresponsive');

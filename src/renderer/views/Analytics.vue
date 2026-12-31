@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import WnxValue from '../components/WnxValue.vue';
-import { noun, tr } from '../i18n';
+import { tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { usePlayerStore } from '../stores/player';
-import type { ReplayMapStat, EconomyDay, SessionSummary, ProgressSnapshot } from '../../shared/types';
+import type { ReplayMapStat, SessionSummary, ProgressSnapshot } from '../../shared/types';
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { normalizeMapName } from '../../shared/utils/mapNames';
 import { dayOptions } from '../../shared/utils/periods';
@@ -15,18 +15,17 @@ import { fixed, wnxDescription, clock, date, number, signed } from '../utils/for
 import TrendBars, { type TrendBar } from '../components/TrendBars.vue';
 import CareerTrend from '../components/CareerTrend.vue';
 import Icon from '../components/Icon.vue';
-import { barScale, economyTotals, ratedBattles, wnxCaption } from '../components/trend-values';
+import { barScale, ratedBattles, wnxCaption } from '../components/trend-values';
 
 const router = useRouter(),
   player = usePlayerStore();
-const tabs = { sessions: 'Sessions', economy: 'Economy', maps: 'Maps', career: 'Career' };
+const tabs = { sessions: 'Sessions', maps: 'Maps', career: 'Career' };
 type Tab = keyof typeof tabs;
 const active = ref<Tab>('sessions');
 const ranges = [...dayOptions, [0, 'All time']] as const;
 const days = ref(30);
 const sessionLimit = ref(30);
 const sessions = ref<SessionSummary[]>([]);
-const economy = ref<EconomyDay[]>([]);
 const maps = ref<ReplayMapStat[]>([]);
 const progress = ref<ProgressSnapshot[]>([]);
 const recent = ref<Awaited<ReturnType<Window['api']['getRecentStats']>> | null>(null);
@@ -43,7 +42,6 @@ async function load(clear = false) {
     focus.value = undefined;
     sessions.value = [];
     maps.value = [];
-    economy.value = [];
     progress.value = [];
     recent.value = null;
   }
@@ -51,9 +49,6 @@ async function load(clear = false) {
     if (active.value === 'sessions') {
       const result = await window.api.getSessions(sessionLimit.value);
       if (id === request) sessions.value = result;
-    } else if (active.value === 'economy') {
-      const result = await window.api.getEconomy(days.value);
-      if (id === request) economy.value = result;
     } else if (active.value === 'maps') {
       const result = await window.api.getMapStats(days.value * DAY);
       if (id === request) maps.value = result;
@@ -74,7 +69,7 @@ async function load(clear = false) {
       loading.value = false;
       const count = currentData.value.length;
       uiEvent('trend-view', error.value ? 'error' : count ? 'ok' : 'empty', {
-        count, full: active.value === 'maps' || active.value === 'economy',
+        count, full: active.value === 'maps',
       });
     } else uiEvent('trend-view', 'cancel');
   }
@@ -87,15 +82,12 @@ const currentData = computed(
   () =>
     ({
       sessions: sessions.value,
-      economy: economy.value,
       maps: maps.value,
       career: progress.value,
     })[active.value],
 );
-const localDate = (day: string) => date.format(new Date(day + 'T12:00:00'));
 const sessionDate = (s: SessionSummary) => date.format(s.startedAt) + ' · ' + clock.format(s.startedAt);
 const sessionLink = (s: SessionSummary) => ({ path: '/', query: { period: 'all', session: String(s.startedAt) } });
-const dayLink = (d: EconomyDay) => ({ path: '/', query: { period: 'all', day: d.day, reports: '1' } });
 const mapLink = (m: ReplayMapStat) => ({
   path: '/',
   query: { period: String(days.value || 'all'), map: m.mapName, reports: '1' },
@@ -132,17 +124,6 @@ const sessionBars = computed<TrendBar[]>(() =>
       };
     }),
 );
-const economyBars = computed<TrendBar[]>(() =>
-  economy.value.map((d) => ({
-    id: d.day,
-    amount: d.netCredits,
-    date: localDate(d.day),
-    label: signed(d.netCredits),
-    to: dayLink(d),
-    detail: localDate(d.day) + ' · ' + d.battles + ' ' + noun(d.battles, 'full report'),
-  })),
-);
-const finances = computed(() => economyTotals(economy.value));
 const minBattles = ref(1);
 const mapColumns = {
   battles: 'Battles',
@@ -343,74 +324,6 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
                   {{ s.reports }} {{ $noun(s.reports, 'full report') }}
                 </small>
               </td>
-              <td><Icon name="chev" /></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-    <section v-else-if="active === 'economy'">
-      <div class="figures">
-        <div>
-          <span class="metric-label">{{ $t('Gross') }}</span><strong>{{ number(finances.grossCredits) }}</strong>
-        </div>
-        <div>
-          <span class="metric-label">{{ $t('Repairs') }}</span><strong>{{ number(finances.totalRepairs) }}</strong>
-        </div>
-        <div>
-          <span class="metric-label">{{ $t('Other costs') }}</span><strong>{{ number(finances.otherCosts) }}</strong>
-        </div>
-        <div>
-          <span class="metric-label">{{ $t('Net credits') }}</span
-          ><strong :class="money(finances.netCredits)">{{ signed(finances.netCredits) }}</strong>
-          <span class="note">{{ finances.battles }} {{ $noun(finances.battles, 'full report') }}</span>
-        </div>
-        <div>
-          <span class="metric-label">{{ $t('Per battle') }}</span
-          ><strong>{{ signed(Math.round(finances.netCredits / finances.battles)) }}</strong>
-        </div>
-      </div>
-      <div class="trend">
-        <div class="spread">
-          <h3 class="section-title">{{ $t('Net credits by active day') }}</h3>
-          <span class="note">{{ $t('Select a day to see its battles.') }}</span>
-        </div>
-        <TrendBars v-if="economy.length > 1" v-model="focus" :bars="economyBars" :metric="$t('Net credits')" signed />
-      </div>
-      <div class="overflow-x-auto">
-        <table class="data-table linked">
-          <thead>
-            <tr>
-              <th>{{ $t('Date') }}</th>
-              <th>{{ $t('Reports') }}</th>
-              <th>{{ $t('Win rate') }}</th>
-              <th>{{ $t('Gross') }}</th>
-              <th>{{ $t('Repairs') }}</th>
-              <th>{{ $t('Other costs') }}</th>
-              <th>{{ $t('Per battle') }}</th>
-              <th>{{ $t('Net credits') }}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="d in economy.slice().reverse()"
-              :key="d.day"
-              :class="{ related: (focus ?? economyBars.at(-1)?.id) === d.day }"
-              @mouseenter="focus = d.day"
-              @mouseleave="focus = undefined"
-              @click="router.push(dayLink(d))"
-            >
-              <td>
-                <router-link :to="dayLink(d)" @click.stop>{{ localDate(d.day) }}</router-link>
-              </td>
-              <td>{{ number(d.battles) }}</td>
-              <td>{{ fixed(((100 * d.wins) / d.battles), 1) }}%</td>
-              <td>{{ number(d.grossCredits) }}</td>
-              <td>{{ number(d.totalRepairs) }}</td>
-              <td>{{ number(d.grossCredits - d.totalRepairs - d.netCredits) }}</td>
-              <td>{{ signed(Math.round(d.netCredits / d.battles)) }}</td>
-              <td :class="money(d.netCredits)">{{ signed(d.netCredits) }}</td>
               <td><Icon name="chev" /></td>
             </tr>
           </tbody>

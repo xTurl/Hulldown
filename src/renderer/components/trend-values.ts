@@ -1,5 +1,5 @@
 import { noun, tr } from '../i18n';
-import type { EconomyDay, PlayerInfo } from '../../shared/types';
+import type { PlayerInfo } from '../../shared/types';
 import { number } from '../utils/format';
 
 export function wnxCaption(value: number | null, estimated: boolean, fallback?: number) {
@@ -22,19 +22,6 @@ export function ratedBattles(rated: number | null | undefined, total: number) {
     return tr('{0} {1} used for rating · {2} on WG account', number(rated), noun(rated, 'battle'), number(total));
   }
   return rated == null ? tr('Coverage unknown') : `${number(rated)}/${number(total)} ${tr('rated')}`;
-}
-
-export function economyTotals(days: EconomyDay[]) {
-  const totals = days.reduce(
-    (sum, day) => ({
-      grossCredits: sum.grossCredits + day.grossCredits,
-      totalRepairs: sum.totalRepairs + day.totalRepairs,
-      netCredits: sum.netCredits + day.netCredits,
-      battles: sum.battles + day.battles,
-    }),
-    { grossCredits: 0, totalRepairs: 0, netCredits: 0, battles: 0 },
-  );
-  return { ...totals, otherCosts: totals.grossCredits - totals.totalRepairs - totals.netCredits };
 }
 
 export function barScale(metric: string, values: number[]) {

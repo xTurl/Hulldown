@@ -106,6 +106,8 @@ export interface BattleRecord extends CombatCounters {
   duration: number;
   droppedCapture: number;
   repairCost: number;
+  ammoCost?: number | null;
+  consumableCost?: number | null;
   netCredits: number;
   markOfMastery: number;
   marksOnGun: number;

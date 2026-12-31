@@ -298,6 +298,20 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
     addMissingColumns(db, 'progress_snapshots', ['tomato_wnx INTEGER', 'wnx_rated_battles INTEGER']);
     addMissingColumns(db, 'battles', ['stun_assist INTEGER']);
   })(),
+  // v12 — NULL preserves the distinction between an old total and a free refill.
+  (db) => addMissingColumns(db, 'battles', ['ammo_cost INTEGER', 'consumable_cost INTEGER']),
+  // v13 — a single balance checkpoint and optional Monitor selection per player.
+  (db) => db.exec(`
+    CREATE TABLE IF NOT EXISTS credit_balances (
+      account_id INTEGER NOT NULL, region TEXT NOT NULL, opening INTEGER NOT NULL,
+      since INTEGER NOT NULL, monitor INTEGER, PRIMARY KEY (account_id, region)
+    );
+    CREATE TABLE IF NOT EXISTS credit_goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, region TEXT NOT NULL,
+      name TEXT NOT NULL, target INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_credit_goals_owner ON credit_goals(account_id, region);
+  `),
 ];
 
 function runMigrations(database: Database.Database): void {

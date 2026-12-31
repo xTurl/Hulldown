@@ -1,6 +1,8 @@
 import './setup-packaged-modules';
 import { app, BrowserWindow, Menu, screen, powerMonitor } from 'electron';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
+import { sameDocument, trustedRenderer } from './ipc/trusted-renderer';
 import { handleSquirrelStartup } from './squirrel-startup';
 import { startDiagnostics, diag } from './services/diagnostics';
 import { reason } from './services/diagnostic-policy';
@@ -35,6 +37,11 @@ app.on('second-instance', () => {
   window?.focus();
 });
 
+let appWeb: Electron.WebContents | undefined;
+const dev = !app.isPackaged && MAIN_WINDOW_VITE_DEV_SERVER_URL;
+const entry = dev ? new URL(dev).href :
+  pathToFileURL(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)).href;
+
 const createWindow = () => {
   const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
   const mainWindow = new BrowserWindow({
@@ -58,6 +65,7 @@ const createWindow = () => {
   journal?.checkpoint('window');
   diag('startup','window-created');
   const web = mainWindow.webContents;
+  appWeb = web;
   web.on('preload-error', () => diag('startup','preload','error'));
   web.on('did-fail-load', () => diag('startup','window-load','error'));
   web.on('did-finish-load', () => diag('startup','window-load'));
@@ -68,28 +76,26 @@ const createWindow = () => {
   const readyTimer = setTimeout(() => {
     if (!journal?.hasVue()) diag('startup','vue-not-ready','timeout');
   }, 12000);
-  mainWindow.once('closed', () => clearTimeout(readyTimer));
-  // Never open new windows from the renderer — external links go through the
-  // validated shell:openExternal IPC channel instead.
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-
-  // Block in-place navigation away from the app (the SPA uses hash routing,
-  // which does not trigger will-navigate).
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const devServerUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL;
-    const isDevReload = !!devServerUrl && url.startsWith(devServerUrl);
-    const isLocalFile = url.startsWith('file://');
-    if (!isDevReload && !isLocalFile) event.preventDefault();
+  mainWindow.once('closed', () => {
+    clearTimeout(readyTimer);
+    if (appWeb === web) appWeb = undefined;
+    cancelWg?.();
   });
-
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL && !app.isPackaged) {
-    mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-    mainWindow.webContents.openDevTools();
-  } else {
-    mainWindow.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
-  }
+  web.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const restrict = (event: Electron.Event<{ url: string }>) => {
+    if (!sameDocument(event.url, entry)) event.preventDefault();
+  };
+  web.on('will-navigate', restrict);
+  web.on('will-redirect', restrict);
+  web.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) cancelWg?.();
+  });
+  void mainWindow.loadURL(entry);
+  if (dev) web.openDevTools();
 };
 
+let cancelWg: (() => void) | undefined;
+let closeWg: (() => Promise<void>) | undefined;
 let closeDatabase: (() => void) | undefined;
 app.on('ready', async () => {
   if (!primary || squirrel) return;
@@ -101,7 +107,11 @@ app.on('ready', async () => {
     // Defer all native database imports until crash breadcrumbs are available.
     const { registerHandlers } = await import('./ipc/handlers');
     closeDatabase = (await import('./services/db')).closeDb;
-    registerHandlers();
+    const wg = await import('./services/wg-account');
+    cancelWg = wg.cancelWgRequest;
+    closeWg = wg.closeWgSession;
+    powerMonitor.on('resume', wg.checkWgExpiry);
+    registerHandlers(event => trustedRenderer(event, appWeb, entry));
   } catch (error) {
     diag('startup','modules-'+reason(error).toLowerCase().replaceAll('_','-'),'error');
     journal?.checkpoint('fatal');
@@ -118,7 +128,7 @@ app.on('before-quit', (event) => {
   closed = true;
   closeDatabase?.();
   diag('startup','quit');
-  void Promise.race([journal.flush(), new Promise(resolve => setTimeout(resolve, 1000))]).finally(() => {
+  void Promise.race([Promise.all([journal.flush(), closeWg?.()]), new Promise(resolve => setTimeout(resolve, 1000))]).finally(() => {
     journal.checkpoint('closed');
     app.quit();
   });

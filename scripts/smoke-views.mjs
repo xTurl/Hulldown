@@ -143,6 +143,34 @@ export async function checkViews(folder, mode, fromBaseline) {
   await visit('/tanks', 'Tanks');
   await visit('/compare', 'Compare WG careers');
   await visit('/analytics', 'Trends');
+  await visit('/economy', 'Economy');
+  const period = find('.economy select.period');
+  period.selectedIndex = period.options.length - 1;
+  period.dispatchEvent(new Event('change'));
+  await wait('economy timeline', () => find('.economy .plot'));
+  if (mode === 'fresh') await wait('net credits', () => find('.balance strong')?.textContent === '+34,500');
+  await click('.economy .tips button');
+  await wait('hourly vehicle ranking', () => find('.economy tbody a'));
+  await click('.economy .page-head button:nth-child(3)');
+  await wait('cost breakdown', () => find('.economy .donut'));
+  if (mode === 'fresh') await wait('ammunition costs', () => find('.economy tbody tr')?.cells[2].textContent === '3,000');
+  if (mode === 'fresh') {
+    await click('.economy .page-head button:last-child');
+    await wait('credit goal editor', () => find('.goals input[name=balance]'));
+    for (const [name, value] of [['balance', '15 000'], ['goalName', 'Test vehicle'], ['target', '60000']]) {
+      const field = find('.goals input[name=' + name + ']');
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await click('.goals button[type=submit]');
+    await wait('saved goal', () => find('.goals .credit-progress')?.innerText.includes('Test vehicle'));
+    await visit('/monitor', 'Monitor · Last session');
+    await wait('Monitor savings', () => find('.monitor-view .credit-link')?.innerText.includes('25.0%'));
+    await click('.monitor-view .credit-link');
+    await wait('return to credit goals', () => find('.goals .credit-progress'));
+    await click('.goals .pin');
+    await wait('unpin credit goal', () => find('.goals .pin')?.getAttribute('aria-pressed') === 'false');
+  }
   await visit('/coach', 'Coach');
   const lab = [...document.querySelectorAll('[aria-label="Coach tools"] button')]
     .find(button => button.textContent.includes('WN8 / WNX lab'));
@@ -170,13 +198,15 @@ export async function checkViews(folder, mode, fromBaseline) {
   await click('summary[aria-label="Player and settings"]');
   await click('details[open] a[href="#/settings"]');
   await wait('profile folder', () => find('[aria-label="Replay folder"]')?.value === folder);
+  await wait('optional WG sign-in', () => find('.wg-link')?.innerText.includes('Wargaming account'));
+  if (find('.wg-link a') || find('.wg-wallet')) throw new Error('Unexpected WG session in clean profile');
   const language = find('main select:has(option[lang="pl"])');
   for (const [value, heading] of [['pl', 'Ustawienia'], ['en', 'Settings']]) {
     language.value = value;
     language.dispatchEvent(new Event('change', { bubbles: true }));
     await wait(heading, () => document.documentElement.lang === value && find('main h2')?.textContent === heading);
   }
-  return 'languages, setup, recovery from missing folder, session, details, library, tanks, compare, trends, lab, monitor, settings';
+  return 'languages, setup, recovery from missing folder, session, details, library, tanks, compare, trends, economy, lab, monitor, settings';
 }
 
 // Called twice on an isolated restart, before and after the late result arrives.

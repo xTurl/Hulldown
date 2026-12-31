@@ -4,11 +4,11 @@
  * persistence lives in repos/battles-repo.ts.
  */
 import type {
-  ReplayMapStat, ReplayTankStat, EconomyDay,
+  ReplayMapStat, ReplayTankStat,
 } from '../../shared/types';
 import { getDb } from './db';
 import { DAY } from '../../shared/utils/time';
-import { analyticsStart, EXACT, REGION_MATCH, localStart, matchWindow } from './review-window';
+import { analyticsStart, EXACT, REGION_MATCH, matchWindow } from './review-window';
 import { aggregateWnx } from '../../shared/utils/wnx';
 import { reportWnx, STUN_SAMPLE, type StunSample } from './wnx-reports';
 import { resolveTankId } from './wg-data';
@@ -118,21 +118,6 @@ export function getReplayTankStats(
     const { wn8, wnx, wnxRated } = aggregateRatings([{ totals, expected, ...sample }]);
     return { ...row, tankId, wn8, wnx, wnxRated, wnxFallback: sample.wnxExpected?.fallback, hasExpectedValues: !!expected };
   });
-}
-
-export function getEconomyByDay(accountId: number, days: number, region?: string): EconomyDay[] {
-  const now = new Date();
-  const { where, params } = matchWindow({ accountId, region, first: localStart(days, now), last: now.getTime() }, undefined, true);
-  return getDb().prepare(`
-    SELECT strftime('%Y-%m-%d', played_at / 1000, 'unixepoch', 'localtime') as day,
-           COUNT(*) as battles,
-           SUM(CASE WHEN result='win' THEN 1 ELSE 0 END) as wins,
-           SUM(net_credits) as netCredits,
-           SUM(credits) as grossCredits,
-           SUM(repair_cost) as totalRepairs
-    FROM battles WHERE ${where}
-    GROUP BY day ORDER BY day ASC
-  `).all(...params) as EconomyDay[];
 }
 
 export interface ReplayTankContext {

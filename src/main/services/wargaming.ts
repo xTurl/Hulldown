@@ -8,7 +8,7 @@ import type { Wn8Expected } from '../../shared/utils/wn8';
 
 export type { WgVehicle, WgPlayerInfo, WgPlayerSearchResult, WgTankStat };
 
-function getBaseUrl(region: string): string {
+export function getBaseUrl(region: string): string {
   const urls: Record<string, string> = {
     EU: 'https://api.worldoftanks.eu/wot',
     NA: 'https://api.worldoftanks.com/wot',

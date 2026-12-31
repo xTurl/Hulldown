@@ -18,7 +18,7 @@ it('routes every channel through the registry and handles native cancellation an
   const dir = mkdtempSync(join(tmpdir(), 'hd-export-'));
   const log = startDiagnostics(dir, '1.2.3', 'test');
   try {
-    registerHandlers();
+    registerHandlers(() => true);
     expect([...handlers.keys()].sort()).toEqual(Object.keys(policy).sort());
     const control = handlers.get('diagnostics:control')!;
     const event = handlers.get('diagnostics:event')!;

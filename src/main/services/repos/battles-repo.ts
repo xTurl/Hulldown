@@ -4,6 +4,7 @@
  * aggregations live in battle-analytics.ts.
  */
 import type { BattleRecord, LocalBattleDetails, SessionQuery, SessionSort } from '../../../shared/types';
+import type { LocalReport } from '../wot-cache';
 import { getDb } from '../db';
 import { diag } from '../diagnostics';
 import { safeJsonParse } from './json';
@@ -16,7 +17,7 @@ const BATTLE_SELECT = `
   battle_type as battleType, result, damage, assist, stun_assist AS stunAssist, kills, shots, hits, pens,
   spotted, xp, credits, survived, duration, dropped_capture as droppedCapture,
   damage_received as damageReceived, damage_blocked as damageBlocked,
-  repair_cost as repairCost, net_credits as netCredits,
+  repair_cost as repairCost, net_credits as netCredits, ammo_cost AS ammoCost, consumable_cost AS consumableCost,
   mark_of_mastery as markOfMastery, marks_on_gun as marksOnGun,
   life_time as lifeTime, achievements, abandoned, stats_estimated as statsEstimated,
   tank_id as tankId, bonus_type as bonusType, source, vehicle_count as vehicleCount, local_details as localDetails
@@ -96,6 +97,12 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
   const additions: [Set<string>, string][] = [];
   // Adding details to an unchanged result must not fire the score correction
   // trigger, change the arena ID or invalidate a completed drill.
+  const attachCosts = getDb().prepare(`
+    UPDATE battles SET ammo_cost = ?, consumable_cost = ?
+    WHERE account_id = ? AND arena_id = ? AND played_at = ? AND tank_key = ? AND map_name = ?
+      AND ${REGION_MATCH} AND ${EXACT} AND credits = ? AND repair_cost = ? AND net_credits = ?
+      AND (ammo_cost IS NOT ? OR consumable_cost IS NOT ?)
+  `);
   const attachStun = getDb().prepare(`
     UPDATE battles SET stun_assist = ?
     WHERE account_id = ? AND arena_id = ? AND played_at = ? AND tank_key = ? AND map_name = ?
@@ -147,6 +154,7 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(account_id, arena_id) DO UPDATE SET
       local_details = NULL, replay_evidence = NULL, stun_assist = NULL,
+      ammo_cost = NULL, consumable_cost = NULL,
       ${fields.map(f => `${f} = excluded.${f}`).join(', ')},
       tank_id = CASE WHEN excluded.vehicle_count > 1 THEN NULL ELSE COALESCE(excluded.tank_id, battles.tank_id) END,
       region = COALESCE(battles.region, excluded.region),
@@ -183,13 +191,19 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
         b.abandoned ? 1 : 0, b.statsEstimated ? 1 : 0,
         b.tankId ?? null, bonus, b.source ?? null, region, b.vehicleCount ?? 1,
       );
+      let touched = !!change.changes;
       if (change.changes) {
         if (onStored) stored.push(b);
-        changed++;
         const cached = knownArenaIdsCache.get(b.accountId);
         if (cached) additions.push([cached, arena]);
       } else if (enrich.run(b.tankId ?? null, bonus, region, b.accountId, arena, b.playedAt, b.tankKey, b.mapName,
-        region, bonus, region, bonus)?.changes) changed++;
+        region, bonus, region, bonus)?.changes) touched = true;
+      if (b.ammoCost != null && b.consumableCost != null && !b.statsEstimated && b.result !== 'incomplete') {
+        const updated = attachCosts.run(b.ammoCost, b.consumableCost, b.accountId, arena, b.playedAt, b.tankKey,
+          b.mapName, region, b.credits, b.repairCost, b.netCredits, b.ammoCost, b.consumableCost);
+        touched ||= !!updated.changes;
+      }
+      if (touched) changed++;
       if (b.stunAssist != null && b.source === 'replay' && bonus === 1 && !b.statsEstimated && b.result !== 'incomplete') {
         attachStun.run(b.stunAssist, b.accountId, arena, b.playedAt, b.tankKey, b.mapName, region, b.stunAssist);
       }
@@ -204,6 +218,30 @@ export function insertBattles(battles: ImportedBattle[], onStored?: (battle: Imp
   // Publish only stored identities after the batch succeeds.
   for (const [cached, arena] of additions) cached.add(arena);
   return changed;
+}
+
+// Only enrich a garage result already matched on import. Never infer a new
+// battle from the cache or overwrite a replay's cost breakdown.
+export function restoreGarageCosts(accountId: number, region: string, reports: LocalReport[]) {
+  const update = getDb().prepare(`
+    UPDATE battles SET ammo_cost = ?, consumable_cost = ?
+    WHERE account_id = ? AND region = ? AND arena_id = ? AND tank_id = ?
+      AND source = 'report' AND bonus_type = 1 AND vehicle_count = 1 AND ${EXACT}
+      AND abs(played_at - ?) <= 60000 AND result = ? AND damage = ? AND shots = ?
+      AND credits = ? AND repair_cost = ? AND net_credits = ?
+      AND ammo_cost IS NULL AND consumable_cost IS NULL
+  `);
+  return getDb().transaction(() => {
+    let count = 0;
+    for (const matches of Map.groupBy(reports, r => r.stats.arenaId).values()) {
+      if (matches.length !== 1) continue;
+      const { stats: b, start, accountId: owner } = matches[0];
+      if (owner !== accountId || !b.tankId || b.ammoCost == null || b.consumableCost == null) continue;
+      count += update.run(b.ammoCost, b.consumableCost, accountId, region, b.arenaId, b.tankId,
+        start, b.result, b.damage, b.shots, b.credits, b.repairCost, b.netCredits).changes;
+    }
+    return count;
+  })();
 }
 
 export function getBattleByArenaId(accountId: number, arenaId: string, region?: string): BattleRecord | null {

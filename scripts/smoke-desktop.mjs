@@ -37,6 +37,7 @@ function writeReplay(file, late = false, partial = false, header = {}) {
   if (exerciseUI) {
     const player = battle.personal['1'];
     Object.assign(player, {
+      credits: 40000, autoRepairCost: 2000, autoLoadCost: [3000, 0], autoEquipCost: [500, 0, 0],
       maxHealth: 1500, damageReceived: 1000, damageReceivedFromInvisibles: 900,
       details: {
         '(16, 0)': { damageDealt: 1400, damageReceived: 0, directHits: 4, piercings: 4, directHitsReceived: 0 },
@@ -203,7 +204,7 @@ try {
 const db = new DatabaseSync(join(profile, 'cache.db'), { readOnly: true });
 assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
 const schema = db.prepare('PRAGMA user_version').get().user_version;
-assert(mode === 'baseline' ? schema === 3 : schema >= 11, 'Unexpected schema ' + schema);
+assert(mode === 'baseline' ? schema === 3 : schema >= 13, 'Unexpected schema ' + schema);
 assert.equal(db.prepare('SELECT damage FROM battles').get().damage, 2345);
 db.close();
 if (!previous) renameSync(source, source + '.saved');

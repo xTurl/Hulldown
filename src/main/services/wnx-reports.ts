@@ -28,7 +28,8 @@ export function includesEstimatedWnx(group: ReturnType<typeof reportWnx>, estima
   return estimates > 0 && !!group.wnxExpected && !group.wnxTotals;
 }
 
-export function reportWnx(id?: number, sample?: StunSample | BattleRecord[]) {
+export function reportWnx(id?: number, sample?: StunSample |
+  Pick<BattleRecord, 'stunAssist' | 'result' | 'damage' | 'kills' | 'spotted' | 'assist'>[]) {
   const wnxExpected = wnxForTank(id);
   if (!id || !wnxExpected || !needsStun(id)) return { wnxExpected };
   const wnxTotals: WnxTotals = { battles: 0, damage: 0, kills: 0, spotted: 0, assist: 0 };

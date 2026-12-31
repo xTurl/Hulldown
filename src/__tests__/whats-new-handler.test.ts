@@ -66,7 +66,7 @@ vi.mock('../main/services/cache', () => ({
   clearPlayerInfoCache: vi.fn(), clearWgDataCache: vi.fn(),
   getStats: vi.fn(() => ({ tanks: 0, lastSync: null })), getProgressSnapshots: vi.fn(() => []),
   getTodaySession: vi.fn(() => null), getReplayMapStats: vi.fn(() => []),
-  getReplayTankStats: vi.fn(() => []), getEconomyByDay: vi.fn(() => []),
+  getReplayTankStats: vi.fn(() => []),
   getSessions: vi.fn(() => []), getReplayTankContext: vi.fn(() => null),
   getRecentBattlesByTank: vi.fn(() => []),
 }));
@@ -86,7 +86,7 @@ vi.mock('fs', () => ({
 import * as configService from '../main/services/config';
 import { registerHandlers } from '../main/ipc/handlers';
 
-registerHandlers();
+registerHandlers(() => true);
 
 async function invoke(channel: string, ...args: unknown[]) {
   const fn = handlerMap.get(channel);

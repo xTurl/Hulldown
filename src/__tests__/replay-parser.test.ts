@@ -291,7 +291,7 @@ describe('parseReplay — playerAccountId', () => {
     const result = parseReplay('/fake/replay.wotreplay');
 
     // credits(40000) - autoRepairCost(2000) - autoLoadCost(3000) - autoEquipCost(500) = 34500
-    expect(result?.credits).toBe(40000);
+    expect(result).toMatchObject({ credits: 40000, ammoCost: 3000, consumableCost: 500 });
     expect(result?.netCredits).toBe(34500);
   });
 

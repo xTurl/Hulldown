@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/tanks/:id', component: () => import('../views/TankDetail.vue'), props: true },
     { path: '/compare', component: () => import('../views/TankCompare.vue') },
     { path: '/analytics', component: () => import('../views/Analytics.vue') },
+    { path: '/economy', component: () => import('../views/Economy.vue') },
     { path: '/coach', component: () => import('../views/Coach.vue') },
     { path: '/news', component: () => import('../views/News.vue') },
     { path: '/patches', redirect: { path: '/news', query: { filter: 'updates' } } },

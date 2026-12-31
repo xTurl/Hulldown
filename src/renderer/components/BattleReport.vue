@@ -220,6 +220,9 @@ const lines = computed(() => {
   if (full.value) core.push(
     ['Gross credits', number(b.credits)],
     ['Repairs', number(b.repairCost)],
+    ...(b.ammoCost != null && b.consumableCost != null
+      ? [['Ammunition', number(b.ammoCost)], ['Consumables', number(b.consumableCost)]]
+      : [['Other costs', number(b.credits - b.repairCost - b.netCredits)]]),
     ['Net credits', signed(b.netCredits)],
   );
   else {

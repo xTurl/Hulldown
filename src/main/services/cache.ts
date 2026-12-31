@@ -35,7 +35,7 @@ export {
 
 export {
   getRecentBattlesByTank, getReplayMapStats, getReplayTankStats,
-  getEconomyByDay, getReplayTankContext,
+  getReplayTankContext,
 } from './battle-analytics';
 
 export type { RecentTankGroup, ReplayTankContext } from './battle-analytics';

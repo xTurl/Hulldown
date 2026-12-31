@@ -10,7 +10,7 @@ import { readLocalCache, matchReport, type LocalReport } from './wot-cache';
 import { localVehicleLookup, saveDossiers, recoverSingleBattles, restoreCombatBaselines, type VehicleTiming } from './dossier';
 import { readBattleLog } from './battle-log';
 import { recoverLocalDetails } from './local-results';
-import { importedSince, lastBattleRowId } from './repos/battles-repo';
+import { importedSince, lastBattleRowId, restoreGarageCosts } from './repos/battles-repo';
 import path from 'path';
 import * as cacheService from './cache';
 import * as replayParser from './replay-parser';
@@ -101,6 +101,7 @@ async function scanOnce(config: AppConfig, full: boolean): Promise<ScanResult> {
   const partials = cacheService.getPartialBattles(accountId, config.region);
   const prior = lastRemoteAttempt.get(accountId);
   const firstScan = prior?.region !== config.region;
+  if ((firstScan || full) && reports.length) changed += restoreGarageCosts(accountId, config.region, reports);
   const inspectAll = full || firstScan || !!changed;
   let backfilled = removed + resolvePendingPartials(config, reports, partialFiles, partials, inspectAll);
   const { added } = importedSince(accountId, before);

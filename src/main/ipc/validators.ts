@@ -1,9 +1,11 @@
+import { wgCommands } from '../../shared/types/wg-account';
 import { COACH_PERIODS, SESSION_DAYS } from '../../shared/utils/periods';
 import { OPENING_SECONDS } from '../../shared/utils/training';
 import { z } from 'zod';
 import type { AppConfig } from '../../shared/types';
 
 export const languageSchema = z.enum(['en', 'pl']).default('en');
+export const wgAccountArgs = z.tuple([z.string().regex(/^(EU|NA|ASIA):[1-9]\d*$/), z.enum(wgCommands), z.enum(['pl', 'en'])]);
 export const battleIconsArgs = z.tuple([z.string().max(120).regex(/^[a-z]+-[a-zA-Z0-9_-]+$/)]);
 export const setupIconsArgs = z.tuple([]);
 
@@ -62,6 +64,27 @@ export const sessionQuerySchema = z.object({
   offset: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).max(100).optional(),
   anchorId: z.number().int().positive().optional(),
+}).strict();
+
+const creditName = z.string().trim().min(1).max(64);
+const balance = z.int().nonnegative();
+const target = z.int().positive();
+const goalId = z.int().positive();
+export const creditActionSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('status') }),
+  z.strictObject({ type: z.literal('add'), name: creditName, target, balance: balance.nullable().optional(), monitor: z.boolean() }),
+  z.strictObject({ type: z.literal('edit'), id: goalId, name: creditName, target }),
+  z.strictObject({ type: z.literal('balance'), balance }),
+  z.strictObject({ type: z.literal('monitor'), id: goalId.nullable() }),
+  z.strictObject({ type: z.literal('remove'), id: goalId }),
+]);
+
+export const economyQuerySchema = z.object({
+  period: z.union([z.enum(['last', 'all']), z.literal(SESSION_DAYS)]),
+  tier: z.int().min(1).max(11).optional(),
+  type: z.enum(['lightTank', 'mediumTank', 'heavyTank', 'AT-SPG', 'SPG']).optional(),
+  premium: z.boolean().optional(),
+  tankKey: z.string().min(1).max(256).optional(),
 }).strict();
 
 export const labPeriodSchema = z.literal(COACH_PERIODS);

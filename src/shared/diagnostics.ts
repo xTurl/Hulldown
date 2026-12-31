@@ -22,6 +22,7 @@ export const routes = [
   '/tanks/:id',
   '/compare',
   '/analytics',
+  '/economy',
   '/coach',
   '/news',
   '/patches',

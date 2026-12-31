@@ -36,7 +36,7 @@ const legacy = { ...settings, aiEnabled: true, claudeApiKey: 'legacy-encrypted-v
 beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected request'); }));
   await import('../preload/index');
-  registerHandlers();
+  registerHandlers(() => true);
   writeFileSync(path, JSON.stringify(legacy));
 });
 afterEach(() => {

@@ -72,7 +72,6 @@ vi.mock('../main/services/cache', () => ({
   getTodaySession: vi.fn(() => null),
   getReplayMapStats: vi.fn(() => []),
   getReplayTankStats: vi.fn(() => []),
-  getEconomyByDay: vi.fn(() => []),
   getSessions: vi.fn(() => []),
   getReplayTankContext: vi.fn(() => null),
   getRecentBattlesByTank: vi.fn(() => []),
@@ -85,7 +84,7 @@ vi.mock('../main/services/cache', () => ({
 // Import AFTER mocks
 import { registerHandlers } from '../main/ipc/handlers';
 
-registerHandlers();
+registerHandlers(() => true);
 
 async function invoke(channel: string, ...args: unknown[]) {
   const fn = handlerMap.get(channel);

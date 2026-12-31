@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWgAccount } from '../stores/wgAccount';
 import { markProblem } from '../diagnostics';
 import { accountRatings } from './trend-values';
 import { tr } from '../i18n';
@@ -25,6 +26,7 @@ const links = [
   ['/', 'Session', 'session'],
   ['/tanks', 'Tanks', 'tanks'],
   ['/analytics', 'Trends', 'trends'],
+  ['/economy', 'Economy', 'coins'],
   ['/coach', 'Coach', 'coach'],
 ] as const;
 const marked = ref<HTMLElement>();
@@ -34,6 +36,7 @@ const menu = ref<HTMLDetailsElement>();
 const switching = ref(false);
 const accounts = ref<DetectedPlayer[]>([]);
 const menuOpen = ref(false);
+const wg = useWgAccount();
 const syncing = ref(false);
 const partialStats = 'WG returned incomplete tank statistics. Sync again to update the ratings.';
 const accountLag = 'WN8 and WNX use tank statistics. Wargaming may update your account battle count later. Try syncing again in a few minutes.';
@@ -104,10 +107,11 @@ async function sync() {
   syncing.value = true;
   const owner = config.config;
   try {
-    await Promise.all([player.fetchPlayerInfo(true), tanks.fetchTankList(true)]);
+    await Promise.all([player.fetchPlayerInfo(true), tanks.fetchTankList(true), wg.run('sync')]);
     if (owner?.accountId !== config.config?.accountId || owner?.region !== config.config?.region) return;
     const err = player.error || tanks.error;
     if (err) toast.error(err);
+    else if (wg.state.linked && wg.message) toast.error(wg.message);
     else if (player.playerInfo?.tankStatsPartial) toast.show(partialStats);
     else if (player.playerInfo?.xvmStale) toast.show('WG synced. XVM unavailable, ratings may be missing or out of date.');
     else if (ratings.value?.exceedsTotal) toast.show(accountLag);
@@ -416,7 +420,7 @@ hr {
   border-color: var(--line);
   margin: 7px 0;
 }
-@media (max-width: 1210px) {
+@media (max-width: 1370px) {
   summary span {
     max-width: 130px;
   }
@@ -430,7 +434,7 @@ hr {
     gap: 12px;
   }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   summary span {
     display: none;
   }
@@ -441,10 +445,10 @@ hr {
     width: 34px;
   }
 }
-@media (max-width: 980px) {
+@media (max-width: 1090px) {
   nav svg { display: none; }
 }
-@media (max-width: 900px) {
+@media (max-width: 990px) {
   .brand span,
   .scan span {
     display: none;
@@ -456,10 +460,10 @@ hr {
     height: 52px;
   }
 }
-@media (max-width: 660px) {
+@media (max-width: 790px) {
   .frame { height: auto; flex-wrap: wrap; gap: 0 10px; padding-block: 3px }
   nav { order: 5; width: 100%; justify-content: space-between; height: 44px; font-size: 13px }
-  nav a { padding-inline: 5px }
+  nav a { padding-inline: 2px }
   .frame .btn { padding-inline: 8px }
   .frame .btn svg { display: none }
   summary.action { padding-inline: 0 }
@@ -467,6 +471,7 @@ hr {
   .frame .brand span { display: inline; }
 }
 @media (max-width: 365px) {
+  nav { font-size: 12px }
   .frame .brand span { display: none }
 }
 </style>

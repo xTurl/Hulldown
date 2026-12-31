@@ -67,8 +67,11 @@ if ($Scenario -eq 'upgrade') {
   }
   Install-Hulldown $old $baseline
   Test-Hulldown $baseline 'baseline'
+  # 1.12.2 predates account linking. Use a separate synthetic session across the real installer run.
+  ./scripts/test-windows-wg.ps1 -BetweenStarts { Install-Hulldown $Installer $version }
+} else {
+  Install-Hulldown $Installer $version
 }
-Install-Hulldown $Installer $version
 Test-Hulldown $version $Scenario
 Test-Hulldown $version 'restart'
 Test-HulldownShortcut

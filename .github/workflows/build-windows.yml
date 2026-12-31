@@ -25,6 +25,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Require WG authorization, logout, diagnostics and renderer isolation checks
+        run: npm test -- wg-account.test.ts wg-bridge.test.ts wg-stores.test.ts wg-diagnostics.test.ts trusted-renderer.test.ts
+      - name: Require Windows DPAPI session lifecycle
+        shell: pwsh
+        run: ./scripts/test-windows-wg.ps1
       - name: Check archive paths, diagnostics and battle recovery on Windows
         run: >-
           npm test -- windows-build.test.ts diagnostics.test.ts diagnostic-bridge.test.ts diagnostic-map.test.ts diagnostic-startup.test.ts updater.test.ts recovery-flow.test.ts
@@ -62,7 +67,7 @@ jobs:
   install:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +83,10 @@ jobs:
         with:
           name: hulldown-windows
           path: installer
-      - name: Install, open, check history and restart
+      - name: Install isolated Electron test dependencies for the upgrade check
+        if: matrix.scenario == 'upgrade'
+        run: npm ci
+      - name: Install, check WG session continuity on upgrade, verify history and restart
         shell: pwsh
         run: |
           Copy-Item installer/installer-version.json package.json

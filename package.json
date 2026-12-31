@@ -23,6 +23,7 @@
     "lint": "eslint .",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "test:wg-security": "vitest run --config vitest.wg.config.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check:release-docs": "node scripts/check-release-docs.mjs",

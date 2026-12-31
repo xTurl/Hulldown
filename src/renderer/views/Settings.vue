@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WgLink from '../components/WgLink.vue';
 import DiagnosticsPanel from '../components/DiagnosticsPanel.vue';
 import LanguagePicker from '../components/LanguagePicker.vue';
 import { computed, ref, onMounted, watch } from 'vue';
@@ -208,6 +209,7 @@ async function clearCache() {
             >
             <p class="note">{{ $t('Hulldown always scans once at startup and when you change the player or folder.') }}</p>
           </section>
+          <section v-if="!switched"><WgLink /></section>
           <section class="spread">
             <div>
               <h3 class="section-title">{{ $t('Appearance') }}</h3>

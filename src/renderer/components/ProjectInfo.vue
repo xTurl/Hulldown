@@ -28,7 +28,7 @@ const openExternal = (url: string) => window.api.openExternal(url);
     <h3 class="font-semibold text-fg border-t border-line pt-4">{{ $t('Data sources and credits') }}</h3>
     <dl class="sources text-muted">
       <dt><button @click="openExternal('https://developers.wargaming.net/reference/all/wot/account/info/')">Wargaming ↗</button></dt>
-      <dd>{{ $t('Public player and tank statistics, vehicle details, equipment and perk icons, and World of Tanks news.') }}</dd>
+      <dd>{{ $t('Public player and tank statistics, vehicle details, equipment and perk icons, and World of Tanks news.') }} {{ $t('Optional sign-in adds your WG wallet, garage and personal reserves.') }}</dd>
       <dt><button @click="openExternal('https://modxvm.com/en/wn8-expected-values/')">XVM ↗</button></dt>
       <dd>{{ $t('Expected values for each tank used to calculate WN8.') }}</dd>
       <dt><button @click="openExternal('https://tomato.gg/wnx')">Tomato.gg ↗</button></dt>

@@ -1,4 +1,6 @@
 import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } from '../shared/diagnostics';
+import type { WgCommand, WgConnection } from '../shared/types/wg-account';
+import type { CreditAction, CreditPlan, EconomyQuery, EconomyReport } from '../shared/types/economy';
 import type { Language } from '../shared/i18n';
 import type { BattleIcons, BattleMapResult } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
@@ -8,7 +10,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
   ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
-  WeeklyCoachReport, ReplayMapStat, ReplayTankStat, EconomyDay, SessionSummary,
+  WeeklyCoachReport, ReplayMapStat, ReplayTankStat, SessionSummary,
   TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from '../shared/types';
 
@@ -59,6 +61,8 @@ contextBridge.exposeInMainWorld('api', {
   saveConfig: (config: RendererConfigUpdate): Promise<void> => invoke('config:save', config),
   searchPlayer: (username: string, region: string): Promise<{ account_id: number; nickname: string }[]> =>
     invoke('player:search', username, region),
+  wgAccount: (owner: string, command: WgCommand, language: 'en' | 'pl'): Promise<WgConnection> =>
+    invoke('wg:account', owner, command, language),
   getPlayerInfo: (force?:boolean): Promise<PlayerInfo> => invoke('player:info',force),
   getTankList: (force?: boolean): Promise<Tank[]> => invoke('tanks:list', force),
   getTankDetails: (tankId: number, force?: boolean): Promise<TankDetails> => invoke('tanks:details', tankId, force),
@@ -91,7 +95,8 @@ contextBridge.exposeInMainWorld('api', {
   getRecentStats: (limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wnxEstimated: boolean; battles: number }> => invoke('replays:recent-stats', limit),
   getMapStats: (sinceMs?: number): Promise<ReplayMapStat[]> => invoke('replays:map-stats', sinceMs),
   getTankRecentStats: (sinceMs?: number): Promise<ReplayTankStat[]> => invoke('replays:tank-stats', sinceMs),
-  getEconomy: (days?: number): Promise<EconomyDay[]> => invoke('replays:economy', days),
+  creditGoals: (owner: string, action: CreditAction): Promise<CreditPlan | null> => invoke('economy:goals', owner, action),
+  getEconomy: (query: EconomyQuery): Promise<EconomyReport> => invoke('replays:economy', query),
   getSessions: (limit?: number): Promise<SessionSummary[]> => invoke('replays:sessions', limit),
   selectFolder: (): Promise<string | null> => invoke('dialog:openFolder'),
   openExternal: (url: string): Promise<void> => invoke('shell:openExternal', url),

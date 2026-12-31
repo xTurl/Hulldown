@@ -1,5 +1,8 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { nextTick } from 'vue';
+import { useConfigStore } from '../renderer/stores/config';
+import { useCreditGoals } from '../renderer/stores/creditGoals';
 import { useScanStore } from '../renderer/stores/scan';
 import { useToastStore } from '../renderer/stores/toast';
 
@@ -8,6 +11,51 @@ beforeEach(() => setActivePinia(createPinia()));
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('Monitor credit goals', () => {
+  const plan = {
+    monitor: 1, goals: [{ id: 1, name: 'Tank', target: 2000 }], earners: [],
+    since: 1, opening: 1000, balance: 1000, net: 0, battles: 0,
+  };
+  it('updates the pinned balance on a late report, including while a change is being saved', async () => {
+    const save = Promise.withResolvers<typeof plan>();
+    const creditGoals = vi.fn().mockResolvedValueOnce(plan).mockReturnValueOnce(save.promise)
+      .mockResolvedValue({ ...plan, balance: 1450, net: 450, battles: 1 });
+    const scanReplays = vi.fn().mockResolvedValue({ ...noChange, backfilled: 1 });
+    vi.stubGlobal('window', { api: { creditGoals, scanReplays, getConfig: () => ({ accountId: 7, region: 'EU' }) } });
+    await useConfigStore().loadConfig();
+    const store = useCreditGoals();
+    await nextTick();
+    expect(store.pinned?.name).toBe('Tank');
+    const saving = store.apply({ type: 'monitor', id: 1 });
+    await useScanStore().scan(true);
+    await nextTick();
+    expect(creditGoals).toHaveBeenCalledTimes(2);
+    save.resolve(plan);
+    await saving;
+    expect(creditGoals).toHaveBeenLastCalledWith('EU:7', { type: 'status' });
+    expect(store.plan?.balance).toBe(1450);
+    expect(store.pinned?.name).toBe('Tank');
+  });
+  it('ignores a pending balance refresh after switching players', async () => {
+    const old = Promise.withResolvers<typeof plan>();
+    const creditGoals = vi.fn().mockResolvedValueOnce(plan).mockReturnValueOnce(old.promise).mockResolvedValue(null);
+    const getConfig = vi.fn().mockReturnValueOnce({ accountId: 7, region: 'EU' }).mockReturnValue({ accountId: 8, region: 'EU' });
+    vi.stubGlobal('window', { api: { creditGoals, getConfig } });
+    await useConfigStore().loadConfig();
+    const store = useCreditGoals();
+    await nextTick();
+    useScanStore().invalidateBattles();
+    await nextTick();
+    expect(creditGoals).toHaveBeenCalledTimes(2);
+    await useConfigStore().loadConfig();
+    expect(creditGoals).toHaveBeenLastCalledWith('EU:8', { type: 'status' });
+    old.resolve(plan);
+    await nextTick();
+    expect(store.plan).toBeNull();
+    expect(store.pinned).toBeUndefined();
+  });
 });
 
 describe('Replay poller', () => {

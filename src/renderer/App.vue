@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { uiEvent } from './diagnostics';
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { onUnmounted, nextTick, onMounted, ref, watch } from 'vue';
 import { language } from './i18n';
+import { useWgAccount } from './stores/wgAccount';
 import { useGoal } from './composables/useGoal';
 import { useScanStore } from './stores/scan';
 import { useConfigStore } from './stores/config';
@@ -21,6 +22,15 @@ useThemeStore();
 
 const configStore = useConfigStore();
 const scanStore = useScanStore();
+const wg = useWgAccount();
+const wgTimer = setInterval(() => void wg.run('sync'), 300000);
+window.addEventListener('focus', wg.expire);
+document.addEventListener('visibilitychange', wg.expire);
+onUnmounted(() => {
+  clearInterval(wgTimer);
+  window.removeEventListener('focus', wg.expire);
+  document.removeEventListener('visibilitychange', wg.expire);
+});
 watch(language, () => scanStore.invalidateBattles());
 useGoal();
 const route = useRoute();
@@ -182,7 +192,7 @@ async function openUpdate() {
           <router-view v-slot="{ Component }">
             <keep-alive
               :key="String(configStore.config?.accountId) + configStore.config?.region"
-              :include="['Dashboard', 'TankList', 'Analytics', 'Coach', 'News', 'Tutorials']"
+              :include="['Dashboard', 'TankList', 'Analytics', 'Economy', 'Coach', 'News', 'Tutorials']"
             >
               <component :is="Component" />
             </keep-alive>

@@ -7,7 +7,7 @@ import type { ParsedBattle } from '../main/services/replay-parser';
 describe('WoT binary files', () => {
   it('reads report costs, teams and uint64 IDs without rounding', () => {
     const r = parseReport(report(), String(arena));
-    expect(r.stats).toMatchObject({ tankId: 7, arenaId: String(arena), result: 'win', damage: 1200, assist: 140, netCredits: 9500 });
+    expect(r.stats).toMatchObject({ tankId: 7, arenaId: String(arena), result: 'win', damage: 1200, assist: 140, netCredits: 9500, ammoCost: 2000, consumableCost: 500 });
     expect(r.accountId).toBe(42);
     expect(r.vehicleIds).toHaveLength(30);
   });

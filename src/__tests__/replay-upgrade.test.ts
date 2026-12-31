@@ -1,3 +1,4 @@
+import { creditGoals } from '../main/services/credit-goals';
 import { buildReplayBuffer } from './replay-fixture';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { getBattleDebrief, getLastScanTime } from '../main/services/cache';
 import { closeDb, getDb } from '../main/services/db';
 import { scanReplayDirectory } from '../main/services/replay-scan';
 import { getSessionReview } from '../main/services/session-review';
-import { readLocalCache } from '../main/services/wot-cache';
+import { readLocalCache, type LocalReport } from '../main/services/wot-cache';
 
 let profile: string;
 vi.mock('electron', () => ({ app: { getPath: () => profile, isPackaged: false } }));
@@ -78,7 +79,7 @@ it.each([3, 7] as const)('repairs a schema %i Frontline result once and retains 
   const source = join(profile, '20250315_1510_usa-M48A5_mines.wotreplay');
   writeFileSync(source, frontlineFile());
   expect(getLastScanTime(101)).toBe(0);
-  expect(getDb().pragma('user_version', { simple: true })).toBe(11);
+  expect(getDb().pragma('user_version', { simple: true })).toBe(13);
   expect(await scanReplayDirectory(config)).toMatchObject({ added: 0, backfilled: 1, errors: 0 });
   expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 0, errors: 0 });
   const lastScan = getLastScanTime(101);
@@ -106,7 +107,7 @@ it('upgrades a version 8 profile without rewriting battles or resetting the scan
   legacy.close();
   for (let run = 0; run < 2; run++) {
     expect(getLastScanTime(101)).toBe(1900000000000);
-    expect(getDb().pragma('user_version', { simple: true })).toBe(11);
+    expect(getDb().pragma('user_version', { simple: true })).toBe(13);
     expect(getDb().prepare('SELECT id, arena_id, damage, local_details FROM battles').get())
       .toEqual({ id: 41, arena_id: exactId, damage: 1200, local_details: null });
     expect(getBattleDebrief(101, exactId)?.summary).toBe('Archived');
@@ -140,7 +141,7 @@ it('matches a late garage report and a temporary Frontline result in the same sc
   writeFileSync(join(profile, 'frontline.wotreplay'), frontlineFile({ partial: true }));
   expect(await scanReplayDirectory(config)).toMatchObject({ added: 2, pending: 2, backfilled: 0 });
   const ids = new Map(library().map(b => [b.bonusType, b.id]));
-  vi.mocked(readLocalCache).mockReturnValueOnce({ dossiers: [], reports: [{
+  const garage: LocalReport = {
     accountId: 101, vehicleIds: ['10', '20'], start: playedAt,
     stats: {
       arenaId: '321', tankId: 71, result: 'win', damage: 1700, assist: 10, kills: 1, shots: 4, hits: 4,
@@ -148,12 +149,18 @@ it('matches a late garage report and a temporary Frontline result in the same sc
       damageReceived: 0, damageBlocked: 0, repairCost: 0, netCredits: 4500, markOfMastery: 0,
       marksOnGun: 0, lifeTime: 300, achievements: [],
     },
-  }] });
+  };
+  vi.mocked(readLocalCache).mockReturnValueOnce({ dossiers: [], reports: [garage] });
   writeFileSync(join(profile, 'temp.wotreplay'), frontlineFile());
   expect(await scanReplayDirectory(config)).toMatchObject({ added: 0, backfilled: 2 });
   expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 0 });
+  const itemised = { ...garage, stats: { ...garage.stats, ammoCost: 400, consumableCost: 100 } };
+  vi.mocked(readLocalCache).mockReturnValueOnce({ dossiers: [], reports: [itemised, itemised] });
+  expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 0 });
+  vi.mocked(readLocalCache).mockReturnValueOnce({ dossiers: [], reports: [itemised] });
+  expect(await scanReplayDirectory(config, true)).toMatchObject({ added: 0, backfilled: 1 });
   expect(library().sort((a, b) => a.bonusType! - b.bonusType!)).toMatchObject([
-    { id: ids.get(1), arenaId: '321', source: 'report', damage: 1700 },
+    { id: ids.get(1), arenaId: '321', source: 'report', damage: 1700, ammoCost: 400, consumableCost: 100 },
     { id: ids.get(27), arenaId: exactId, source: 'replay', damage: 4200 },
   ]);
 });
@@ -169,4 +176,14 @@ it('runs a queued full scan after a failed poll and shares it between callers', 
   await expect(poll).rejects.toThrow(/folder/i);
   await expect(retry).resolves.toMatchObject({ added: 1, errors: 0 });
   await expect(scanReplayDirectory(config)).resolves.toMatchObject({ added: 0, errors: 0 });
+});
+
+it('upgrades a version 12 profile and retains the balance and Monitor goal after restart', () => {
+  const owner = { accountId: 101, region: 'EU' };
+  getDb().exec('DROP TABLE credit_balances; DROP TABLE credit_goals; PRAGMA user_version = 12');
+  closeDb();
+  const saved = creditGoals(owner, { type: 'add', name: 'IS-7', target: 6100000, balance: 4100000, monitor: true });
+  closeDb();
+  expect(creditGoals(owner, { type: 'status' })).toEqual(saved);
+  expect(getDb().pragma('user_version', { simple: true })).toBe(13);
 });

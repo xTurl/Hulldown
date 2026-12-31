@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useWgAccount } from '../stores/wgAccount';
+import CreditProgress from '../components/economy/CreditProgress.vue';
+import { useCreditGoals } from '../stores/creditGoals';
 import { language } from '../i18n';
 import { battleStatus } from '../utils/battleStatus';
 import { computed, ref, shallowRef } from 'vue';
@@ -18,6 +21,9 @@ import SessionDetails from '../components/SessionDetails.vue';
 
 const review = shallowRef<SessionReview | null>(null);
 const scan = useScanStore();
+const credits = useCreditGoals();
+const wg = useWgAccount();
+const activeReserves = computed(() => wg.data?.reserves?.filter(r => r.state === 'ACTIVE') ?? []);
 const latest = computed(() => review.value?.rows[0]);
 const message = ref('');
 const { openBattle } = useBattleStore();
@@ -73,6 +79,26 @@ useBattlesInvalidation(load);
           <button class="btn" @click="details = true">{{ $t('Details') }}</button>
         </div>
       </header>
+      <div v-if="wg.data && (activeReserves.length || credits.pinned)" class="tools note">
+        <router-link class="action" to="/economy?tab=overview">{{ $t('WG wallet') }} · {{ clock.format(wg.data.syncedAt) }}</router-link>
+        <span v-if="wg.message" class="negative">{{ $t(wg.message) }}</span>
+        <span v-for="r in activeReserves" :key="r.id">
+          {{ r.label || $t('Personal reserve #{0}', r.id) }}<template v-if="r.expires"> · {{ $t('Expires') }} {{ clock.format(r.expires) }}</template>
+        </span>
+      </div>
+      <router-link v-else-if="credits.pinned && !credits.needsBalance && wg.message && wg.state.issue !== 'unavailable'" class="note" to="/settings?section=wg">
+        {{ $t(wg.message) }} {{ $t('Showing the local balance.') }}
+      </router-link>
+      <div v-if="credits.failed" class="error-line spread" role="alert">
+        {{ $t('Could not update credit goals.') }} <button class="btn" @click="credits.refresh">{{ $t('Retry') }}</button>
+      </div>
+      <router-link v-else-if="credits.needsBalance && credits.pinned" class="credit-link" to="/economy?tab=goals">
+        {{ $t('Reconnect WG or enter a local balance to track progress.') }}
+      </router-link>
+      <router-link v-else-if="credits.plan && credits.pinned" class="credit-link" to="/economy?tab=goals"
+        :title="$t('Credit goals')" aria-live="polite">
+        <CreditProgress compact :name="credits.pinned.name" :balance="credits.plan.balance" :target="credits.pinned.target" />
+      </router-link>
       <div v-if="message" class="error-line">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
       <template v-if="review && latest">
         <SessionCard :review="review" monitor />
@@ -131,6 +157,15 @@ useBattlesInvalidation(load);
   </div>
 </template>
 <style scoped>
+.credit-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-left: 3px solid var(--gold);
+  background: var(--gold-bg);
+}
+.credit-link:hover { background: var(--card-hover) }
 .monitor-view {
   min-height: 100%;
   display: flex;

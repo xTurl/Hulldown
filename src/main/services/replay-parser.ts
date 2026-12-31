@@ -264,6 +264,7 @@ export function parseReplay(filePath: string, issue?: (reason: ReadIssue) => voi
       damageReceived: personal.damageReceived          ?? 0,
       damageBlocked:  personal.damageBlockedByArmor    ?? 0,
       repairCost:     personal.autoRepairCost          ?? 0,
+      ammoCost: loadCost, consumableCost: equipCost,
       netCredits,
       markOfMastery:  personal.markOfMastery           ?? 0,
       marksOnGun:     personal.marksOnGun              ?? 0,

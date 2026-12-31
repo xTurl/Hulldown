@@ -1,3 +1,5 @@
+import { creditGoals } from '../main/services/credit-goals';
+import { insights } from '../renderer/components/economy/metrics';
 import { saveSnapshot, saveSnapshotIfDistinct } from '../main/services/repos/tank-snapshots-repo';
 import { buildReplayBuffer } from './replay-fixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,12 +10,13 @@ import type { BattleRecord, SessionReview } from '../shared/types';
 import { DAY, MINUTE } from '../shared/utils/time';
 import { sessionQuerySchema } from '../main/ipc/validators';
 import { getSessionReview, getSessions } from '../main/services/session-review';
+import { getEconomy } from '../main/services/economy';
 import { getSessionReport } from '../main/services/session-report';
 import { getWn8Lab } from '../main/services/wn8-lab';
 import { scanReplayDirectory } from '../main/services/replay-scan';
 import { recoverSingleBattles, restoreCombatBaselines, saveDossiers } from '../main/services/dossier';
 import {
-  getEconomyByDay, getRecentBattlesByTank, getReplayMapStats, getReplayTankContext, getReplayTankStats,
+  getRecentBattlesByTank, getReplayMapStats, getReplayTankContext, getReplayTankStats,
 } from '../main/services/battle-analytics';
 import {
   cleanupPartialBattles, getBattleByArenaId, getEvidence, getPreviousReports, insertBattles, resolvePartialBattle,
@@ -134,7 +137,7 @@ describe('session bounds and coverage', () => {
   });
 
   it('uses the same region across Session, Lab, Tanks, Trends and coaching evidence', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     const eu = { ...battle(Date.now() - 3 * MINUTE, { arenaId: 'eu', damage: 1700 }), region: 'EU' };
     const na = { ...battle(Date.now() - MINUTE, { arenaId: 'na', damage: 9100 }), region: 'NA' };
     insertBattles([eu, na]);
@@ -145,6 +148,9 @@ describe('session bounds and coverage', () => {
     expect(await call('coach:wn8-lab', 'last')).toMatchObject({ tanks: [{ totals: { battles: 1, damage: 1700 } }] });
     expect(await call('replays:tank-stats', 0)).toMatchObject([{ battles: 1, avgDamage: 1700 }]);
     expect(await call('replays:sessions', 1)).toMatchObject([{ battles: 1, avgDamage: 1700 }]);
+    expect(await call('replays:economy', { period: 'all' })).toMatchObject({ totals: { battles: 1, damage: 1700 } });
+    await expect(call('replays:economy', { period: 'all', accountId: 2 })).rejects.toThrow();
+    await expect(call('replays:economy', { period: 'library' })).rejects.toThrow();
     expect(await call('replays:count')).toBe(1);
     expect(await call('coach:evidence', 'na')).toEqual([]);
     expect(await call('coach:evidence', [getBattleByArenaId(1, 'na')!.id])).toEqual([]);
@@ -492,7 +498,7 @@ describe('session bounds and coverage', () => {
       battle(midnight - 40 * DAY, { mapName: 'Old' }), battle(midnight - 41 * DAY, { mapName: 'Old' }),
       battle(now.getTime() + 1), battle(midnight + 6, { mapName: 'Lake', tankKey: 'other' }),
     ]);
-    expect(getEconomyByDay(1, 1)).toEqual([
+    expect(getEconomy(1, { period: 1 }).days).toEqual([
       { day: '2026-03-29', battles: 3, wins: 2, netCredits: 13500, grossCredits: 15000, totalRepairs: 600 },
     ]);
     expect(getReplayMapStats(1, DAY)[0]).toMatchObject({ mapName: 'Mines', battles: 2, draws: 1, losses: 0 });
@@ -502,6 +508,164 @@ describe('session bounds and coverage', () => {
     expect(getReplayTankContext(1, 'WG Name', 30 * DAY, 'key')?.mapStats).toMatchObject([{ mapName: 'Mines', battles: 3 }]);
     const day = getSessionReview(1, { period: 'all', day: '2026-03-29', mapName: 'Mines', reportsOnly: true }, now);
     expect(day).toMatchObject({ count: 2, total: 4, reports: { battles: 2, totalNetCredits: 9000 }, combined: { battles: 3 } });
+  });
+});
+
+describe('credit goals', () => {
+  const eu = { accountId: 1, region: 'EU' };
+  const create = { type: 'add', balance: 10000, target: 20000, name: 'IS-7', monitor: true } as const;
+  const status = { type: 'status' } as const;
+  it('keeps linked-only goals without storing a WG balance or fabricating offline progress', () => {
+    const plan = creditGoals(eu, { ...create, balance: null }, midnight);
+    expect(plan?.monitor).toBe(plan?.goals[0].id);
+    expect(getDb().prepare('SELECT opening, since FROM credit_balances').get()).toEqual({ opening: 0, since: 0 });
+    insertBattles([battle(midnight + 1)]);
+    expect(creditGoals(eu, status, now.getTime())).toMatchObject({ battles: 0, net: 0, since: 0 });
+    expect(creditGoals(eu, { type: 'balance', balance: 0 }, midnight)?.since).toBe(midnight);
+    expect(creditGoals(eu, status, now.getTime())).toMatchObject({ battles: 1, net: 4500 });
+  });
+
+  it('counts later full reports across sessions, including losses, exactly once', () => {
+    const read = () => creditGoals(eu, status, now.getTime());
+    expect(read()).toBeNull();
+    creditGoals(eu, create, midnight);
+    const late = { ...battle(midnight + 2 * MINUTE), region: 'EU', source: 'replay' as const };
+    const win = { ...battle(midnight + 60 * MINUTE), region: 'EU', source: 'replay' as const };
+    insertBattles([
+      battle(midnight - 1), battle(midnight),
+      { ...late, result: 'incomplete' }, win, battle(midnight + 10 * MINUTE, { netCredits: -1000, result: 'loss' }),
+      battle(midnight + 3, { statsEstimated: true }), battle(midnight + 4, { source: 'dossier' }),
+      battle(midnight + 5, { bonusType: 27 }), battle(midnight + 6, { vehicleCount: 2 }),
+      { ...battle(midnight + 7), region: 'NA' }, battle(midnight + 8, { accountId: 2 }), battle(now.getTime() + 1),
+    ]);
+    expect(read()).toMatchObject({ opening: 10000, battles: 2, net: 3500, balance: 13500 });
+    insertBattles([late, win, late]);
+    expect(read()).toMatchObject({ battles: 3, balance: 18000 });
+    insertBattles([{ ...win, netCredits: -2500 }]);
+    expect(read()).toMatchObject({ battles: 3, balance: 11000 });
+    creditGoals(eu, { type: 'balance', balance: 0 }, midnight + 61 * MINUTE);
+    insertBattles([{ ...win, netCredits: 800 }, battle(midnight + 62 * MINUTE, { netCredits: -500 })]);
+    expect(read()).toMatchObject({ battles: 1, balance: -500 });
+  });
+
+  it('shares one balance, switches the Monitor pin and keeps owners separate', () => {
+    const na = { ...eu, region: 'NA' };
+    const first = creditGoals(eu, create)!;
+    const second = creditGoals(eu, { ...create, name: 'Crew', balance: undefined, monitor: false })!;
+    const id = second.goals[1].id;
+    expect(second.monitor).toBe(first.goals[0].id);
+    expect(creditGoals(na, status)).toBeNull();
+    expect(creditGoals({ ...eu, accountId: 2 }, status)).toBeNull();
+    creditGoals(na, create);
+    expect(() => creditGoals(na, { type: 'monitor', id })).toThrow();
+    expect(() => creditGoals(eu, create)).toThrow();
+    expect(creditGoals(eu, { type: 'monitor', id })?.monitor).toBe(id);
+    const edited = creditGoals(eu, { type: 'edit', id, name: 'New', target: 9000 });
+    expect(edited?.goals[1]).toEqual({ id, name: 'New', target: 9000 });
+    expect(edited?.since).toEqual(first.since);
+    expect(creditGoals(eu, { type: 'monitor', id: null })?.monitor).toBeNull();
+    creditGoals(eu, { type: 'monitor', id });
+    expect(creditGoals(eu, { type: 'remove', id })).toMatchObject({ goals: first.goals, monitor: null });
+    expect(creditGoals(eu, { type: 'remove', id: first.goals[0].id })).toBeNull();
+    expect(creditGoals(na, status)?.goals).toHaveLength(1);
+  });
+
+  it('estimates only from profitable vehicles with five recent full results', () => {
+    for (let i = 0; i < 5; i++) insertBattles([
+      battle(midnight + i), battle(midnight + 100 + i, { tankKey: 'loss', netCredits: -1 }),
+      battle(midnight + 200 + i, { tankKey: 'few', statsEstimated: i === 4 }),
+      battle(midnight - 32 * DAY + i, { tankKey: 'old' }),
+    ]);
+    expect(creditGoals(eu, create, now.getTime())?.earners).toEqual([{ name: 'Tank', battles: 5, net: 22500 }]);
+  });
+
+  it('checks the active player and rejects malformed mutations at the bridge', async () => {
+    registerHandlers(() => true);
+    const call = (action: unknown, owner = 'EU:1') => handlers.get('economy:goals')!(null, owner, action);
+    await expect(call(create, 'NA:1')).rejects.toThrow();
+    for (const patch of [{ name: ' ' }, { target: 0 }, { balance: -1 }, { balance: undefined },
+      { target: 3.14 }, { target: 2 ** 54 }, { monitor: 1 }, { since: 0 }, { accountId: 1 }]) {
+      await expect(call({ ...create, ...patch })).rejects.toThrow();
+    }
+    await expect(call(status)).resolves.toBeNull();
+    await expect(call(create)).resolves.toMatchObject({ opening: 10000, goals: [{ name: 'IS-7' }] });
+  });
+});
+
+describe('economy', () => {
+  it('reconciles itemised and legacy costs and weights hourly earnings by measured seconds', () => {
+    insertBattles([
+      battle(midnight - 1, { netCredits: 800 }),
+      battle(midnight, { ammoCost: 200, consumableCost: 100, duration: 600 }),
+      battle(midnight + MINUTE, { credits: 800, netCredits: -500, result: 'loss', duration: 300 }),
+      battle(midnight + 2 * MINUTE, { credits: 500, netCredits: 300, duration: 0, ammoCost: 0, consumableCost: 0 }),
+      battle(midnight + 3 * MINUTE, { source: 'wg' }),
+      battle(midnight + 4 * MINUTE, { vehicleCount: 2 }),
+    ]);
+    const result = getEconomy(1, { period: 1 }, 'EU', now);
+    expect(result.previous).toMatchObject({ battles: 1, net: 800 });
+    expect(result.totals).toMatchObject({
+      battles: 3, gross: 6300, net: 4300, repairs: 600, ammo: 200, consumables: 100, unsplit: 1100, detailed: 2,
+      timed: 2, hourly: 16000, average: 1433, profitable: 2, best: 4500, worst: -500, median: 300,
+      perShot: 25, perDamage: 333, winNet: 2400, lossNet: -500,
+    });
+    expect(result.timeline?.map(b => b.netCredits)).toEqual([4500, -500, 300]);
+    expect(result.distribution.map(b => b.battles)).toEqual([1, 2]);
+    expect(result.damage).toEqual([{ start: 2000, battles: 3, average: 1433 }]);
+    expect(result.tanks[0].wn8).toBeTypeOf('number');
+  });
+
+  it('uses the previous session and never treats an unavailable classification as standard', () => {
+    saveWgDataCache(1, [], { 71: { tank_id: 71, tag: 'key', name: 'Tank', type: 'heavyTank', tier: 8, is_premium: false } });
+    restoreVehicleLookups(1);
+    insertBattles([
+      battle(midnight - 60 * MINUTE, { netCredits: 100 }),
+      battle(midnight, { netCredits: -100, duration: 0, damage: 0 }),
+      battle(midnight + 29 * MINUTE, { result: 'incomplete' }),
+      battle(midnight + 55 * MINUTE, { duration: 0, damage: 0 }),
+      battle(midnight + 56 * MINUTE, { tankId: 73, tankKey: 'other', tankName: 'Other' }),
+    ]);
+    const result = getEconomy(1, { period: 'last', type: 'heavyTank', tier: 8, premium: false }, 'EU', now);
+    expect(result.vehicles).toHaveLength(2);
+    expect(result.days[0].tankKeys).toEqual(['key']);
+    expect(result.totals).toMatchObject({ battles: 2, median: 2200, hourly: null, perShot: null, perDamage: null });
+    expect(result.previous?.net).toBe(100);
+    expect(getEconomy(1, { period: 'all', premium: false }, 'EU', now).totals?.battles).toBe(3);
+    expect(getEconomy(1, { period: 'all', premium: true }, 'EU', now).totals).toBeNull();
+    expect(getEconomy(1, { period: 'all', tankKey: 'other' }, 'EU', now).totals?.battles).toBe(1);
+  });
+
+  it('adds costs on rescan without touching correction time, then replaces them on correction', () => {
+    const row = battle(midnight, { source: 'replay' });
+    insertBattles([row]);
+    getDb().exec('UPDATE battles SET updated_at = 123');
+    const read = () => getBattleByArenaId(1, row.arenaId);
+    expect(read()).toMatchObject({ ammoCost: null, consumableCost: null });
+    const parsed = { ...row, ammoCost: 200, consumableCost: 100, region: 'EU' };
+    insertBattles([parsed]);
+    expect(read()).toMatchObject({ ammoCost: 200, consumableCost: 100, updatedAt: 123 });
+    expect(insertBattles([parsed])).toBe(0);
+    insertBattles([{ ...parsed, region: 'NA', ammoCost: 0, consumableCost: 300 }]);
+    expect(read()?.ammoCost).toBe(200);
+    insertBattles([{ ...parsed, ammoCost: 500, netCredits: 4200 }]);
+    expect(read()).toMatchObject({ ammoCost: 500, netCredits: 4200 });
+  });
+
+  it('compares qualified vehicles, checks matching prior costs and excludes small samples from advice', () => {
+    for (let i = 0; i < 5; i++) {
+      insertBattles([
+        battle(midnight - (i + 1) * MINUTE, { ammoCost: 100, consumableCost: 200 }),
+        battle(midnight + i * MINUTE, { ammoCost: 200, consumableCost: 100 }),
+        battle(midnight + (i + 10) * MINUTE, { tankKey: 'other', tankName: 'Other', netCredits: -1800 }),
+      ]);
+    }
+    insertBattles([battle(midnight + 30 * MINUTE, { tankKey: 'tiny', tankName: 'Tiny', credits: 100000, netCredits: 99000 })]);
+    const result = getEconomy(1, { period: 1 }, 'EU', now);
+    const tips = insights(result);
+    expect(tips[0]).toContain('Tank earned');
+    expect(tips[1]).toContain('2 battles');
+    expect(tips[2]).toContain('100.0% more');
+    expect(insights(getEconomy(1, { period: 1, tankKey: 'tiny' }, 'EU', now))[0]).toContain('five full reports');
   });
 });
 
@@ -684,7 +848,7 @@ describe('training and history', () => {
 
 describe('cache ownership', () => {
   it('keeps historical reports separate and read-only across coaching and cache refreshes', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     const db = getDb();
     const metadata = { model: 'legacy', generatedAt: 123 };
     const debrief = { ...metadata, summary: 'First player', tips: [], wentWell: [], wentWrong: [] };
@@ -713,7 +877,7 @@ describe('cache ownership', () => {
   });
 
   it('keeps valid tank advice even if old statistics need a refresh and drops malformed advice', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     const player = { accountId: 1, region: 'EU' };
     const advice = { generatedAt: 123, summary: 'Watch', strengths: [], weaknesses: [], tips: ['Check cover'] };
     saveWgDataCache(1, [71, 72].map(tank_id => ({ tank_id, all: emptyStats })), {}, 'EU');
@@ -726,7 +890,7 @@ describe('cache ownership', () => {
   });
 
   it('uses the cached class for shooting even when a debrief or tank opens before the session', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     saveWgDataCache(1, [], { 71: { tank_id: 71, tag: 'T', name: 'Tank', type: 'mediumTank' } }, 'EU');
     const b = battle(Date.now() - MINUTE, { shots: 10, hits: 8, pens: 5, lifeTime: 300 });
     insertBattles([b]);
@@ -740,7 +904,7 @@ describe('cache ownership', () => {
   });
 
   it('hydrates vehicle lookups on a player cache hit and an independent offline session cold start', async () => {
-    registerHandlers();
+    registerHandlers(() => true);
     const player = { accountId: 1, username: 'One', statistics: emptyStats, wnx: 900 };
     savePlayerInfo(player);
     const vehicle = { tank_id: 71, tag: 'GB123_GSOR_1006', name: 'GSOR 1006', type: 'mediumTank', is_premium: true };

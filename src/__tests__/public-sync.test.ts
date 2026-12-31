@@ -44,7 +44,7 @@ describe('public sync through IPC', () => {
     vi.resetModules();
     cache = await import('../main/services/cache');
     const { registerHandlers } = await import('../main/ipc/handlers');
-    registerHandlers();
+    registerHandlers(() => true);
     vi.stubGlobal('fetch', fixtures);
   });
   afterEach(() => cache.closeDb());

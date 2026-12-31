@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWgAccount } from '../stores/wgAccount';
 import WnxValue from '../components/WnxValue.vue';
 import { uiEvent } from '../diagnostics';
 import { locale, tr } from '../i18n';
@@ -22,6 +23,9 @@ import {
 } from '../utils/tankMetrics';
 
 const store = useTanksStore();
+const wg = useWgAccount();
+const owned = ref(false);
+watch(() => wg.garage, garage => { if (!garage) owned.value = false; });
 const router = useRouter();
 
 function openGuide(tab: 'setup' | 'fm', tank: { tankId: number } | null) {
@@ -43,10 +47,11 @@ const search = ref('');
 const tier = ref<number | ''>('');
 const type = ref('');
 const nation = ref('');
-const hasFilters = computed(() => !!(search.value || tier.value || type.value || nation.value));
+const hasFilters = computed(() => !!(owned.value || search.value || tier.value || type.value || nation.value));
 const resetFilters = () => {
   search.value = type.value = nation.value = '';
   tier.value = '';
+  owned.value = false;
 };
 
 const columnLabels = {
@@ -130,7 +135,8 @@ const candidates = computed(() => {
 });
 const rows = computed(() => dropsOnly.value
   ? candidates.value.filter(r => r.values.damageDelta != null) : candidates.value);
-const matches = (r: Row) => (!search.value || searchKey(r.values.name).includes(searchKey(search.value)))
+const matches = (r: Row) => (!owned.value || !wg.garage || wg.garage.has(r.tankId ?? 0))
+  && (!search.value || searchKey(r.values.name).includes(searchKey(search.value)))
   && (!tier.value || r.tank?.tier === tier.value) && (!nation.value || r.tank?.nation === nation.value);
 const matchesType = (r: Row) => !type.value || (r.tank?.type || 'unknown') === type.value;
 const coverage = computed(() => {
@@ -171,7 +177,7 @@ const start = computed(() => (page.value - 1) * pageSize);
 const visible = computed(() => filtered.value.slice(start.value, start.value + pageSize));
 const scroller = ref<HTMLElement | null>(null);
 watch(pageCount, max => { if (page.value > max) page.value = max; });
-watch([mode, period, search, tier, type, nation, sortBy, ascending], () => {
+watch([mode, period, owned, search, tier, type, nation, sortBy, ascending], () => {
   page.value = 1;
   scroller.value?.scrollTo(0, 0);
 });
@@ -264,6 +270,9 @@ function rating(row: Row, key: Column) {
     </div>
 
     <div class="tools filters">
+      <label v-if="wg.garage" class="tools cursor-pointer min-h-11">
+        <input v-model="owned" type="checkbox" class="accent-gold w-5 h-5" />{{ $t('In garage only') }}
+      </label>
       <input v-model="search" class="field" type="search" :placeholder="$t('Search tanks')" :aria-label="$t('Search tanks')" />
       <select v-if="mode !== 'Career'" v-model="period" class="field" :aria-label="$t('Report period')">
         <option v-for="days in periods" :key="days" :value="days">{{ $t(tankPeriodLabel(days)) }}</option>
@@ -427,7 +436,7 @@ function rating(row: Row, key: Column) {
   .classes .profile { display: none; }
 }
 .filters { margin: 1rem 0; gap: 8px; }
-.filters input { width: clamp(150px, 18vw, 270px); }
+.filters input.field { width: clamp(150px, 18vw, 270px); }
 .pages { margin-left: auto; gap: 6px; }
 .pages button { width: 42px; font-size: 1.5rem; }
 .pages .note { margin-right: 6px; }

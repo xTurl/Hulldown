@@ -148,7 +148,7 @@ export interface LocalReport {
   start: number;
   stats: Pick<BattleRecord, 'arenaId' | 'tankId' | 'result' | 'damage' | 'assist' | 'kills' |
     'shots' | 'hits' | 'pens' | 'spotted' | 'xp' | 'credits' | 'survived' | 'duration' |
-    'droppedCapture' | 'damageReceived' | 'damageBlocked' | 'repairCost' | 'netCredits' |
+    'droppedCapture' | 'damageReceived' | 'damageBlocked' | 'repairCost' | 'netCredits' | 'ammoCost' | 'consumableCost' |
     'markOfMastery' | 'marksOnGun' | 'lifeTime' | 'achievements'>;
 }
 
@@ -194,7 +194,8 @@ export function parseReport(data: Buffer, arenaId: string): LocalReport {
   const n = (i: number) => numberOf(p[i] ?? 0);
   const team = p[69] ?? 1, winner = numberOf(common[3]);
   requireData([1, 2].includes(team) && [0, 1, 2].includes(winner));
-  const costs = [...numbers(p[225]), ...numbers(p[226])].reduce((a, b) => a + b, 0);
+  const ammoCost = numbers(p[225]).reduce((a, b) => a + b, 0);
+  const consumableCost = numbers(p[226]).reduce((a, b) => a + b, 0);
   const ids = [...teams.keys()];
   requireData(ids.every(positiveInteger));
   return {
@@ -204,7 +205,8 @@ export function parseReport(data: Buffer, arenaId: string): LocalReport {
       damage: n(19), assist: n(23) + n(24), kills: n(70), shots: n(12), hits: n(14),
       pens: n(17), spotted: n(71), xp: n(4), credits: n(3), survived: n(1) > 0,
       duration: numberOf(common[6] ?? 0), droppedCapture: n(43), damageReceived: n(30),
-      damageBlocked: n(32), repairCost: n(224), netCredits: n(3) - n(224) - costs,
+      damageBlocked: n(32), repairCost: n(224), ammoCost, consumableCost,
+      netCredits: n(3) - n(224) - ammoCost - consumableCost,
       markOfMastery: n(229), marksOnGun: n(75), lifeTime: n(45), achievements: numbers(p[47]),
     },
   };
