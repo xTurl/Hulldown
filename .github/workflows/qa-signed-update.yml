@@ -1,0 +1,53 @@
+name: Signed update in the Windows desktop app
+on:
+  push:
+    branches: [qa/signed-update-vsryp8qw]
+permissions:
+  contents: read
+jobs:
+  signed-update:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      WG_API_KEY: offline-qa
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build a full target package and sign with an ephemeral test key
+        run: |
+          npm version patch --no-git-tag-version --ignore-scripts
+          if ($LASTEXITCODE) { throw 'Version failed' }
+          node scripts/qa/update-fixture.mjs target
+      - name: Build and install the baseline with a simulated GitHub transport
+        run: |
+          git restore package.json package-lock.json
+          node scripts/qa/update-fixture.mjs baseline
+          if ($LASTEXITCODE) { throw 'Baseline failed' }
+          $exe = Get-ChildItem 'out/make/squirrel.windows/x64' -Filter '*Setup*.exe' -File
+          $setup = Start-Process -FilePath $exe.FullName -ArgumentList '-s' -PassThru
+          if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) { throw 'Setup failed' }
+          $root = Join-Path $env:LOCALAPPDATA 'hulldown'
+          node scripts/smoke-desktop.mjs "$root\hulldown.exe" "$env:RUNNER_TEMP\baseline" 1.17.2 fresh
+          if ($LASTEXITCODE) { throw 'First start failed' }
+          New-Item "$env:APPDATA\hulldown" -ItemType Directory -Force | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\baseline\profile\cache.db", "$env:RUNNER_TEMP\baseline\profile\config.json" "$env:APPDATA\hulldown" -Force
+      - name: Exercise download, verification, restart and history through the installed app
+        run: |
+          node scripts/qa/update-ui.mjs
+          if ($LASTEXITCODE) { throw 'UI update failed' }
+          $expected = Join-Path $env:LOCALAPPDATA 'hulldown\app-1.17.3\hulldown.exe'
+          $end = [DateTime]::UtcNow.AddSeconds(60)
+          do {
+            Start-Sleep -Milliseconds 500
+            $p = Get-Process -Name hulldown -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $expected -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+          } until ($p -or [DateTime]::UtcNow -gt $end)
+          if (!$p) { throw 'New process did not open a window' }
+          Write-Host "Automatic restart verified: $($p.MainWindowTitle)"
+          if (!$p.CloseMainWindow() -or !$p.WaitForExit(30000)) { throw 'New process did not exit' }
+          node scripts/qa/update-ui.mjs after
