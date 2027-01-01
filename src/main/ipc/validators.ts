@@ -11,6 +11,7 @@ const playerKey = z.string().regex(/^(EU|NA|ASIA):[1-9]\d*$/);
 export const historyArgs = z.tuple([playerKey, z.enum(historyActions)]);
 export const wgAccountArgs = z.tuple([playerKey, z.enum(wgCommands), z.enum(['pl', 'en'])]);
 export const battleIconsArgs = z.tuple([z.string().max(120).regex(/^[a-z]+-[a-zA-Z0-9_-]+$/)]);
+export const updateArgs = z.tuple([z.enum(['download', 'cancel', 'install'])]);
 export const setupIconsArgs = z.tuple([]);
 export const externalLinkArgs = z.tuple([z.string().max(2048).refine(isExternalLink)]);
 

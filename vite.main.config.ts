@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
     }],
     resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
     define: {
+      __UPDATE_PUBLIC_KEY__: JSON.stringify(process.env.HULLDOWN_UPDATE_PUBLIC_KEY || ''),
       __HULLDOWN_BUILD__: JSON.stringify(randomUUID()),
       'process.env.WG_API_KEY': JSON.stringify(env.WG_API_KEY || ''),
     },

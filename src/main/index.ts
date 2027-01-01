@@ -114,7 +114,11 @@ app.on('ready', async () => {
     cancelWg = wg.cancelWgRequest;
     closeWg = wg.closeWgSession;
     powerMonitor.on('resume', wg.checkWgExpiry);
-    registerHandlers(event => trustedRenderer(event, appWeb, entry));
+    registerHandlers(event => trustedRenderer(event, appWeb, entry), progress => {
+      if (appWeb && !appWeb.isDestroyed() && sameDocument(appWeb.getURL(), entry)) {
+        appWeb.send('update:progress', progress);
+      }
+    });
   } catch (error) {
     diag('startup','modules-'+reason(error).toLowerCase().replaceAll('_','-'),'error');
     journal?.checkpoint('fatal');

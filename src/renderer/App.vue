@@ -16,7 +16,8 @@ import Setup from './views/Setup.vue';
 import { useRoute } from 'vue-router';
 import ToastContainer from './components/ToastContainer.vue';
 import WhatsNewModal from './components/WhatsNewModal.vue';
-import type { UpdateInfo, WhatsNewInfo } from '../shared/types';
+import UpdateBanner from './components/UpdateBanner.vue';
+import type { WhatsNewInfo } from '../shared/types';
 
 // Initialize theme as early as possible
 useThemeStore();
@@ -56,7 +57,6 @@ watch(
   },
 );
 const needsSetup = ref(false);
-const updateInfo = ref<UpdateInfo | null>(null);
 const whatsNew = ref<WhatsNewInfo | null>(null);
 
 // Keep capturing changes even when the dashboard is cached or another tab is open.
@@ -114,13 +114,6 @@ async function start() {
   }
   void maybeShowWhatsNew();
   void playerStore.fetchPlayerInfo();
-
-  window.api
-    .checkForUpdates()
-    .then((info) => {
-      updateInfo.value = info;
-    })
-    .catch(() => {});
 }
 
 async function onSetupComplete() {
@@ -135,36 +128,11 @@ async function onSetupComplete() {
 function closeWhatsNew() {
   whatsNew.value = null;
 }
-
-async function openUpdate() {
-  const url = updateInfo.value?.downloadUrl ?? updateInfo.value?.releaseUrl;
-  if (url) await window.api.openExternal(url);
-}
 </script>
 
 <template>
   <div class="flex flex-col h-screen bg-surface text-fg overflow-hidden">
-    <!-- Update banner -->
-    <div
-      v-if="updateInfo && !whatsNew && route.path !== '/monitor' && route.name !== 'battle'"
-      class="flex items-center justify-between gap-4 px-4 py-2 bg-gold-bg border-b border-gold/30 text-sm shrink-0"
-    >
-      <span class="text-gold font-medium">
-        Hulldown {{ updateInfo.version }} {{ $t('is available.') }}
-        <span class="text-muted font-normal"
-          >{{ updateInfo.downloadUrl ? $t('Download the build for this system.') : $t('See available builds on the release page.') }}</span
-        >
-      </span>
-      <div class="flex items-center gap-2">
-        <button
-          @click="openUpdate"
-          class="px-3 py-1 bg-gold text-surface text-xs font-semibold rounded-lg hover:opacity-80 transition-opacity"
-        >
-          {{ updateInfo.downloadUrl ? $t('Download') : $t('View release') }}
-        </button>
-        <button :aria-label="$t('Dismiss update')" @click="updateInfo = null" class="text-muted hover:text-fg transition-colors px-1">✕</button>
-      </div>
-    </div>
+    <UpdateBanner v-if="ready && !needsSetup" v-show="!whatsNew && route.path !== '/monitor' && route.name !== 'battle'" />
 
     <ToastContainer />
     <PanelDialog v-if="diagnosticsOpen" :title="$t('Diagnostics')" @close="diagnosticsOpen = false">

@@ -10,7 +10,7 @@ Hulldown is a free, [open-source](LICENSE) desktop companion for **World of Tank
 
 ## Installing and updating
 
-Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). [Verify the download](SECURITY.md#verify-a-download) before running it. The Windows installer for 1.17.1 is unsigned. Starting with 1.17.2, the release notes say whether the installer is signed. Updates are manual. Close Hulldown before installing a new version.
+Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). [Verify the download](SECURITY.md#verify-a-download) before running it. The Windows installer for 1.17.1 is unsigned. Starting with 1.17.2, the release notes say whether the installer is signed. On Windows, builds with in-app updates offer **Update now** when a signed package is available. If you see **Download** instead, close Hulldown before running the new installer.
 
 - **Windows 10 or 11 (x64)** — Run `Hulldown-Setup.exe`. Install over the previous version to keep your history.
 - **Linux x64 · AppImage (recommended)** — Download `hulldown-linux-x64-<version>.AppImage`. In the file properties, allow it to run as a program and double-click it. To update, replace the file and give the new one execute permission.

@@ -14,7 +14,9 @@ Hulldown scans at startup and when you change the player or folder. In **Setting
 
 ### Updates and Linux installation
 
-The update banner opens the matching download or the [release page](https://github.com/xTurl/Hulldown-releases/releases). Earlier releases may have only a Windows installer. Follow the [installation steps](../README.md#installing-and-updating) after closing the app.
+On Windows x64, choose **Update now** to download a signed update while you continue using Hulldown. The bar shows the downloaded size and percentage. You can cancel during the download. After verification, choose **Restart and install**. Choose **Later** to keep using your current version and reopen **Settings** to return to the banner. Closing the app normally does not install a pending update.
+
+If you see **Download** or **View release**, use the matching installer from the [release page](https://github.com/xTurl/Hulldown-releases/releases). Older builds, portable copies and releases without a signed update package use this method. If an update fails, retry or use **Download manually**. [Verify the installer](../SECURITY.md#verify-a-download) and close Hulldown before running it. Linux updates remain manual.
 
 Both Linux packages use the same [profile](#profile-files) under your account. Close Hulldown before switching packages. You can keep your settings and battle history without copying any files.
 

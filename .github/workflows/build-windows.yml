@@ -5,6 +5,10 @@ on:
   push:
     branches: ['qa/desktop-*']
   workflow_call:
+    inputs:
+      update_public_key:
+        type: string
+        required: false
     secrets:
       WG_API_KEY:
         required: true
@@ -39,7 +43,7 @@ jobs:
         run: ./scripts/test-windows-wg.ps1
       - name: Check archive paths, diagnostics and battle recovery on Windows
         run: >-
-          npm test -- windows-build.test.ts diagnostics.test.ts diagnostic-bridge.test.ts diagnostic-map.test.ts diagnostic-startup.test.ts updater.test.ts recovery-flow.test.ts
+          npm test -- windows-build.test.ts diagnostics.test.ts diagnostic-bridge.test.ts diagnostic-map.test.ts diagnostic-startup.test.ts updater.test.ts windows-update.test.ts recovery-flow.test.ts
           wot-cache.test.ts replay-upgrade.test.ts replay-retry.test.ts
           local-results.test.ts abandoned-backfill.test.ts scan-store.test.ts
           desktop-package.test.ts squirrel-startup.test.ts local-coach.test.ts drill-history.test.ts
@@ -78,6 +82,7 @@ jobs:
       - name: Build and verify Windows installer
         run: npm run make:windows
         env:
+          HULLDOWN_UPDATE_PUBLIC_KEY: ${{ inputs.update_public_key }}
           HULLDOWN_RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
           WG_API_KEY: ${{ !startsWith(github.ref, 'refs/tags/') && 'offline-qa' || secrets.WG_API_KEY }}
       - name: Select a single installer
@@ -93,12 +98,17 @@ jobs:
           }
           Copy-Item $files[0].FullName 'Hulldown-Setup.exe'
           Copy-Item package.json installer-version.json
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Copy-Item "out/make/squirrel.windows/x64/hulldown-$version-full.nupkg" .
+          Copy-Item 'out/make/squirrel.windows/x64/RELEASES' .
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: hulldown-windows
           path: |
             Hulldown-Setup.exe
             installer-version.json
+            hulldown-*-full.nupkg
+            RELEASES
           if-no-files-found: error
           retention-days: 7
 
@@ -109,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [fresh, upgrade]
+        scenario: [fresh, upgrade, update]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -122,7 +132,7 @@ jobs:
           name: hulldown-windows
           path: installer
       - name: Install isolated Electron test dependencies for the upgrade check
-        if: matrix.scenario == 'upgrade'
+        if: matrix.scenario != 'fresh'
         run: npm ci
       - name: Install, check WG session continuity on upgrade, verify history and restart
         shell: pwsh

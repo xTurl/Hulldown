@@ -8,7 +8,7 @@ import type { Wn8LabData, Wn8Period } from './wn8-lab';
 import type { SetupIcons, FieldIcons } from './tank-setup';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
-  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
+  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, UpdateAction, UpdateProgress, BattleDebrief,
   WeeklyCoachReport, ReplayMapStat, ReplayTankStat, SessionSummary,
   TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from './index';
@@ -59,6 +59,8 @@ declare global {
       getSessions(limit?: number): Promise<SessionSummary[]>;
       selectFolder(): Promise<string | null>;
       openExternal(url: string): Promise<void>;
+      controlUpdate(action: UpdateAction): Promise<boolean>;
+      onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void;
       checkForUpdates(): Promise<UpdateInfo | null>;
       clearMemCache(): Promise<void>;
       getAppVersion(): Promise<string>;

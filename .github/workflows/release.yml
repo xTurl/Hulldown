@@ -11,9 +11,27 @@ jobs:
   scan:
     uses: ./.github/workflows/secret-scan.yml
 
-  windows:
+  update-key:
     needs: scan
+    runs-on: ubuntu-latest
+    outputs:
+      public: ${{ steps.key.outputs.public }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: key
+        env:
+          WINDOWS_UPDATE_PRIVATE_KEY: ${{ secrets.WINDOWS_UPDATE_PRIVATE_KEY }}
+        run: |
+          public=$(node scripts/windows-update.mjs public)
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: update-key
     uses: ./.github/workflows/build-windows.yml
+    with:
+      update_public_key: ${{ needs.update-key.outputs.public }}
     secrets:
       WG_API_KEY: ${{ secrets.WG_API_KEY }}
       WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
@@ -30,7 +48,7 @@ jobs:
       contents: read
       attestations: write
       id-token: write
-    needs: [windows, linux]
+    needs: [windows, linux, update-key]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -80,7 +98,16 @@ jobs:
           - Linux x64 (ZIP) — extract the ZIP and run `bash install.sh` for the desktop menu or `./hulldown` for portable use.
           INSTALL
           sed -i "s|refs/tags/TAG|refs/tags/v$version|" notes.md
-      - name: Attest the three tested packages and their checksum file
+      - name: Sign the Windows update for the key embedded in the tested build
+        if: needs.update-key.outputs.public != ''
+        env:
+          HULLDOWN_UPDATE_PUBLIC_KEY: ${{ needs.update-key.outputs.public }}
+          WINDOWS_UPDATE_PRIVATE_KEY: ${{ secrets.WINDOWS_UPDATE_PRIVATE_KEY }}
+        run: |
+          cp windows/RELEASES windows/*-full.nupkg release/
+          node scripts/windows-update.mjs sign release
+          (cd release && sha256sum RELEASES *-full.nupkg Hulldown-update.json >> SHA256SUMS)
+      - name: Attest all release files
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: 'release/*'
@@ -91,10 +118,6 @@ jobs:
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: Hulldown ${{ github.ref_name }}
-          files: |
-            release/Hulldown-Setup.exe
-            release/hulldown-linux-x64-*.AppImage
-            release/hulldown-linux-x64-*.zip
-            release/SHA256SUMS
+          files: release/*
           body_path: notes.md
           fail_on_unmatched_files: true

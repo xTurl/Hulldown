@@ -21,14 +21,15 @@ import { creditOverview } from '../services/credit-goals';
 import { getEconomy } from '../services/economy';
 import { getSessionReport } from '../services/session-report';
 import { detectReplayDirectory } from '../services/wot-cache';
+import { controlUpdate } from '../services/windows-update';
 import * as updaterService from '../services/updater';
 import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
   historyArgs, wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs, externalLinkArgs,
+  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, updateArgs, setupIconsArgs, battleIconsArgs, externalLinkArgs,
 } from './validators';
-import type { TankDetails, WhatsNewInfo } from '../../shared/types';
+import type { TankDetails, WhatsNewInfo, UpdateProgress } from '../../shared/types';
 import * as appState from '../services/app-state';
 import { getReleaseNotesSince } from '../../shared/release-notes';
 import { getHistoricalReport, getSavedBattleDebrief, parseSavedAdvice } from '../coach/report-history';
@@ -42,7 +43,8 @@ function forceRefresh(raw: unknown) {
   return raw === undefined ? false : assertBoolean(raw, 'force');
 }
 
-export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) => boolean): void {
+export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) => boolean,
+  notifyUpdate: (progress: UpdateProgress) => void = () => {}): void {
   function handle(channel: keyof typeof policy, fn: (...args: unknown[]) => unknown): void {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!allowed(event)) throw new Error('Untrusted application frame.');
@@ -401,6 +403,7 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
   });
 
   handle('update:check', () => updaterService.checkForUpdates());
+  handle('update:control', (...args) => controlUpdate(updateArgs.parse(args)[0], notifyUpdate));
 
   handle('dialog:openFolder', async () => {
     const result = await dialog.showOpenDialog({

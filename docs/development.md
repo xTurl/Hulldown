@@ -163,6 +163,23 @@ npm run make:linux && npm run test:linux-install
 
 The test uses a synthetic replay and a temporary profile. It covers setup, recovery from an invalid path, battle details, the library, tanks, trends, the WN8 / WNX lab, Monitor and Settings. It then reinstalls the app and checks saved history. No personal profile or live API results are needed.
 
+### Windows in-app updates
+
+The [release workflow](../.github/workflows/release.yml) accepts one optional Actions secret, `WINDOWS_UPDATE_PRIVATE_KEY`, in the **source** repository. Supply a base64-encoded PKCS#8 DER Ed25519 key. This key is independent of Authenticode and the WG application ID. Keep an encrypted backup in a secret manager. For the initial setup, the following Bash commands generate a private key in a new private directory and send its encoded form to GitHub CLI without printing it. Store the key securely and remove the temporary copy after backing it up. Never regenerate it for routine releases.
+
+```bash
+umask 077
+keydir=$(mktemp -d)
+openssl genpkey -algorithm ED25519 -out "$keydir/update.pem"
+openssl pkey -in "$keydir/update.pem" -outform DER | openssl base64 -A | gh secret set WINDOWS_UPDATE_PRIVATE_KEY --repo xTurl/Hulldown
+```
+
+The first release with this key requires a manual installation. A dedicated job derives the public key for the Windows maker. The publish job signs the full package name, byte length and SHA-256 digest after checking the Squirrel entry. It publishes `RELEASES`, `hulldown-<version>-full.nupkg` and `Hulldown-update.json` alongside the existing installer. Without the secret the release keeps manual downloads. A key change requires a new trusted manual installation for clients pinned to the previous key.
+
+The [Windows update service](../src/main/services/windows-update.ts) accepts a newer stable release for installed Squirrel x64 builds only. It verifies the manifest before streaming at most 512 MiB to a private staging directory. The downloaded file is checked again on explicit install. The app creates a single local Squirrel feed entry from the verified bytes. SHA-1 is required by that local format. Ed25519 and SHA-256 authenticate the download. The [Electron updater](https://www.electronjs.org/docs/latest/api/auto-updater) applies the local package and restarts the app. Each new download removes abandoned staging directories.
+
+Run `npm test -- windows-update updater desktop-package`. The Windows CI update scenario applies the produced feed to a pinned baseline through Squirrel and checks the shortcut, saved history, session and restart. For a live check, install the first key-bearing release on a disposable Windows account, publish the next signed version and test cancellation, retry, **Later**, **Settings** and **Restart and install**. Verify the new version, history and WG session after restart.
+
 ### Installer dependencies
 
 When upgrading Forge or a maker, check the overrides and `allowScripts` in [package.json](../package.json).
@@ -185,7 +202,7 @@ The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/wor
 - Windows runs WG security tests and an Electron DPAPI test before packaging. A clean install and an upgrade from the pinned 1.12.2 installer run on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history. A synthetic WG session in an isolated profile spans the installer run.
 - Linux checks the ZIP, desktop launcher, repeat installation and AppImage. Both formats must restore history after a restart. The AppImage runtime sets `APPIMAGE`, which lets the update banner select the matching format.
 
-The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and either installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
+The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and any Windows installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
 
 For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Limit the publishing token to the releases repository with contents write access. Confirm the [WG application type and limits](https://developers.wargaming.net/documentation/guide/getting-started/) and retire unused IDs in the developer portal. Replacing an ID in Git does not revoke it.
 

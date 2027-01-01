@@ -61,6 +61,8 @@ The **Latest readings** line shows the latest result for each source, including 
 | `tomato-table`, `xvm-table` | The app saved the validated entries. A partial response can replace a table only if the existing vehicles remain covered. |
 | `tomato-fallback`, `xvm-fallback` | The refresh failed or the app rejected the table. The previous revision keeps its original date. WNX also has a bundled copy. |
 | `news-partial`, `news-invalid` | The app skipped unusable articles or rejected the feed. A failed refresh keeps the previous articles on screen. |
+| `update-download`, `update-verified` | Windows download cancelled, failed or verified. Check the release manifest, signature and package if retries fail. |
+| `update-install`, `update-installed` | Local package verification or Squirrel installation failed, or the update completed before restart. Confirm the new version on the next launch. |
 | `update-assets-partial`, `update-assets-invalid` | GitHub supplied incomplete build information. If no suitable download remains, the banner links to the release page. |
 
 ### Missing garage results
@@ -119,6 +121,8 @@ The browser allows three minutes for consent. Its slow-operation timer allows ex
 | `wg-revocation-unconfirmed` | No conclusive token-specific response. Check Sessions in WG Account Management. |
 | `wg-revocation-active` | WG still returned private data for the player during the check. End the application session on the WG site. |
 | `wg-removal-failed` | Local session removal failed. This event can accompany any remote outcome. |
+
+The `update:control` request accepts only download, cancel or install. The main process sends `update:progress` to the application window with a phase and byte counters. Progress notifications do not create IPC trace entries. Never log the signed asset URL, staging path, manifest or Squirrel output.
 
 Register new channels through the shared `handle` function. Maintain the [IPC policy](../src/main/services/diagnostic-policy.ts) and [allowed screens and events](../src/shared/diagnostics.ts). Record only predefined codes, counts and flags. Keep call arguments, result objects, error messages and form contents out of the log.
 

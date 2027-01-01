@@ -1,3 +1,4 @@
+import { currentUpdate, offerWindowsUpdate, windowsFeed } from './windows-update';
 import { diag } from './diagnostics';
 import https from 'https';
 import { app } from 'electron';
@@ -37,6 +38,8 @@ const download = z.object({
  * Returns null when up to date, on network error, or when running in dev mode.
  */
 export function checkForUpdates(): Promise<UpdateInfo | null> {
+  const pending = currentUpdate();
+  if (pending) return Promise.resolve(pending);
   // Skip update checks in dev (unless HULLDOWN_FAKE_UPDATE is set for local testing)
   if (!app.isPackaged && !process.env.HULLDOWN_FAKE_UPDATE) {
     diag('network','update-dev','skip');
@@ -71,8 +74,13 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
         if (res.statusCode !== 200) { res.resume?.(); finish('http',res.statusCode); return; }
         res.on('error', () => finish('interrupted'));
         let body = '';
-        res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+        res.on('data', (chunk: Buffer) => {
+          if (done) return;
+          if (body.length + chunk.length > 1024 * 1024) { finish('invalid'); res.destroy(); return; }
+          body += chunk.toString();
+        });
         res.on('end', () => {
+          if (done) return;
           try {
             const release = releaseInfo.parse(JSON.parse(body));
             const latest = release.tag_name.replace(/^v/, '');
@@ -93,11 +101,9 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
               const asset = assets?.rows.find(a => matchesBuild(a.name, process.platform, process.arch, latest) &&
                 isExternalLink(prefix + a.name) &&
                 a.browser_download_url.toLowerCase() === (prefix + a.name).toLowerCase());
-              finish('available',res.statusCode,{
-                version: latest,
-                releaseUrl,
-                downloadUrl: asset ? prefix + asset.name : null,
-              });
+              const info = { version: latest, releaseUrl, downloadUrl: asset ? prefix + asset.name : null };
+              const feed = windowsFeed(release.tag_name, assets?.rows ?? [], latest);
+              if (!done) finish('available', res.statusCode, feed ? offerWindowsUpdate(info, feed) : info);
             } else {
               finish('current',res.statusCode);
             }

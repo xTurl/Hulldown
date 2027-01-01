@@ -1,7 +1,13 @@
 import type { SESSION_DAYS } from '../utils/periods';
 import type { TankSetup } from './tank-setup';
 
+export type UpdateAction = 'download' | 'cancel' | 'install';
+export type UpdateProgress =
+  | { phase: 'available' | 'verifying' | 'ready' | 'installing' | 'error' }
+  | { phase: 'downloading'; received: number; total: number };
+
 export interface UpdateInfo {
+  progress?: UpdateProgress;
   version: string;
   releaseUrl: string;
   downloadUrl: string | null;

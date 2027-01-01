@@ -54,6 +54,7 @@ export const policy = {
   'app:whats-new': 'startup',
   'app:mark-version-seen': 'startup',
   'update:check': 'network',
+  'update:control': 'network',
   'dialog:openFolder': 'ui',
   'shell:openExternal': 'ui',
   'diagnostics:event': null,

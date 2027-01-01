@@ -9,7 +9,7 @@ import type { SetupIcons, FieldIcons } from '../shared/types/tank-setup';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
-  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
+  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, UpdateAction, UpdateProgress, BattleDebrief,
   WeeklyCoachReport, ReplayMapStat, ReplayTankStat, SessionSummary,
   TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from '../shared/types';
@@ -102,6 +102,12 @@ contextBridge.exposeInMainWorld('api', {
   selectFolder: (): Promise<string | null> => invoke('dialog:openFolder'),
   openExternal: (url: string): Promise<void> => invoke('shell:openExternal', url),
   checkForUpdates: (): Promise<UpdateInfo | null> => invoke('update:check'),
+  controlUpdate: (action: UpdateAction): Promise<boolean> => invoke('update:control', action),
+  onUpdateProgress: (callback: (progress: UpdateProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: UpdateProgress) => callback(progress);
+    ipcRenderer.on('update:progress', listener);
+    return () => { ipcRenderer.removeListener('update:progress', listener); };
+  },
   getAppVersion: (): Promise<string> => invoke('app:version'),
   getSavedBattleDebrief: (arenaId: string): Promise<BattleDebrief | null> => invoke('battle:saved-debrief', arenaId),
   getLocalBattleDebrief: (arenaId: string, language?: Language): Promise<BattleDebrief> => invoke('battle:local-debrief', arenaId, language),
