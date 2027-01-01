@@ -8,11 +8,16 @@
 |---|---|
 | Set up a replay folder or switch accounts | [Player guide](player-guide.md#setup) |
 | Understand the chart, ratings and battle log | [Read a session](player-guide.md#read-a-session) |
+| Compare vehicles, sessions and maps | [Tanks and trends](player-guide.md#tanks-and-trends) |
+| Compare net credits per hour and battle costs | [Economy](player-guide.md#economy) |
+| Estimate how many battles I need to buy a tank | [Credit goals and Monitor](player-guide.md#credit-goals) |
+| Check my WG wallet, garage and personal reserves | [Optional Wargaming connection](player-guide.md#optional-wargaming-connection) |
 | Inspect my route, shots and incoming hits | [Review a battle](player-guide.md#review-a-battle) |
 | Follow a tank, check HP or replay a decision | [Battle timeline](player-guide.md#battle-timeline) |
 | Understand why Coach suggested falling back | [How Hulldown analyzes a battle](battle-analysis.md) |
 | Choose a goal and track five attempts | [Follow a drill](player-guide.md#following-a-drill) |
 | See how much damage I need for a target rating | [WN8 and WNX lab](wn8-lab.md) |
+| Plan a tank setup | [Equipment and crew](player-guide.md#equipment-and-crew) · [Field modifications](player-guide.md#field-modifications) |
 
 - [Wargaming sign-in and device privacy](wargaming-security.md) · [Bezpieczne logowanie po polsku](wargaming-bezpieczenstwo.md)
 
