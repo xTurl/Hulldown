@@ -10,6 +10,15 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.17.2',
+    title: 'Safer links and downloads',
+    highlights: [
+      'Hulldown opens news on official World of Tanks sites and update links on the Hulldown releases page on GitHub.',
+      'You can now verify that a download came from the Hulldown build on GitHub. See the release notes for instructions.',
+      'If Wargaming returns an unexpected error, Hulldown shows a short message and keeps the original response private.',
+    ],
+  },
+  {
     version: '1.17.1',
     title: 'Fewer replay warnings',
     highlights: [

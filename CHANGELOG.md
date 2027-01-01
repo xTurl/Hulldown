@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.17.2
+
+### Safer links and verifiable downloads
 
 - Restrict update downloads and news links to their official sources. Keep unexpected Wargaming response text out of the interface.
 - Check packages for private files and misplaced application IDs. Add release attestations, optional Windows signing and redacted credential scans.

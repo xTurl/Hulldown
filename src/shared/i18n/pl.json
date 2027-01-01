@@ -1,4 +1,8 @@
 {
+  "Safer links and downloads": "Bezpieczniejsze linki i pobieranie",
+  "Hulldown opens news on official World of Tanks sites and update links on the Hulldown releases page on GitHub.": "Hulldown otwiera aktualności na oficjalnych stronach World of Tanks, a linki do aktualizacji prowadzą do wydań Hulldown w serwisie GitHub.",
+  "You can now verify that a download came from the Hulldown build on GitHub. See the release notes for instructions.": "Możesz teraz sprawdzić, czy pobrany plik powstał podczas budowania Hulldown w serwisie GitHub. Instrukcję znajdziesz w opisie wydania.",
+  "If Wargaming returns an unexpected error, Hulldown shows a short message and keeps the original response private.": "Gdy Wargaming zwróci nieoczekiwany błąd, Hulldown wyświetli krótki komunikat bez treści odpowiedzi serwera.",
   "Fewer replay warnings": "Mniej ostrzeżeń przy wczytywaniu powtórek",
   "Hulldown skips replays from unsupported modes such as Steel Hunter without showing a file error.": "Hulldown pomija powtórki z nieobsługiwanych trybów, takich jak Stalowy łowca, bez zgłaszania błędu pliku.",
   "Select X to hide a scan warning. Scan manually to see it again if the problem persists.": "Kliknij X, aby ukryć ostrzeżenie. Jeśli problem nadal występuje, zobaczysz je ponownie po ręcznym skanowaniu.",
