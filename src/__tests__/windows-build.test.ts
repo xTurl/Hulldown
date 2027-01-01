@@ -13,15 +13,15 @@ const channels = [
 ];
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-function check(target: string, id = appId, proxy = '') {
+function check(target: string, id = appId, proxy = '', release = false) {
   return spawnSync(process.execPath, [resolve('scripts/check-windows-build.mjs'), target], {
     cwd: root,
-    env: { ...process.env, AI_PROXY_URL: proxy, WG_API_KEY: id },
+    env: { ...process.env, AI_PROXY_URL: proxy, WG_API_KEY: id, HULLDOWN_RELEASE: String(release) },
     encoding: 'utf8',
   });
 }
 
-async function makePackage(name: string, main: string[], extra = '', includeSdk = false, includeMap = true) {
+async function makePackage(name: string, main: string[], extra = '', includeSdk = false, includeMap = true, extraFile = 'chunk.js') {
   const dir = join(root, name);
   const build = join(dir, '.vite/build');
   const archive = join(root, name + '.asar');
@@ -32,7 +32,7 @@ async function makePackage(name: string, main: string[], extra = '', includeSdk 
     writeFileSync(join(sdk, 'index.js'), '');
   }
   writeFileSync(join(build, 'main.js'), JSON.stringify(main));
-  writeFileSync(join(build, 'chunk.js'), extra);
+  writeFileSync(join(build, extraFile), extra);
   if (includeMap) {
     writeFileSync(join(build, 'map-worker.cjs'), '');
     writeFileSync(join(build, 'replay-reader.wasm'), '');
@@ -42,6 +42,26 @@ async function makePackage(name: string, main: string[], extra = '', includeSdk 
 }
 
 describe('official Windows builds', () => {
+  it('distinguishes official builds from offline QA', () => {
+    expect(check('--config', 'offline-qa').status).toBe(0);
+    expect(check('--config', 'offline-qa', '', true).status).not.toBe(0);
+    expect(check('--config', 'a'.repeat(32), '', true).status).toBe(0);
+  });
+
+  it.each(['.env.production', 'wg-session.bin.tmp', 'config.json.bak', 'client.pfx', 'chunk.js.map'])(
+    'rejects private files in the archive (%s)', async file => {
+      const archive = await makePackage('private-' + file, [...channels, appId], '', false, true, file);
+      expect(check(archive).stderr).toContain('private file');
+    },
+  );
+
+  it('fails without logging the ID if a second copy reaches preload', async () => {
+    const archive = await makePackage('preload', [...channels, appId], appId, false, true, 'preload.js');
+    const result = check(archive);
+    expect(result.stderr).toContain('outside the main entry');
+    expect(result.stdout + result.stderr).not.toContain(appId);
+  });
+
   it('requires a Wargaming ID and ignores any legacy proxy configuration', () => {
     expect(check('--config', '').stderr).toContain('WG_API_KEY');
     expect(check('--config').status).toBe(0);

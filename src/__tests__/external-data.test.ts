@@ -122,14 +122,26 @@ it('validates XVM rows before indexing so bad duplicates cannot erase good data'
 
 it('keeps valid news and patch entries with missing optional data and a usable fallback link', async () => {
   vi.stubGlobal('fetch', () => new Response(`<rss><channel>
-    <item><title>null</title><link>https://demo.invalid/bad</link></item>
-    <item><title>Update 2.4</title><link>null</link><guid>https://demo.invalid/good</guid>
+    <item><title>null</title><link>https://worldoftanks.eu/en/news/bad</link></item>
+    <item><title>Update 2.4</title><link>null</link><guid>https://worldoftanks.eu/en/news/good</guid>
       <pubDate>bad date</pubDate><description><![CDATA[null]]></description></item>
-    <item><title>Weekend</title><link>https://demo.invalid/more</link></item>
+    <item><title>Weekend</title><link>https://worldoftanks.eu/en/news/more</link></item>
     </channel></rss>`));
-  expect(await fetchNews('EU')).toMatchObject([{ title: 'Update 2.4', link: 'https://demo.invalid/good',
+  expect(await fetchNews('EU')).toMatchObject([{ title: 'Update 2.4', link: 'https://worldoftanks.eu/en/news/good',
     pubDate: '', pubTimestamp: 0, description: '' }, { title: 'Weekend', isEvent: true }]);
   expect(await fetchPatches('EU')).toMatchObject([{ version: '2.4' }]);
+});
+
+it('accepts news only from the selected official feed and disables redirects', async () => {
+  const request = vi.fn(async () => new Response(`<rss>
+    <item><title>Promoted</title><link>https://demo.invalid/news</link></item>
+    <item><title>Other region</title><link>https://worldoftanks.eu/en/news/</link></item>
+    <item><title>News</title><link>http://worldoftanks.com/en/news/</link>
+      <guid>https://worldoftanks.com/en/news/general-news/test/</guid></item>
+    </rss>`));
+  vi.stubGlobal('fetch', request);
+  expect(await fetchNews('NA')).toMatchObject([{ title: 'News', link: 'https://worldoftanks.com/en/news/general-news/test/' }]);
+  expect(request).toHaveBeenCalledWith('https://worldoftanks.com/en/rss/news/', expect.objectContaining({ redirect: 'error' }));
 });
 
 it('distinguishes an empty RSS channel from a failed response so the UI can retain previous news', async () => {

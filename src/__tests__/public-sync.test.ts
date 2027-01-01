@@ -481,7 +481,7 @@ it('matches only available installers for this platform and architecture', () =>
 it('distinguishes actual announcements from similar words', async () => {
   const titles = ['Learn tank basics', 'Updated garage guide', 'Update 2.4.2 is here', 'Weekend missions'];
   vi.stubGlobal('fetch', () => new Response('<rss>' + titles.map((title, i) =>
-    `<item><title>${title}</title><link>https://demo.invalid/${i}</link></item>`).join('') + '</rss>'));
+    `<item><title>${title}</title><link>https://worldoftanks.eu/en/news/${i}</link></item>`).join('') + '</rss>'));
   const all = await fetchNews('EU');
   expect(all.filter(item => item.isEvent).map(item => item.title)).toEqual(['Weekend missions']);
   expect(await fetchPatches('EU')).toMatchObject([{ title: titles[2], version: '2.4.2' }]);

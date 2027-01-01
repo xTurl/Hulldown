@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -43,7 +43,8 @@ jobs:
       - name: Build and verify Linux ZIP and AppImage
         run: npm run make:linux
         env:
-          WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
+          HULLDOWN_RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
+          WG_API_KEY: ${{ !startsWith(github.ref, 'refs/tags/') && 'offline-qa' || secrets.WG_API_KEY }}
       - name: Check desktop menu, ZIP installation, AppImage and replay history
         run: npm run test:linux-install
       - name: Select the two tested packages
@@ -52,7 +53,7 @@ jobs:
           mkdir "$RUNNER_TEMP/packages"
           cp "out/make/zip/linux/x64/hulldown-linux-x64-$version.zip" \
              "out/make/appimage/linux/x64/hulldown-linux-x64-$version.AppImage" "$RUNNER_TEMP/packages/"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: hulldown-linux
           path: ${{ runner.temp }}/packages/

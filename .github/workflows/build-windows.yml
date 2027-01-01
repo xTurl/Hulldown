@@ -8,19 +8,26 @@ on:
     secrets:
       WG_API_KEY:
         required: true
+      WINDOWS_SIGNING_PFX:
+        required: false
+      WINDOWS_SIGNING_PASSWORD:
+        required: false
 
 permissions:
   contents: read
+
+env:
+  WINDOWS_SIGNING_THUMBPRINT: ${{ startsWith(github.ref, 'refs/tags/') && vars.WINDOWS_SIGNING_THUMBPRINT || '' }}
 
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -44,18 +51,49 @@ jobs:
             npm version minor --no-git-tag-version --ignore-scripts
           }
       - run: npm run check:release-docs
+      - name: Import the release certificate on the temporary Windows runner
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          if (!$env:SIGNING_PFX -and !$env:SIGNING_PASSWORD -and !$env:WINDOWS_SIGNING_THUMBPRINT) {
+            Write-Host 'No Windows signing configuration. This build will be unsigned.'
+            exit 0
+          }
+          if (!$env:SIGNING_PFX -or !$env:SIGNING_PASSWORD -or $env:WINDOWS_SIGNING_THUMBPRINT -notmatch '^[a-f0-9]{40}$') {
+            throw 'Windows signing configuration is incomplete.'
+          }
+          $file = Join-Path $env:RUNNER_TEMP 'hulldown-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:SIGNING_PFX))
+            $password = ConvertTo-SecureString $env:SIGNING_PASSWORD -AsPlainText -Force
+            Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password | Out-Null
+            $cert = Get-Item "Cert:\CurrentUser\My\$env:WINDOWS_SIGNING_THUMBPRINT"
+            if (!$cert.HasPrivateKey) { throw 'Signing key unavailable.' }
+          } finally {
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+          }
       - name: Build and verify Windows installer
         run: npm run make:windows
         env:
-          WG_API_KEY: ${{ startsWith(github.ref, 'refs/heads/qa/') && 'offline-qa' || secrets.WG_API_KEY }}
+          HULLDOWN_RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
+          WG_API_KEY: ${{ !startsWith(github.ref, 'refs/tags/') && 'offline-qa' || secrets.WG_API_KEY }}
       - name: Select a single installer
         shell: pwsh
         run: |
           $files = @(Get-ChildItem 'out/make/squirrel.windows/x64' -Filter '*Setup*.exe' -File)
           if ($files.Count -ne 1) { throw 'Expected exactly one Windows setup program' }
+          if ($env:WINDOWS_SIGNING_THUMBPRINT) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $files[0].FullName
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_SIGNING_THUMBPRINT) {
+              throw 'Unexpected installer signature.'
+            }
+          }
           Copy-Item $files[0].FullName 'Hulldown-Setup.exe'
           Copy-Item package.json installer-version.json
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: hulldown-windows
           path: |
@@ -73,13 +111,13 @@ jobs:
       matrix:
         scenario: [fresh, upgrade]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: hulldown-windows
           path: installer

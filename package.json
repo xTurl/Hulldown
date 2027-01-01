@@ -85,15 +85,17 @@
     "@esbuild/linux-x64": "^0.28.2"
   },
   "overrides": {
+    "@electron/asar": {
+      ".": "$@electron/asar",
+      "glob": "^15.0.21"
+    },
     "@electron/rebuild@4.2.1": {
       "node-gyp": "^13.2.0"
     },
     "electron-installer-common@0.10.4": {
-      "@electron/asar": "$@electron/asar",
       "glob@7": "file:scripts/installer-glob"
     },
     "electron-winstaller@5.4.4": {
-      "@electron/asar": "$@electron/asar",
       "temp@0.9.4": {
         "rimraf": "file:scripts/installer-rimraf"
       }

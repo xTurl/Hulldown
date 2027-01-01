@@ -9,6 +9,10 @@ const WG_ERROR_MAP: Record<string, string> = {
   NOT_ENOUGH_SEARCH_LENGTH: 'Search query is too short.',
 };
 
+export function isWgErrorCode(value: unknown): value is string {
+  return typeof value === 'string' && Object.hasOwn(WG_ERROR_MAP, value);
+}
+
 export function friendlyWgError(e: unknown, fallback: string): string {
   const msg = e instanceof Error ? e.message : String(e);
   const detail = msg.split('\n')[0].replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
@@ -17,6 +21,6 @@ export function friendlyWgError(e: unknown, fallback: string): string {
   if (/^(?:SyntaxError: )?Invalid (?:WG response|player statistics|player search results|vehicle statistics|vehicle encyclopedia)$/.test(detail))
     return 'Wargaming returned incomplete data. Please try again in a moment.';
   if (detail === 'Player profile unavailable. Check your account and region in Settings.') return detail;
-  const code = detail.match(/\b[A-Z][A-Z_]{2,}\b/g)?.find(key => Object.hasOwn(WG_ERROR_MAP, key));
+  const code = detail.match(/\b[A-Z][A-Z_]{2,}\b/g)?.find(isWgErrorCode);
   return code ? WG_ERROR_MAP[code] : `${fallback}: ${detail}`;
 }

@@ -8,35 +8,48 @@ permissions:
   contents: read
 
 jobs:
+  scan:
+    uses: ./.github/workflows/secret-scan.yml
+
   windows:
+    needs: scan
     uses: ./.github/workflows/build-windows.yml
     secrets:
       WG_API_KEY: ${{ secrets.WG_API_KEY }}
+      WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+      WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
 
   linux:
+    needs: scan
     uses: ./.github/workflows/build-linux.yml
     secrets:
       WG_API_KEY: ${{ secrets.WG_API_KEY }}
 
   publish:
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
     needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: hulldown-windows
           path: windows
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: hulldown-linux
           path: linux
       - name: Verify the version, select release notes and checksum the tested binaries
+        env:
+          WINDOWS_SIGNING_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_THUMBPRINT }}
         run: |
           npm run check:release-docs
           version=$(node -p "require('./package.json').version")
@@ -48,7 +61,17 @@ jobs:
           (cd release && sha256sum Hulldown-Setup.exe *.zip *.AppImage > SHA256SUMS)
           awk -v heading="## v$version" '$0 == heading { keep=1; next } /^## / { keep=0 } keep' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+          if [ -n "$WINDOWS_SIGNING_THUMBPRINT" ]; then
+            echo -e '\nThe Windows installer has a verified Authenticode signature.' >> notes.md
+          else
+            echo -e '\nThe Windows installer is unsigned. Windows may show an unknown publisher.' >> notes.md
+          fi
           cat >> notes.md <<'INSTALL'
+
+          Verify the downloaded file with GitHub CLI before installing.
+          Replace FILE with its path.
+
+          `gh attestation verify FILE --repo xTurl/Hulldown --signer-workflow xTurl/Hulldown/.github/workflows/release.yml --source-ref refs/tags/TAG`
 
           ### Installation
 
@@ -56,8 +79,13 @@ jobs:
           - Linux x64 (AppImage) — allow the file to run as a program and open it. To update, close Hulldown and replace the file.
           - Linux x64 (ZIP) — extract the ZIP and run `bash install.sh` for the desktop menu or `./hulldown` for portable use.
           INSTALL
+          sed -i "s|refs/tags/TAG|refs/tags/v$version|" notes.md
+      - name: Attest the three tested packages and their checksum file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: 'release/*'
       - name: Publish both systems together
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           repository: xTurl/hulldown-releases
           token: ${{ secrets.RELEASES_TOKEN }}

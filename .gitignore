@@ -114,6 +114,12 @@ CLAUDE.md
 *.wotreplay
 cache.db
 cache.db-*
+wg-session.bin*
+config.json.bak
+config.json.tmp
+config.json.*.bak
+config.json.*.tmp
+/config.json
 
 # Local development credentials and caches
 /.aws/
@@ -121,6 +127,10 @@ cache.db-*
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+*.pfx
+*.p12
+*.key
+*.pem
 
 # Local Rust build of the replay reader
 /scripts/replay-reader/target/

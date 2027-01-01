@@ -1,5 +1,5 @@
 /**
- * shell:openExternal IPC handler tests — protocol allowlist enforcement.
+ * shell:openExternal IPC handler tests — destination allowlist enforcement.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -101,38 +101,33 @@ describe('shell:openExternal', () => {
     openExternalMock.mockClear();
   });
 
-  it('opens https URLs', async () => {
-    await invoke('shell:openExternal', 'https://worldoftanks.eu/news');
-    expect(openExternalMock).toHaveBeenCalledWith('https://worldoftanks.eu/news');
+  it.each([
+    'https://worldoftanks.eu/en/news/specials/new-year/',
+    'https://worldoftanks.com/',
+    'https://worldoftanks.asia/en/news/',
+    'https://github.com/xTurl/Hulldown-releases/releases/tag/v1.17.1',
+    'https://github.com/xTurl/Hulldown-releases/releases/download/v1.17.1/Hulldown-Setup.exe',
+    'https://github.com/xTurl/Hulldown-releases/releases/download/v1.17.1/hulldown-linux-x64-1.17.1.AppImage',
+    'https://wiki.wargaming.net/en/Battle_Mechanics#Spotting',
+    'https://hulldown.app/privacy/',
+    'https://discord.gg/jFCBdcpzgD',
+  ])('opens a trusted link %s', async url => {
+    await invoke('shell:openExternal', url);
+    expect(openExternalMock).toHaveBeenCalledWith(url);
   });
 
-  it('opens http URLs', async () => {
-    await invoke('shell:openExternal', 'http://example.com');
-    expect(openExternalMock).toHaveBeenCalledWith('http://example.com');
-  });
-
-  it('opens mailto URLs', async () => {
-    await invoke('shell:openExternal', 'mailto:support@example.com');
-    expect(openExternalMock).toHaveBeenCalledWith('mailto:support@example.com');
-  });
-
-  it('rejects javascript: URLs', async () => {
-    await expect(invoke('shell:openExternal', 'javascript:alert(1)')).rejects.toThrow('Disallowed URL protocol');
-    expect(openExternalMock).not.toHaveBeenCalled();
-  });
-
-  it('rejects file: URLs', async () => {
-    await expect(invoke('shell:openExternal', 'file:///etc/passwd')).rejects.toThrow('Disallowed URL protocol');
-    expect(openExternalMock).not.toHaveBeenCalled();
-  });
-
-  it('rejects custom app protocols (e.g. steam:)', async () => {
-    await expect(invoke('shell:openExternal', 'steam://run/1')).rejects.toThrow('Disallowed URL protocol');
-    expect(openExternalMock).not.toHaveBeenCalled();
-  });
-
-  it('rejects malformed URLs', async () => {
-    await expect(invoke('shell:openExternal', 'not-a-url')).rejects.toThrow('Invalid URL');
+  it.each([
+    'http://worldoftanks.eu/en/news/', 'mailto:support@example.com',
+    'file:///etc/passwd', 'steam://run/1', 'javascript:alert(1)', 'not-a-url',
+    'https://worldoftanks.eu@demo.invalid/en/news/', 'https://worldoftanks.eu.evil.invalid/en/news/',
+    'https://worldoftanks.eu/en/news/../redirect', 'https://worldoftanks.eu/en/news/?access_token=private',
+    'https://github.com/xTurl/other/releases/tag/v1.17.1',
+    'https://github.com/xTurl/Hulldown-releases/releases/download/v1.17.1/hulldown-linux-x64-1.17.0.zip',
+    'https://github.com/xTurl/Hulldown-releases/releases/download/v1.17.1/other.exe',
+    'https://discord.gg/other', 'https://www.youtube.com/redirect',
+    null, 123, { url: 'https://worldoftanks.com/' },
+  ])('rejects untrusted input without reflecting the URL (%#)', async url => {
+    await expect(invoke('shell:openExternal', url)).rejects.toThrow(/^Disallowed external link$/);
     expect(openExternalMock).not.toHaveBeenCalled();
   });
 });

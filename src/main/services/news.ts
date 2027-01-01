@@ -1,4 +1,5 @@
 import { diag } from './diagnostics';
+import { isNewsLink } from './external-links';
 import type { NewsItem, PatchItem } from '../../shared/types';
 
 const NEWS_URLS: Record<string, string> = {
@@ -20,12 +21,13 @@ function patchType(title: string): PatchItem['patchType'] | null {
 export async function fetchNews(region: string): Promise<NewsItem[]> {
   const url = NEWS_URLS[region] || NEWS_URLS.EU;
   const response = await fetch(url, {
+    redirect: 'error',
     headers: { 'User-Agent': 'Mozilla/5.0' },
     signal: AbortSignal.timeout(8000),
   });
   diag('network','news-http',response.ok?'ok':'error',{status:response.status});
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return parseRss(await response.text());
+  return parseRss(await response.text(), new URL(url).origin);
 }
 
 function extractTag(xml: string, tag: string): string {
@@ -43,7 +45,7 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-function parseRss(xml: string): NewsItem[] {
+function parseRss(xml: string, origin: string): NewsItem[] {
   if (!/<rss\b[^>]*>[\s\S]*<\/rss\s*>/i.test(xml)) {
     diag('network', 'news-invalid', 'error');
     throw new Error('Invalid news feed');
@@ -58,7 +60,7 @@ function parseRss(xml: string): NewsItem[] {
     if (!content) continue;
     const title = stripHtml(extractTag(content, 'title'));
     const link = [extractTag(content, 'link'), extractTag(content, 'guid')]
-      .find(url => /^https?:\/\//i.test(url) && URL.canParse(url));
+      .find(url => isNewsLink(url) && url.startsWith(origin + '/'));
     if (!title || !link) continue;
     const date = extractTag(content, 'pubDate');
     const timestamp = Date.parse(date);

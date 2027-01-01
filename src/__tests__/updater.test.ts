@@ -123,3 +123,17 @@ it('does not contact GitHub during development', async () => {
   await expect(checkForUpdates()).resolves.toBeNull();
   expect(get).not.toHaveBeenCalled();
 });
+
+it('rejects releases from other sources and never uses an unexpected download path', async () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }));
+  for (const fields of [{ html_url: 'https://demo.invalid/' }, { html_url: repo + '/tag/v1.0.0' },
+    { draft: true }, { prerelease: true }, { tag_name: 'v1.13.0-preview' }]) {
+    respond(JSON.stringify({ ...release, ...fields }));
+    await expect(checkForUpdates()).resolves.toBeNull();
+  }
+  for (const url of ['https://demo.invalid/Hulldown-Setup.exe', repo + '/download/v1.0.0/Hulldown-Setup.exe',
+    windows.browser_download_url + '?redirect=other', repo + '/download/v1.12.10/Other.exe']) {
+    respond(JSON.stringify({ ...release, assets: [{ ...windows, browser_download_url: url }] }));
+    await expect(checkForUpdates()).resolves.toEqual({ version: '1.12.10', releaseUrl, downloadUrl: null });
+  }
+});

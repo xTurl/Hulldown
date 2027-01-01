@@ -10,6 +10,16 @@ import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
+// Squirrel signs the packaged executables and the setup program. Keep the
+// private key in the Windows certificate store, out of the command line.
+export function windowsSigning(thumbprint: string | undefined) {
+  if (!thumbprint) return {};
+  if (!/^[a-f0-9]{40}$/i.test(thumbprint)) throw new Error('Invalid Windows signing certificate thumbprint.');
+  return {
+    signWithParams: `/sha1 ${thumbprint} /fd SHA256 /tr http://timestamp.digicert.com /td SHA256`,
+  };
+}
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: {
@@ -54,6 +64,7 @@ const config: ForgeConfig = {
   makers: [
     new MakerSquirrel({
       setupIcon: path.resolve(__dirname, 'assets/icon.ico'),
+      ...windowsSigning(process.env.WINDOWS_SIGNING_THUMBPRINT),
     }),
     new MakerZIP({}, ['darwin']),
     new LinuxZip({}, ['linux']),

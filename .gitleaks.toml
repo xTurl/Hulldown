@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+# Two vehicle identifiers in replay test fixtures trigger generic-api-key.
+[[allowlists]]
+condition = "AND"
+paths = ['''^src/__tests__/(abandoned-backfill|session-review)\.test\.ts$''']
+regexes = ['''^uk-(GB158_Executor|GB123_GSOR_1006_v7)$''']
+
+[[rules]]
+id = "wargaming-app-id"
+description = "Wargaming application ID"
+regex = '''(?i)(?:wg[_-]?api[_-]?key|application_id)["']?\s*[:=]\s*["']?([a-f0-9]{32})\b'''
+secretGroup = 1

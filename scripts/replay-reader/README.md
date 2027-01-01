@@ -31,10 +31,12 @@ To rebuild from the repository root with Rust and Cargo, install the WebAssembly
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo test --manifest-path scripts/replay-reader/Cargo.toml --locked
-CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C link-arg=--max-memory=201326592" \
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo -C link-arg=--max-memory=201326592" \
   cargo build --manifest-path scripts/replay-reader/Cargo.toml --release --locked --target wasm32-unknown-unknown
 cp scripts/replay-reader/target/wasm32-unknown-unknown/release/hulldown_replay_reader.wasm assets/replay-reader.wasm
 npm test -- battle-map replay-timeline replay-tracking replay-tactics replay-coach incoming-fire rock-models
 ```
+
+The [source path mapping](https://doc.rust-lang.org/rustc/remap-source-paths.html) keeps the local Cargo cache path out of the binary. The checked-in reader was built with Arch Linux Rust 1.101.0 and the matching wasm32 standard library. Different toolchains can produce different bytes. Compare a clean rebuild with `cmp` before replacing a binary when no code has changed.
 
 When updating dependencies, check the normal and proc-macro dependencies for this target and update [the bundled notices](../../assets/replay-reader-NOTICES.txt). Keep the 192 MiB memory ceiling and the import-free ABI. Rebuild the desktop package and run the installer smoke test after changes.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restrict update downloads and news links to their official sources. Keep unexpected Wargaming response text out of the interface.
+- Check packages for private files and misplaced application IDs. Add release attestations, optional Windows signing and redacted credential scans.
+- Update packaging dependencies and remove machine-specific Cargo cache paths from the replay reader.
+
 ## v1.17.1
 
 ### Replay imports and scan warnings

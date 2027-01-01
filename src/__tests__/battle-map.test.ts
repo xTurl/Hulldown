@@ -475,7 +475,9 @@ describe('local recording boundaries', () => {
   });
 
   it('ships an import-free reader with a bounded input buffer', () => {
-    const module = new WebAssembly.Module(new Uint8Array(readFileSync('assets/replay-reader.wasm')));
+    const bytes = readFileSync('assets/replay-reader.wasm');
+    expect(bytes.toString('latin1')).not.toMatch(/\/tmp\/|\/home\/|\/Users\/|[A-Z]:\\Users\\/i);
+    const module = new WebAssembly.Module(new Uint8Array(bytes));
     expect(WebAssembly.Module.imports(module)).toEqual([]);
     const { reserve } = new WebAssembly.Instance(module).exports;
     expect(typeof reserve === 'function' && reserve(16 * 1024 * 1024 + 1)).toBe(0);

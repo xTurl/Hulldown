@@ -310,7 +310,8 @@ it('separates offline QA, a missing key, HTTP status, WG rejection and a confirm
   expect(wgMode('offline-qa')).toBe('offline-qa');
   expect(wgMode(secret)).toBe('configured');
   expect(fetch).not.toHaveBeenCalled();
-  await expect(getPlayerInfo(1, secret, 'EU')).rejects.toThrow();
+  await expect(getPlayerInfo(1, secret, 'EU')).rejects.toThrow(/^Invalid WG response$/);
+  expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: 'error' }));
   expect(log.report()).toContain('wg-profile-http ok status=200');
   expect(log.report()).toContain('wg-profile-api error');
   expect(log.report()).not.toContain('wg-confirmed');

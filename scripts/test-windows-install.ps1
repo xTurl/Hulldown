@@ -20,6 +20,12 @@ function Install-Hulldown([string]$Setup, [string]$Expected) {
     if (!(Test-Path $file -PathType Leaf)) { throw "Missing $file" }
   }
   if ($Expected -ne $baseline) {
+    if ($env:WINDOWS_SIGNING_THUMBPRINT) {
+      $signature = Get-AuthenticodeSignature -LiteralPath $binary
+      if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_SIGNING_THUMBPRINT) {
+        throw 'Unexpected application signature.'
+      }
+    }
     $sqlite = Join-Path $root "app-$Expected\resources\node_modules\better-sqlite3\build\Release\better_sqlite3.node"
     if (!(Test-Path -LiteralPath $sqlite -PathType Leaf)) { throw 'Missing packaged native SQLite binding.' }
   }

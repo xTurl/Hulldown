@@ -3,6 +3,7 @@ import https from 'https';
 import { app } from 'electron';
 import { z } from 'zod';
 import { parseRows } from './external-rows';
+import { isExternalLink, releasesUrl } from './external-links';
 
 import type { UpdateInfo } from '../../shared/types';
 
@@ -20,7 +21,9 @@ export function matchesBuild(name: string, platform = process.platform, arch = p
 
 const GITHUB_REPO = 'xTurl/Hulldown-releases';
 const releaseInfo = z.object({
-  tag_name: z.string().regex(/^v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/),
+  tag_name: z.string().regex(/^v?\d+\.\d+\.\d+$/),
+  draft: z.literal(false).optional(),
+  prerelease: z.literal(false).optional(),
   html_url: z.httpUrl(),
   assets: z.unknown().optional(),
 });
@@ -43,7 +46,7 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
   if (process.env.HULLDOWN_FAKE_UPDATE) {
     return Promise.resolve({
       version: '999.0.0',
-      releaseUrl: 'https://github.com/xTurl/Hulldown-releases/releases',
+      releaseUrl: releasesUrl,
       downloadUrl: null,
     });
   }
@@ -75,17 +78,25 @@ export function checkForUpdates(): Promise<UpdateInfo | null> {
             const latest = release.tag_name.replace(/^v/, '');
             const current = app.getVersion();
             if (isNewer(latest, current)) {
+              const releaseUrl = releasesUrl + '/tag/' + release.tag_name;
+              if (release.html_url.toLowerCase() !== releaseUrl.toLowerCase()) {
+                finish('invalid', res.statusCode);
+                return;
+              }
               const assets = parseRows(release.assets, download);
               if (!assets && release.assets !== undefined) diag('network', 'update-assets-invalid', 'warn');
               if (assets && (assets.missing || assets.invalid)) {
                 const { missing, invalid, total } = assets;
                 diag('network', 'update-assets-partial', 'warn', { missing, invalid, total });
               }
-              const asset = assets?.rows.find(a => matchesBuild(a.name, process.platform, process.arch, latest));
+              const prefix = releasesUrl + '/download/' + release.tag_name + '/';
+              const asset = assets?.rows.find(a => matchesBuild(a.name, process.platform, process.arch, latest) &&
+                isExternalLink(prefix + a.name) &&
+                a.browser_download_url.toLowerCase() === (prefix + a.name).toLowerCase());
               finish('available',res.statusCode,{
                 version: latest,
-                releaseUrl: release.html_url,
-                downloadUrl: asset?.browser_download_url ?? null,
+                releaseUrl,
+                downloadUrl: asset ? prefix + asset.name : null,
               });
             } else {
               finish('current',res.statusCode);

@@ -16,7 +16,7 @@ npm ci
 
 `npm ci` installs the locked dependencies, including the SQLite binaries. The project includes the compiled replay reader. You only need Rust to [rebuild that component](../scripts/replay-reader/README.md).
 
-For live player and vehicle statistics, copy [`.env.example`](../.env.example) to `.env` and set `WG_API_KEY` to a [Wargaming application ID](https://developers.wargaming.net/applications/). Use `cp .env.example .env` in a shell or `Copy-Item .env.example .env` in PowerShell. Keep the file out of Git. [Vite](../vite.main.config.ts) embeds the ID in the main process at build time.
+For live player and vehicle statistics, use a separate development [Wargaming application ID](https://developers.wargaming.net/applications/). If `.env` does not exist, create it from [`.env.example`](../.env.example) with `install -m 600 .env.example .env` on Linux or `Copy-Item .env.example .env` in PowerShell. Set `WG_API_KEY` and keep the file out of Git. [Vite](../vite.main.config.ts) embeds the ID in the main process at build time. Anyone with the package can read it. Never put a player token, server secret or publishing credential in this field.
 
 Optional account linking uses the same application ID. The main process requests a [WG OpenID login](https://developers.wargaming.net/reference/all/wot/auth/login/) and opens the approved regional HTTPS page in the system browser. The short-lived callback binds to IPv4 loopback on an ephemeral port with a random path. Requests for [private player data](https://developers.wargaming.net/reference/all/wot/account/info/) and logout send credentials in the HTTPS POST body with redirects disabled. The renderer receives only connection status and selected account fields. Keep tokens, redirect URLs and raw responses out of diagnostics. An explicit opt-in enables an encrypted session file with Electron safeStorage when supported. Linux plaintext and unknown backends use memory only.
 
@@ -153,7 +153,7 @@ TZ=America/Los_Angeles npm test
 | `npm run test:linux-install` | Check ZIP installation, the launcher and the AppImage. Test fresh profiles and saved history in both formats. |
 | `npm run make:deb` | Build an optional Debian package with `dpkg` and `fakeroot`. The default makers skip this target. |
 
-Both platform-specific make commands require a configured WG ID or the QA value. [Package checks](../scripts/check-windows-build.mjs) verify the embedded ID, local analysis channels and map reader, and check bundled scripts for online analysis clients.
+Both platform-specific make commands require a configured WG ID or the QA value. [Package checks](../scripts/check-windows-build.mjs) reject private files, source maps and copies of the configured ID outside the main entry. They also verify local analysis channels and the map reader, and check bundled scripts for online analysis clients.
 
 After renderer or packaging changes on Linux x64, install `unzip`, `desktop-file-utils`, `curl` and `sha256sum` (coreutils). Rebuild before testing because the [installer test](../scripts/test-linux-install.sh) reads both artifacts from `out/make`.
 
@@ -169,6 +169,7 @@ When upgrading Forge or a maker, check the overrides and `allowScripts` in [pack
 
 - [Forge](../forge.config.ts) copies the target platform's SQLite prebuild to `resources/node_modules/better-sqlite3/build/Release/better_sqlite3.node`. Keep that path in sync with [db.ts](../src/main/services/db.ts) and the [Linux installer](../scripts/install-linux.sh).
 - The `@electron/rebuild@4.2.1` override selects node-gyp 13 for tar 8 support. Recheck it when upgrading Forge. The npm 12 script policy uses supplied binaries for SQLite and esbuild and allows the pinned Windows maker to select its 7-Zip binaries.
+- The `@electron/asar` override keeps the installers on the project's ASAR version and selects glob 15 for its archive walk. Remove the nested override once ASAR accepts a patched glob release directly. Check `npm ls glob @electron/asar` and both platform makers after changes.
 - `electron-installer-common` and `electron-winstaller` use the project's ASAR version. The local [glob](../scripts/installer-glob/index.cjs) and [rimraf](../scripts/installer-rimraf/index.cjs) adapters supply the callback APIs expected by the Debian installer and Windows staging cleanup. Keep the matching devDependencies so npm resolves the local paths from the project root. Retire each adapter and override when its consumer no longer needs it.
 - The [Linux ZIP writer](../scripts/linux-zip.ts) preserves Unix permissions and symlinks. [Squirrel startup](../src/main/squirrel-startup.ts) handles Windows installer events.
 - The [AppImage builder](../scripts/make-appimage.sh) downloads fixed releases of appimagetool and the type 2 runtime. Update their URLs and SHA-256 digests together. CI runs AppImage with `APPIMAGE_EXTRACT_AND_RUN=1` so it works without a FUSE mount. For a desktop check, also launch the file directly on a machine with FUSE.
@@ -179,14 +180,24 @@ Run `npm test -- desktop-package` to check binary selection, archive metadata an
 
 For the first release with WG sign-in, complete the [account linking checklist](wargaming-security.md#manual-release-checklist), including the README, privacy policy and website updates.
 
-The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/workflows/build-linux.yml) build workflows accept manual runs and pushes to `qa/desktop-*` branches. Those QA branches use the `offline-qa` application ID.
+The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/workflows/build-linux.yml) build workflows accept manual runs and pushes to `qa/desktop-*` branches. Branch builds use `offline-qa`. Tag builds require the release application ID.
 
 - Windows runs WG security tests and an Electron DPAPI test before packaging. A clean install and an upgrade from the pinned 1.12.2 installer run on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history. A synthetic WG session in an isolated profile spans the installer run.
 - Linux checks the ZIP, desktop launcher, repeat installation and AppImage. Both formats must restore history after a restart. The AppImage runtime sets `APPIMAGE`, which lets the update banner select the matching format.
 
 The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and either installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
 
-For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Before bumping the version, prepare both sets of release notes.
+For an official release, configure the GitHub Actions secrets `WG_API_KEY` for builds and `RELEASES_TOKEN` for publishing. Limit the publishing token to the releases repository with contents write access. Confirm the [WG application type and limits](https://developers.wargaming.net/documentation/guide/getting-started/) and retire unused IDs in the developer portal. Replacing an ID in Git does not revoke it.
+
+The [credential check](../.github/workflows/secret-scan.yml) scans the current tree and its history with Gitleaks, including a WG-specific rule. Only two exact test vehicle names and the historical first-commit finding have exceptions. The release waits for this check before it runs the makers. The publish job creates [GitHub attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) for the three packages and `SHA256SUMS`. Verify downloads against the [source repository and tag](../SECURITY.md#verify-a-download).
+
+### Optional Windows Authenticode signing
+
+For a local Windows build, install a trusted code-signing certificate with a private key in the current user's personal store and set `WINDOWS_SIGNING_THUMBPRINT` to its 40 hexadecimal digits. Forge passes the certificate selector to SignTool. Signatures and timestamps use SHA-256.
+
+For hosted tag builds with an exportable certificate, configure the repository variable `WINDOWS_SIGNING_THUMBPRINT` and secrets `WINDOWS_SIGNING_PFX` (base64 of the password-protected PFX) and `WINDOWS_SIGNING_PASSWORD`. The workflow imports the certificate on the disposable Windows runner and removes the temporary file. Only the import step receives those two secrets. The build checks the installer signature and the install tests check the installed executable against the expected thumbprint. With all three settings absent the build remains unsigned. Partial configurations fail. Never commit signing material. Hardware-backed keys require a compatible signing provider.
+
+### Prepare a version tag
 
 1. Move completed items from `## Unreleased` into a new `## vX.Y.Z` section in the [changelog](../CHANGELOG.md).
 2. Add the newest entry at the top of [`RELEASE_NOTES`](../src/shared/release-notes.ts). Use `X.Y.Z` without the `v`, a short title and two to five highlights for players. Keep technical details in the changelog.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isWgErrorCode } from '../../shared/utils/wgErrors';
 import { diag } from './diagnostics';
 import { losesCoverage, parseRows } from './external-rows';
 import { wgMode, wgConfiguration } from './wg-mode';
@@ -57,7 +58,7 @@ async function fetchJson(url: string, timeout: number): Promise<unknown> {
     const start = Date.now();
     diag('network', service, 'detail', {attempt});
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+      const response = await fetch(url, { signal: AbortSignal.timeout(timeout), redirect: 'error' });
       diag('network', service+'-http', response.ok ? 'ok' : 'warn',
         {status: response.status, durationMs: Date.now()-start, attempt});
       if (!response.ok) throw new HttpError(response.status);
@@ -84,10 +85,16 @@ async function fetchJson(url: string, timeout: number): Promise<unknown> {
 }
 
 async function fetchWgData(url: string, timeout: number) {
-  const body = await fetchJson(url, timeout) as { status: string; error?: { message?: unknown }; data: unknown };
+  // Neither provider text nor a parsing error containing a response excerpt
+  // should travel over IPC. The request URL contains the application ID.
+  const body = await fetchJson(url, timeout).catch(error => {
+    if (error instanceof HttpError) throw error;
+    if (error instanceof SyntaxError) throw new SyntaxError('Invalid WG response');
+    throw new Error('fetch failed');
+  }) as { status: string; error?: { message?: unknown }; data: unknown };
   if (body.status === 'error') {
     const message = body.error?.message;
-    throw new Error(typeof message === 'string' && message ? message : 'WG API error');
+    throw new Error(isWgErrorCode(message) ? message : 'Invalid WG response');
   }
   return body.data;
 }

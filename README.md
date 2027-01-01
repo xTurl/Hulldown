@@ -10,7 +10,7 @@ Hulldown is a free, [open-source](LICENSE) desktop companion for **World of Tank
 
 ## Installing and updating
 
-Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). GitHub also provides `SHA256SUMS` to verify your file. Updates are manual. Close Hulldown before installing a new version.
+Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). [Verify the download](SECURITY.md#verify-a-download) before running it. The Windows installer for 1.17.1 is unsigned. Starting with 1.17.2, the release notes say whether the installer is signed. Updates are manual. Close Hulldown before installing a new version.
 
 - **Windows 10 or 11 (x64)** — Run `Hulldown-Setup.exe`. Install over the previous version to keep your history.
 - **Linux x64 · AppImage (recommended)** — Download `hulldown-linux-x64-<version>.AppImage`. In the file properties, allow it to run as a program and double-click it. To update, replace the file and give the new one execute permission.
@@ -78,6 +78,8 @@ The app contacts Wargaming for public statistics, vehicle details, icons and new
 [Privacy policy](https://hulldown.app/privacy/) · [Local data and legacy keys](docs/player-guide.md#local-data-and-privacy) · [Back up your history](docs/player-guide.md#profile-files)
 
 ## Help and feedback
+
+For suspected security problems or exposed credentials, [contact the maintainer privately](SECURITY.md#report-a-security-problem-privately).
 
 - **Left a battle early?** Keep the replay and open the final result in the WoT garage. The next scan can [recover a matching report](docs/player-guide.md#missing-results).
 - **Scan warning?** Select **X** to hide it during automatic scans. Scan manually from the header to see the details again if the problem persists.

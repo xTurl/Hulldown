@@ -3,6 +3,7 @@ import { wgCommands } from '../../shared/types/wg-account';
 import { COACH_PERIODS, SESSION_DAYS } from '../../shared/utils/periods';
 import { OPENING_SECONDS } from '../../shared/utils/training';
 import { z } from 'zod';
+import { isExternalLink } from '../services/external-links';
 import type { AppConfig } from '../../shared/types';
 
 export const languageSchema = z.enum(['en', 'pl']).default('en');
@@ -11,6 +12,7 @@ export const historyArgs = z.tuple([playerKey, z.enum(historyActions)]);
 export const wgAccountArgs = z.tuple([playerKey, z.enum(wgCommands), z.enum(['pl', 'en'])]);
 export const battleIconsArgs = z.tuple([z.string().max(120).regex(/^[a-z]+-[a-zA-Z0-9_-]+$/)]);
 export const setupIconsArgs = z.tuple([]);
+export const externalLinkArgs = z.tuple([z.string().max(2048).refine(isExternalLink)]);
 
 export function assertString(value: unknown, name: string): string {
   if (typeof value !== 'string') {

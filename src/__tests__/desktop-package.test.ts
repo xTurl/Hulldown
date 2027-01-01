@@ -5,7 +5,15 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import config from '../../forge.config';
+import config, { windowsSigning } from '../../forge.config';
+
+it('selects only a certificate in the Windows store and rejects malformed signing configuration', () => {
+  expect(windowsSigning(undefined)).toEqual({});
+  expect(windowsSigning('')).toEqual({});
+  const certificate = 'ab'.repeat(20);
+  expect(windowsSigning(certificate).signWithParams).toContain('/sha1 ' + certificate + ' /fd SHA256');
+  expect(() => windowsSigning(certificate + ' /f unwanted')).toThrow('Invalid Windows signing');
+});
 
 it.each(['linux', 'win32'] as const)('packages the %s x64 SQLite binary independently of the build host', async platform => {
   const output = mkdtempSync(join(tmpdir(), 'hulldown package '));

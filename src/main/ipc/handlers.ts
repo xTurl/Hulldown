@@ -26,7 +26,7 @@ import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings } from '../../shared/utils/wn8';
 import {
   historyArgs, wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs,
+  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs, externalLinkArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo } from '../../shared/types';
 import * as appState from '../services/app-state';
@@ -37,8 +37,6 @@ import { getBattleMap } from '../services/battle-map';
 import { prepareReplayRatings, readPlayerInfo, readTankDetails, readTankList } from '../services/public-stats';
 import { readSetupIcons } from '../services/setup-icons';
 import { readBattleIcons, readFieldIcons } from '../services/game-icons';
-
-const ALLOWED_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
 function forceRefresh(raw: unknown) {
   return raw === undefined ? false : assertBoolean(raw, 'force');
@@ -411,17 +409,9 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
     return result.canceled ? null : result.filePaths[0];
   });
 
-  handle('shell:openExternal', (url) => {
-    const urlStr = url as string;
-    let parsed: URL;
-    try {
-      parsed = new URL(urlStr);
-    } catch {
-      throw new Error(`Invalid URL: ${urlStr}`);
-    }
-    if (!ALLOWED_PROTOCOLS.includes(parsed.protocol)) {
-      throw new Error(`Disallowed URL protocol: ${parsed.protocol}`);
-    }
-    return shell.openExternal(urlStr);
+  handle('shell:openExternal', (...args) => {
+    const result = externalLinkArgs.safeParse(args);
+    if (!result.success) throw new Error('Disallowed external link');
+    return shell.openExternal(result.data[0]);
   });
 }
