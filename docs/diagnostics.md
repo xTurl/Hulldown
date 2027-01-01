@@ -16,7 +16,7 @@ Detailed logging adds cache timings, successful matches, migration steps and dec
 
 ## Read the timeline
 
-The TXT header includes Polish labels and notes even with the English interface. Search for the event codes below. They stay the same across languages.
+The TXT header and notes use English regardless of the interface language. Search for the event codes below when comparing reports from different builds.
 
 1. **Identify the build.** Check the app version, build ID, platform, write status and time range. Two builds can share a version. After an update, check the `launch` entry for the run you are investigating. Event timestamps use UTC. Battle fields `day` and `time` use local time.
 2. **Find `>>> PROBLEM`.** The marker's `lastOp` identifies the last operation, excluding account detection when the player menu opens. In `R2/O7`, `R2` is the run and `O7` is the operation. `O0` means there is no associated call. Follow the same run and operation numbers. `sourceOp` links requests that share a scan.
@@ -39,7 +39,7 @@ The TXT header includes Polish labels and notes even with the English interface.
 
 If the player menu shows an error, choose **Mark problem** while the message is visible. The marker records `syncError=player:info` or `syncError=tanks:list`. When the matching failure is still in the log, follow `sourceOp` in the same run. A later automatic scan may have changed `lastOp`.
 
-The **Ostatni błąd IPC** line shows the latest failed call and its recorded cause. For example, `failure-type-error read=null property=name` means the app tried to read a name from a null value. Only recognized property names appear. When available, `mainLine` and `mainColumn` refer to the compiled main process for that build. The report omits raw exception messages, stack traces and paths.
+The **Last IPC error** line shows the latest failed call and its recorded cause. For example, `failure-type-error read=null property=name` means the app tried to read a name from a null value. Only recognized property names appear. When available, `mainLine` and `mainColumn` refer to the compiled main process for that build. The report omits raw exception messages, stack traces and paths.
 
 For partial responses, `missing` counts null entries, `invalid` counts unusable entries and `total` counts all entries in the batch.
 
@@ -53,7 +53,7 @@ For partial responses, `missing` counts null entries, `invalid` counts unusable 
 
 ### Rating tables, news and updates
 
-The **Ostatnie odczyty** line shows the latest result for each source, including validation after HTTP 200.
+The **Latest readings** line shows the latest result for each source, including validation after HTTP 200.
 
 | Event | What it tells you |
 |---|---|
@@ -102,7 +102,7 @@ The log shows when the scanner read a result. It cannot tell which WoT window th
 
 ## Developer checks
 
-The `wg:account` channel records generic IPC metadata. A completed call can carry a failed sign-in or refresh. In **Settings**, open **Diagnostics** and preview the report. The line **Ostatni problem z kontem WG** identifies the last account warning or failure in the retained history. Match its run and operation number with the network events below. A later successful operation can supersede an earlier warning. The separate public statistics indicator does not establish a private session.
+The `wg:account` channel records generic IPC metadata. A completed call can carry a failed sign-in or refresh. In **Settings**, open **Diagnostics** and preview the report. The line **Last WG account issue** identifies the last account warning or failure in the retained history. Match its run and operation number with the network events below. A later successful operation can supersede an earlier warning. The separate public statistics indicator does not establish a private session.
 
 The browser allows three minutes for consent. Its slow-operation timer allows extra time for the private read and public catalogues. Explicit cancellation is a normal event. The main process records only predefined categories and standard event metadata. Never include the browser callback URL, session file, token or private account data in a report.
 

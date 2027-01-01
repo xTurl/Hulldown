@@ -76,7 +76,7 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
     if (command.action !== 'export') return status;
     const now = new Date();
     const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
-    const name = 'Hulldown-diagnostyka-' + local.slice(0, 10) + '-' + local.slice(11, 16).replace(':','') + '.txt';
+    const name = 'Hulldown-diagnostics-' + local.slice(0, 10) + '-' + local.slice(11, 16).replace(':','') + '.txt';
     const epoch = log.epoch;
     const report = log.report();
     const { canceled, filePath } = await dialog.showSaveDialog({

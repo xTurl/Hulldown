@@ -43,7 +43,7 @@ it('routes every channel through the registry and handles native cancellation an
     expect(report).toContain('>>> PROBLEM');
     expect(report).toContain('scale=125');
     expect(report).not.toMatch(/diagnostics:|private_token/);
-    expect(showSaveDialog.mock.calls[0][0].defaultPath).toMatch(/^Hulldown-diagnostyka-\d{4}-\d\d-\d\d-\d{4}\.txt$/);
+    expect(showSaveDialog.mock.calls[0][0].defaultPath).toMatch(/^Hulldown-diagnostics-\d{4}-\d\d-\d\d-\d{4}\.txt$/);
     showSaveDialog.mockImplementationOnce(async () => {
       await log.reset(true);
       return { filePath: file };

@@ -11,6 +11,7 @@ Electron + Vue desktop app for World of Tanks. Replays feed local SQLite history
 
 ## Project rules
 
+- Always write repository documentation, security policies, release notes, comments, scripts, CLI output and other maintainer-facing text in English, even when chatting in Polish. Preserve intentional localization, language tests, sample data and proper names.
 - Keep the renderer sandboxed with Node integration off. Never expose legacy keys to the renderer or accept new ones.
 - Keep IPC handlers, Zod validators, preload, `src/shared/types/global.d.ts` and the [diagnostic policy](docs/diagnostics.md#developer-checks) in sync.
 - Coaching stays deterministic and offline. Use cached data for analysis. Refresh public stats and rating tables during public sync.

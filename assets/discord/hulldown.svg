@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Hulldown Discord</title>
+  <defs>
+    <linearGradient id="plate" x2="0" y2="1">
+      <stop stop-color="#303742"/>
+      <stop offset=".54" stop-color="#1b1f26"/>
+      <stop offset="1" stop-color="#0e1014"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffa65e"/>
+      <stop offset="1" stop-color="#ff792f"/>
+    </linearGradient>
+    <!-- Same silhouette as assets/icon.svg. -->
+    <path id="mark" d="
+      M25 14h11v3h5l4 4 13-2v5l-13 2v5L31 28 15 31l4-14h6z
+      M8 36l23-4 23 4-5 6-18-4-18 4z
+      M16 45l15-3 15 3-15 6z"/>
+  </defs>
+  <rect width="64" height="64" fill="url(#plate)"/>
+  <use xlink:href="#mark" fill="url(#sun)"/>
+</svg>

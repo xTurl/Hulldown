@@ -19,7 +19,7 @@
 | See how much damage I need for a target rating | [WN8 and WNX lab](wn8-lab.md) |
 | Plan a tank setup | [Equipment and crew](player-guide.md#equipment-and-crew) · [Field modifications](player-guide.md#field-modifications) |
 
-- [Wargaming sign-in and device privacy](wargaming-security.md) · [Bezpieczne logowanie po polsku](wargaming-bezpieczenstwo.md)
+- [Wargaming sign-in and device privacy](wargaming-security.md) · [Sign-in checklist for players](wargaming-sign-in.md)
 
 ## Troubleshooting
 

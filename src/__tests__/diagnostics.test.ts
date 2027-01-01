@@ -125,7 +125,7 @@ it('links a player menu error to the failed sync after later scans and keeps onl
     return log.record('ui', code, outcome, { ...fields, lastOp: log.significant });
   } } });
   await markProblem('/settings', 'player:info');
-  expect(log.report()).toMatch(/Ostatni błąd IPC · player:info · .*R1\/O1 .*failure-type-error error read=null property=name mainLine=42 mainColumn=135/);
+  expect(log.report()).toMatch(/Last IPC error · player:info · .*R1\/O1 .*failure-type-error error read=null property=name mainLine=42 mainColumn=135/);
   expect(log.report()).toMatch(/>>> PROBLEM .*route=\/settings .*syncError=player:info .*lastOp=2 sourceOp=1/);
   expect(eventSchema.safeParse(['problem', 'warn', { syncError: secret }]).success).toBe(false);
   const other = new TypeError("Cannot read properties of undefined (reading '" + secret + "')");
@@ -184,7 +184,7 @@ it('summarizes feed validation after HTTP success without saving response conten
   diag('network', 'tomato-fallback', 'warn', { cached: true });
   const txt = log.report();
   expect(txt).toContain('xvm-partial warn missing=1 invalid=1 total=3');
-  expect(txt).toMatch(/Ostatnie odczyty: .*xvm-partial warn .*tomato-fallback warn .*news-invalid error/);
+  expect(txt).toMatch(/Latest readings: .*xvm-partial warn .*tomato-fallback warn .*news-invalid error/);
   await log.flush();
   expect(txt + local()).not.toContain(secret);
 });
@@ -200,7 +200,7 @@ it('captures slow operations before they finish and emits a single resolution af
     diag('scan', 'saved-replay', 'ok', { count: 1 });
   });
   vi.advanceTimersByTime(16000);
-  expect(log.report()).toMatch(/W toku .*replays:scan start/);
+  expect(log.report()).toMatch(/In progress .*replays:scan start/);
   expect(log.report()).toContain('slow-operation timeout');
   resolve();
   await pending;
@@ -249,7 +249,7 @@ it('bounds floods, preserves incident context through rotation and rejects a cor
   const resumed = start();
   const report = resumed.report();
   expect(report).toMatch(/before-mark[\s\S]*>>> PROBLEM[\s\S]*after-mark/);
-  expect(report).toMatch(/nadmiar: \d+ \/ 0 \/ [1-9]\d* \/ [1-9]\d* \/ 1 \/ [1-9]/);
+  expect(report).toMatch(/overflow: \d+ \/ 0 \/ [1-9]\d* \/ [1-9]\d* \/ 1 \/ [1-9]/);
   expect(report).not.toContain(secret);
   vi.setSystemTime(Date.now() + 8 * 86400000);
   expect(resumed.report()).not.toContain('before-mark');
@@ -364,12 +364,12 @@ it('groups identical idle scan cycles and reports the last UI receipt', async ()
     diag('scan', 'scan-unchanged', 'ok', { auto: true, op: i });
   }
   expect(journal.report()).toContain('×3');
-  expect(journal.report()).toContain('Odbiór skanu: scan-unchanged');
+  expect(journal.report()).toContain('Scan delivery: scan-unchanged');
   await trace('replays:scan', () => diag('scan', 'scan-complete', 'ok', { added: 1 }));
-  expect(journal.report()).toContain('Odbiór skanu: niepotwierdzony');
+  expect(journal.report()).toContain('Scan delivery: unconfirmed');
   diag('scan', 'scan-applied', 'ok', { op: 4, version: 2 });
   diag('ui', 'session-view', 'ok', { version: 2 });
-  expect(journal.report()).toContain('widok: session-view ok');
+  expect(journal.report()).toContain('view: session-view ok');
 });
 
 it('does not overwrite a different file when adding the TXT extension', async () => {
@@ -387,5 +387,5 @@ it('links the view receipt to the shared scan when a renderer reloads in flight'
   });
   diag('scan', 'scan-applied', 'ok', { op: 2, version: 3 });
   diag('ui', 'session-view', 'ok', { version: 3 });
-  expect(log.report()).toContain('Odbiór skanu: scan-applied · widok: session-view ok');
+  expect(log.report()).toContain('Scan delivery: scan-applied · view: session-view ok');
 });

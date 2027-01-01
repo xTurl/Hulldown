@@ -90,7 +90,7 @@ it('checks sender and owner across IPC and omits credentials and wallet data fro
     await log.flush();
     const contents = readdirSync(dir).map(name => readFileSync(join(dir, name), 'utf8'));
     expect(contents.join('')).toContain('wg:account');
-    expect(log.report()).toContain('Ostatni problem z kontem WG');
+    expect(log.report()).toContain('Last WG account issue');
     expect(log.report()).toContain('wg-auth-request-failed error');
     expect(log.report()).toContain('wg-sync error');
     expect(log.report()).toContain('wg-link ok');

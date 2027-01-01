@@ -71,7 +71,7 @@ The WG permission screen covers more than Hulldown uses. The app checks your acc
 
 By default, the connection ends when you quit or the session expires. You can remember it for up to seven days with secure system storage. Select **Disconnect WG** in **Settings** to remove the saved connection and request revocation. If WG cannot confirm it, end the session in WG Account Management.
 
-Optional balance history keeps up to 30 local calendar days of credit readings in the unencrypted database. Disconnect pauses collection. To delete the readings, open **Economy**, choose **Balance** and select **Stop and erase history**. See [sign-in security](docs/wargaming-security.md) and [the Polish safety guide](docs/wargaming-bezpieczenstwo.md).
+Optional balance history keeps up to 30 local calendar days of credit readings in the unencrypted database. Disconnect pauses collection. To delete the readings, open **Economy**, choose **Balance** and select **Stop and erase history**. See [sign-in security](docs/wargaming-security.md) and [the sign-in checklist](docs/wargaming-sign-in.md).
 
 The app contacts Wargaming for public statistics, vehicle details, icons and news, XVM and Tomato.gg for rating values, and GitHub for updates.
 

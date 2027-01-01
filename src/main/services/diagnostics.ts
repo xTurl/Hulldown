@@ -504,7 +504,7 @@ export class Journal {
       return [
         e.code === 'problem' ? '>>> PROBLEM' : '',
         stamp(e.at),
-        e.times > 1 ? '×' + e.times + ' → ' + stamp(e.last) : '',
+        e.times > 1 ? '×' + e.times + ' to ' + stamp(e.last) : '',
         'R' + e.run + '/O' + e.op,
         e.result === 'error' || e.result === 'timeout'
           ? 'ERROR'
@@ -540,50 +540,50 @@ export class Journal {
         wg +
         ' · ' +
         (this.confirmed
-          ? 'API odpowiedziało poprawnie w tym uruchomieniu'
+          ? 'API responded successfully during this run'
           : wgConfiguration === 'configured'
-            ? 'konfiguracja obecna, brak potwierdzonej odpowiedzi WG'
-            : 'tylko lokalne źródła wyników'),
+            ? 'configured, no confirmed WG response'
+            : 'local result sources only'),
       'UTC ' +
         stamp(rows[0]?.at) +
         ' — ' +
         stamp(Date.now()) +
-        ' · lokalnie UTC' +
+        ' · local UTC' +
         -new Date().getTimezoneOffset() / 60,
-      'Zapis ' +
+      'Storage ' +
         (this.stateFailure || this.failure || (!this.settings.enabled ? 'off' : this.written ? 'ok' : 'RAM')) +
-        ' · ostatni zapis ' +
+        ' · last write ' +
         stamp(this.written) +
         ' · ' +
         (this.settings.until > Date.now()
-          ? 'verbose ' + this.settings.area + ' → ' + stamp(this.settings.until)
+          ? 'verbose ' + this.settings.area + ' until ' + stamp(this.settings.until)
           : 'standard'),
-      'Pominięte szczegóły / utracone zapisy / zgrupowane / rotacja / uszkodzone / nadmiar: ' +
+      'Skipped details / lost writes / grouped / rotated / corrupt / overflow: ' +
         Object.values(this.counts).join(' / '),
-      'Ostatnie odczyty: ' + (sources.join(' | ') || 'brak danych'),
-      ...(wgIssue ? ['Ostatni problem z kontem WG · ' + fmt(wgIssue)] : []),
-      'Autoskan ' + (this.automatic ?? '—') + ' · ostatni skan ' + (lastScan ? fmt(lastScan) : 'brak zakończenia'),
-      'Odbiór skanu: ' +
-        (latestUI?.code ?? 'niepotwierdzony') +
-        ' · widok: ' +
-        (rendered ? rendered.code + ' ' + rendered.result : 'brak potwierdzenia dla tej wersji danych'),
-      'Decyzje odzyskiwania: ' + ([...new Set(scanRows.map((e) => e.code))].join(', ') || 'brak danych'),
-      'Problemy: ' +
+      'Latest readings: ' + (sources.join(' | ') || 'no data'),
+      ...(wgIssue ? ['Last WG account issue · ' + fmt(wgIssue)] : []),
+      'Automatic scan ' + (this.automatic ?? '—') + ' · last scan ' + (lastScan ? fmt(lastScan) : 'no completion recorded'),
+      'Scan delivery: ' +
+        (latestUI?.code ?? 'unconfirmed') +
+        ' · view: ' +
+        (rendered ? rendered.code + ' ' + rendered.result : 'no confirmation for this data version'),
+      'Recovery decisions: ' + ([...new Set(scanRows.map((e) => e.code))].join(', ') || 'no data'),
+      'Issues: ' +
         ([...byArea].map(([a, s]) => a + ' ×' + s.count + ' ' + stamp(s.last)).join(' | ') ||
-          'brak w zapisanym zakresie'),
-      ...(failedIpc && cause ? ['Ostatni błąd IPC · ' + failedIpc.code + ' · ' + fmt(cause)] : []),
+          'none in retained history'),
+      ...(failedIpc && cause ? ['Last IPC error · ' + failedIpc.code + ' · ' + fmt(cause)] : []),
       ...(issue
         ? [
-            'Ostatni błąd lub limit: ' + fmt(issue),
-            'Poprzedni sukces: ' + (beforeIssue ? fmt(beforeIssue) : 'brak danych'),
+            'Last error or timeout: ' + fmt(issue),
+            'Previous success: ' + (beforeIssue ? fmt(beforeIssue) : 'no data'),
           ]
         : []),
-      'W toku / bez zakończenia: ' + ([...pending.values()].map(fmt).join('\n') || '—'),
-      'Brak wpisu nie potwierdza sukcesu. skip = pominięto, empty = sprawdzono bez wyniku, unknown = brak rozstrzygnięcia.',
-      'R = uruchomienie, O = operacja IPC i wynik w UI, scan = skan. B = bitwa w obrębie uruchomienia.',
-      'pending = oczekuje. denied = brak dostępu. busy = plik zajęty. format = nieznany format. unmatched = brak dopasowania.',
-      'no-baseline = brak wcześniejszych liczników. ambiguous = niejednoznaczna suma. saved = zapisano. scan-applied = odebrano w UI.',
-      'Po zapisie sprawdź scan-applied i session-view. Przy lukach powtórz z logami szczegółowymi i oznacz problem.',
+      'In progress / no completion recorded: ' + ([...pending.values()].map(fmt).join('\n') || '—'),
+      'A missing entry does not confirm success. skip = skipped, empty = checked with no result, unknown = inconclusive.',
+      'R = run, O = IPC operation and UI result, scan = scan ID. B = battle within a run.',
+      'pending = waiting. denied = access denied. busy = file in use. format = unknown format. unmatched = no match.',
+      'no-baseline = no prior counters. ambiguous = ambiguous total. saved = stored. scan-applied = received by the UI.',
+      'After saving, check scan-applied and session-view. For gaps, repeat with detailed logging and mark the problem.',
       '',
       ...rows.map(fmt),
       '',

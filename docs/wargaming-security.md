@@ -1,6 +1,6 @@
 # Wargaming sign-in security
 
-[Player instructions](player-guide.md#optional-wargaming-connection) · [Polish safety guide](wargaming-bezpieczenstwo.md) · [Tests and release checks](#verification)
+[Player instructions](player-guide.md#optional-wargaming-connection) · [Sign-in checklist](wargaming-sign-in.md) · [Tests and release checks](#verification)
 
 **Scope.** This document covers the optional connection for the World of Tanks PC wallet, garage and personal reserves. Signing in is unnecessary for public statistics, replay review or manual credit goals. The integration uses Wargaming (WG) web services and the operating system browser. It never needs a running game, a client modification, access to process memory or interception of game traffic.
 
