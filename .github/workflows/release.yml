@@ -26,6 +26,8 @@ jobs:
       WG_API_KEY: ${{ secrets.WG_API_KEY }}
 
   publish:
+    if: github.repository == 'xTurl/Hulldown' && github.ref_type == 'tag'
+    environment: production
     permissions:
       contents: read
       attestations: write
@@ -33,6 +35,10 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
+      - name: Require the protected publishing token
+        env:
+          HAS_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
+        run: test "$HAS_TOKEN" = true
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
