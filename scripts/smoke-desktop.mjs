@@ -39,7 +39,7 @@ function writeReplay(file, late = false, partial = false, header = {}) {
     Object.assign(player, {
       originalCredits: 20000, appliedPremiumCreditsFactor100: 150, subtotalCredits: 30000,
       credits: 40000, autoRepairCost: 2000, autoLoadCost: [3000, 0], autoEquipCost: [500, 0, 0],
-      maxHealth: 1500, damageReceived: 1000, damageReceivedFromInvisibles: 900,
+      maxHealth: 1500, damageReceived: 1000, damageReceivedFromInvisibles: 900, markOfMastery: 4,
       details: {
         '(16, 0)': { damageDealt: 1400, damageReceived: 0, directHits: 4, piercings: 4, directHitsReceived: 0 },
         '(17, 0)': { damageDealt: 945, damageReceived: 1000, directHits: 4, piercings: 3, directHitsReceived: 3 },

@@ -205,6 +205,13 @@ describe('replay coaching', () => {
     expect(f.evidence()).toBeUndefined();
   });
 
+  it('highlights dominant assistance ahead of a smaller unanswered exchange', () => {
+    insertBattles([{ ...fixture().parse(), assist: 7715 }]);
+    const report = getLocalBattleDebrief(owner, arena, 'EU', 'pl');
+    expect(report.lesson?.strength).toContain('7715');
+    expect(report.context?.opponents.some(o => o.dealt === 1500 && !o.taken)).toBe(true);
+  });
+
   it('joins roster and results, preserves the score and keeps raw IDs and names out of the evidence', () => {
     const replay = fixture().parse();
     expect(replay.replayEvidence?.exposure).toEqual({ unseen: 900, maxHp: 1700 });

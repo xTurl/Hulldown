@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
+import type { MapFiles } from '../main/services/spatial/map-files';
 import { activeRecordingRow, clipEndEvent, replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
 import { contactsAt, healthAt, markerAt, playerAt, separatedContacts, supportAt } from '../shared/utils/replay-positions';
@@ -287,13 +288,55 @@ describe('battle playback', () => {
     expect(replayTimeline(map).focus.time).toBe(1.4);
   });
 
-  it('selects separate observed directions, ignoring nearby vehicles and narrow angles', () => {
-    const map = mapFrom(), player = { x: .5, y: .5 };
-    const [east, north] = contactsAt(map, 2);
-    expect(separatedContacts(player, [east, north], map.size)).toEqual(['F7', 'D6']);
-    for (const p of [{ x: .5, y: .47 }, { x: .8, y: .55 }]) {
-      expect(separatedContacts(player, [east, { ...north, ...p }], map.size)).toBeUndefined();
+  describe('possible crossfire', () => {
+    const player = { x: .5, y: .5 };
+    const files: MapFiles = { bounds, vehicleClass: () => 'AT-SPG', elevation: () => 10, intersectsCover: () => false };
+    function scene(overrides: Partial<MapFiles> = {}, old = false) {
+      const data = recording();
+      data[8] = { 16: [270, 270, null, null, null, null], 17: [180, 180] };
+      return analyseRecording(data, match, { ...files, ...overrides }, old, undefined, undefined, { enemies })!;
     }
+
+    it('requires two current firing directions and drops a path after the player moves', () => {
+      const map = scene(), contacts = contactsAt(map, 2.1);
+      expect(separatedContacts(player, contacts, map.size)).toEqual(['F7', 'D6']);
+      expect(separatedContacts({ ...player, x: .504 }, contacts, map.size)).toBeUndefined();
+      expect(separatedContacts(player, contactsAt(map, 2.25), map.size)).toBeUndefined();
+      const [east, north] = contacts;
+      for (const p of [{ y: .47 }, { x: .8, y: .55, gunBearing: 279 }, { minimapUntil: 5 },
+        { gunBearing: undefined }, { gunBearing: 191 }, { crossfireAt: undefined }]) {
+        expect(separatedContacts(player, [east, { ...north, ...p }], map.size)).toBeUndefined();
+      }
+    });
+
+    it('rejects minimap and distant contacts before selecting the widest pair, including Glacier J9', () => {
+      const j9 = { x: .826, y: .899 };
+      const [first, second] = contactsAt(scene(), 2);
+      const h0 = { ...first, x: .95, y: .727, sector: 'H0', gunBearing: 216, crossfireAt: j9 };
+      const a3 = { ...second, x: .29, y: .09, sector: 'A3', gunBearing: 146, crossfireAt: j9 };
+      expect(separatedContacts(j9, [h0, a3], 1000)).toBeUndefined();
+      const f6 = { ...a3, x: .55, y: .55, sector: 'F6' };
+      expect(separatedContacts(j9, [h0, { ...a3, minimapUntil: 5 }, f6], 1000)).toEqual(['H0', 'F6']);
+      expect(separatedContacts(j9, [h0, f6], 1500)).toBeUndefined();
+    });
+
+    it('checks the draw circle in metres and handles gun bearings across north', () => {
+      const [east, north] = contactsAt(scene(), 2);
+      const south = { ...north, sector: 'H6', y: .75, gunBearing: 359 };
+      expect(separatedContacts(player, [east, south], 2260)).toEqual(['F7', 'H6']);
+      expect(separatedContacts(player, [east, south], 2261)).toBeUndefined();
+    });
+
+    it('withholds uncertain or obstructed paths without removing visible contacts', () => {
+      for (const map of [scene({}, true), scene({ vehicleClass: () => 'SPG' }), scene({ vehicleClass: undefined }),
+        scene({ elevation: undefined }), scene({ elevation: x => x > 40 && x < 42 ? 12 : 10 }),
+        scene({ elevation: (_, z) => z > 50 ? undefined : 10 }), scene({ elevation: () => 14 }),
+        scene({ intersectsCover: undefined }), scene({ intersectsCover: ([x]) => x === 100 })]) {
+        const contacts = contactsAt(map, 2);
+        expect(contacts).toHaveLength(2);
+        expect(separatedContacts(player, contacts, map.size)).toBeUndefined();
+      }
+    });
   });
 
   it('orders events, flags a real shift between shots and keeps each high-cost moment once', () => {
@@ -332,7 +375,7 @@ describe('battle playback', () => {
     const after = { x: .55, y: .5, time: 22.5, bearing: 170, lost: 300 };
     map.shots = [before, after];
     expect(earlierPosition(map, 1)).toEqual({ index: 0, metres: 50 });
-    for (const patch of [{ lost: undefined }, { lost: 5 }, { bearing: 110 }, { x: .54 }, { x: .3 }, { time: 19 }]) {
+    for (const patch of [{ lost: undefined }, { lostAtFire: 50 }, { lost: 5 }, { bearing: 110 }, { x: .54 }, { x: .3 }, { time: 19 }]) {
       expect(earlierPosition({ ...map, shots: [{ ...before, ...patch }, after] }, 1)).toBeUndefined();
     }
     const data = recording();

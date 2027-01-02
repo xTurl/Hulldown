@@ -43,6 +43,9 @@ if (target !== '--config') {
   if (!files.includes('.vite/build/map-worker.cjs') || !files.includes('.vite/build/replay-reader.wasm')) {
     throw new Error('The packaged application is missing the replay map reader.');
   }
+  if (process.env.HULLDOWN_UPDATE_PUBLIC_KEY && !main.includes(process.env.HULLDOWN_UPDATE_PUBLIC_KEY)) {
+    throw new Error('The packaged application is missing the configured update verification key.');
+  }
   const analysis = [
     'coach:local-report', 'battle:local-debrief', 'battle:map', 'tanks:local-tips', 'session:review',
     'coach:evidence', 'coach:wn8-lab', 'training:preview', 'training:current', 'training:history',

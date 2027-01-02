@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tacticalAdvice } from '../renderer/utils/replay-advice';
 import type { BattleMap, MapPoint } from '../shared/types/battle-map';
 import { balanceIn, balanceState, flankOf, flanks, flanksFor, openingFlankAxis, recentRisk } from '../shared/utils/replay-flanks';
 import { contactsAt, enemyTracks, lostContactsAt, playerAt, recentContacts, supportAt } from '../shared/utils/replay-positions';
@@ -24,7 +25,7 @@ function frame(map: BattleMap, time: number) {
     recent: recentContacts(lostContactsAt(enemyTracks(map), time), time) };
 }
 function direction(map: BattleMap, time = 10) {
-  return maneuverAt(frame(map, time), map.size);
+  return maneuverAt(frame(map, time), map);
 }
 
 describe('recorded flank balance', () => {
@@ -136,7 +137,12 @@ describe('recorded flank balance', () => {
     map.allies![0] = stationary(.18, .8, 0, 10);
     expect(replayTimeline(map).highlights.some(e => e.flank)).toBe(false);
     map.allies![0].destroyedAt = 10;
-    expect(replayTimeline(map).highlights.find(e => e.flank)).toMatchObject({ time: 10, flank: { zone: 'West' } });
+    const event = replayTimeline(map).highlights.find(e => e.flank)!;
+    expect(event).toMatchObject({ time: 10, alone: true, flank: { zone: 'West' } });
+    expect(tacticalAdvice(event)).toContain('last tank');
+    expect(event.maneuver).toBeUndefined();
+    map.allies!.push(stationary(.9));
+    expect(replayTimeline(map, 'x').highlights.find(e => e.flank)?.alone).toBe(false);
   });
 
   it('counts distant allies in the band and withholds a verdict when a teammate is unlocated', () => {
@@ -175,6 +181,51 @@ describe('recorded flank balance', () => {
 });
 
 describe('changes in support', () => {
+  it('does not turn a marginal crossing of the circle into a retreat warning', () => {
+    const map = battle();
+    map.allies = [track(t => point(.2 + Math.min(.156, t * .01)))];
+    expect(frame(map, 20).group.nearby).toBe(0);
+    expect(replayTimeline(map).events.some(e => e.support)).toBe(false);
+    map.allies = [track(t => point(.2 + Math.min(.156, t * .01) + Math.max(0, t - 30) * .01))];
+    expect(replayTimeline(map).events.find(e => e.support)?.time).toBeGreaterThan(20);
+  });
+
+  it('recognises a return towards spawn despite increasing separation from allies', () => {
+    const map = battle();
+    map.route = [track(t => point(.2 + Math.min(t, 60 - t) * .01)).samples];
+    map.allies = [track(t => point(.2 + Math.min(t, 30) * .01))];
+    map.contacts = [];
+    const event = replayTimeline(map).events.find(e => e.support)!;
+    expect(event.support?.returning).toBe(true);
+    expect(event.maneuver).toBeUndefined();
+    expect(tacticalAdvice(event)).toContain('towards spawn');
+  });
+
+  it('reviews a favorable exchange only with verified losses and a continuous observation window', () => {
+    const map = battle();
+    map.route = [track(t => point(.2 + Math.min(.25, t * .015))).samples];
+    map.allies = [stationary(.2)];
+    map.contacts = [stationary(.55)];
+    map.health = { max: 1700, readings: [{ time: 0, hp: 1700 }, { time: 13, hp: 1404 }, { time: 19, hp: 1000 }] };
+    map.events = {
+      shots: [588, 1262].map((dealt, i) => ({ time: 12 + i * 3, target: { name: 'Tank', dealt } })),
+      losses: [{ time: 13, lost: 296 }, { time: 19, lost: 404 }],
+    };
+    map.shots = map.events.shots.map(({ time }) => ({ time, ...playerAt(map.route, time)!, bearing: 90 }));
+    const change = () => replayTimeline(map).events.find(e => e.support)!;
+    expect(change()).toMatchObject({ time: 11, exchange: { dealt: 1850, lost: 700 } });
+    expect(change().maneuver).toBeUndefined();
+    expect(tacticalAdvice(change())).toContain('700 HP');
+    map.partial = true;
+    expect(change().exchange).toBeUndefined();
+    map.partial = false;
+    map.events.shots[1].time = 27;
+    expect(change().exchange).toBeUndefined();
+    map.events.shots[1].time = 15;
+    map.route = [map.route[0].filter(p => p.time < 26)];
+    expect(change().exchange).toBeUndefined();
+  });
+
   it('tracks a withdrawal towards spawn and the later loss of a different ally with the same model', () => {
     const map = battle();
     map.route = [track(t => point(Math.min(.6, .2 + .02 * t))).samples];
@@ -223,6 +274,17 @@ describe('changes in support', () => {
 });
 
 describe('suggested manoeuvres', () => {
+  it('skips an ally lost during the decision window and tries the next sector', () => {
+    const map = battle();
+    map.route = [stationary(.5).samples];
+    map.contacts = [];
+    map.allies = [{ ...stationary(.66), destroyedAt: 13 }, stationary(.29)];
+    expect(direction(map)?.letter).toBe('B');
+    map.allies[1].inactiveAt = 25;
+    expect(direction(map)).toBeUndefined();
+    map.allies[0].destroyedAt = 26;
+    expect(direction(map)?.letter).toBe('A');
+  });
   it('avoids a recent minimap threat until expiry, reappearance elsewhere or confirmed destruction', () => {
     const map = battle();
     map.route = [stationary(.5).samples];

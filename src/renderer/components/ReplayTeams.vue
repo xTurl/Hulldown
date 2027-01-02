@@ -6,6 +6,7 @@ import { TANK_TYPE_LABELS } from '../utils/tankDisplay';
 import type { supportAt } from '../../shared/utils/replay-positions';
 import { supportRadius } from '../../shared/utils/replay-positions';
 import ReplayTankIcon from './ReplayTankIcon.vue';
+import TankLabel from './TankLabel.vue';
 
 const props = defineProps<{
   rows: TeamRow[];
@@ -65,7 +66,7 @@ watch([() => props.selected, all, selectedIndex], () => {
             @mouseenter="$emit('hover', tank.id)" @mouseleave="$emit('hover')"
             @click="$emit('select', tank.id)">
             <b>{{ tank.id }}</b><ReplayTankIcon :type="tank.tankType" />
-            <span class="name">{{ tank.name }}<span v-if="tank.platoon" class="sr-only"> · {{ $t('Your platoon') }}</span></span>
+            <span class="name"><TankLabel :tank-id="tank.tankId" :name="tank.name" /><span v-if="tank.platoon" class="sr-only"> · {{ $t('Your platoon') }}</span></span>
             <span v-if="tank.sector" class="place">
               <strong>{{ tank.sector }}</strong>
               <small v-if="tank.distance != null">{{ number(Math.round(tank.distance)) }} m</small>
@@ -85,7 +86,10 @@ watch([() => props.selected, all, selectedIndex], () => {
 </template>
 
 <style scoped>
-.teams { margin: 0 0 14px; font-size: 13px; }
+.teams { margin: 0 0 14px; font-size: 13px; container-type: inline-size; }
+@container (max-width: 640px) {
+  .name :deep(.thumbnail) { display: none; }
+}
 .spread, label { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 label { min-height: 38px; cursor: pointer; color: var(--muted); }
 input { accent-color: var(--gold); }

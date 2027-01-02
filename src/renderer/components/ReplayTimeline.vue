@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { computed, onBeforeUnmount, ref, shallowRef, toRef, watch } from 'vue';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
 import { incomingContext, positionContext, sectorOf } from '../../shared/utils/firing-position';
@@ -8,6 +9,7 @@ import { earlierPosition, replayTimeline, type RecordedEventKind, type ReplayEve
 import { duration, number, replayTime } from '../utils/format';
 import { selectedImpact, hitAmmo, shotDescription, shotOutcomeLabel, withAmmo, zeroHitDescription } from '../utils/shot-effects';
 import { activeRecordingRow, clipEndEvent, replayFocusReason } from '../utils/replay-focus';
+import { shotLossAdvice, tacticalAdvice } from '../utils/replay-advice';
 import { lastSeenLabels } from '../utils/replay-labels';
 import { useReplayTracking, type MarkerId } from '../composables/useReplayTracking';
 import { useReplayCamera } from '../composables/useReplayCamera';
@@ -225,6 +227,9 @@ function eventName(event: ReplayEvent) {
   if (event.kind === 'end') return tr('End of route');
   if (event.kind === 'contact') return tr('First recorded enemy');
   if (event.flank) return tr('Outnumbered · {0}', tr(event.flank.zone));
+  if (event.support && event.alone) return tr('Last tank on your team');
+  if (event.support && event.exchange) return tr('Exchange without nearby allies');
+  if (event.support?.returning) return tr('Moving back towards spawn');
   if (event.support && !event.support.advanced && !event.support.threat && !event.support.hit)
     return tr('Allies falling back');
   if (event.kind === 'support') return event.support?.threat || event.support?.hit
@@ -252,18 +257,7 @@ const advice = computed(() => {
   if (current.value?.kind === 'shot' && !shot.value) return tr('The shots could not be matched reliably to your route.');
   if (map.recordingOnly) return tr('Playback uses the original recording. Coach needs a full battle result.');
   const s = shot.value, ctx = shotContext.value, origin = source.value;
-  if (reversal.value) return current.value?.maneuver
-    ? tr('Consider regrouping towards {0} if the way is clear. Check for crossfire before you move.', current.value.maneuver.sector)
-    : tr('Check the way back to cover before trading again. Can you hold the flank until help arrives?');
-  if (change.value) {
-    if (!change.value.hit && !change.value.threat && !change.value.advanced)
-      return tr('Your allies moved back towards spawn. Check whether you can still hold this position or should regroup with them.');
-    if (!change.value.hit && !change.value.threat)
-      return tr('Before pushing farther down this flank, check whether a teammate can follow. If not, wait in cover.');
-    if (change.value.fallback)
-      return tr('An ally was in {0}. If the route was clear, consider falling back towards that sector before the next exchange.', change.value.fallback);
-    return tr('This was a good time to check your way out. If the route was clear, consider falling back behind cover before the next exchange.');
-  }
+  if (current.value && (reversal.value || change.value)) return tacticalAdvice(current.value);
   if (origin?.otherSector) return tr('Hits came from {0} and {1}. Before peeking again, use cover to block one direction.', origin.otherSector, origin.sector);
   if (origin?.angle != null && Math.abs(origin.angle) >= 45)
     return tr('The shot that hit you came from a different direction. Before peeking again, check sector {0} as well.', origin.sector);
@@ -274,9 +268,8 @@ const advice = computed(() => {
   if (ctx?.comparison) return tr('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', ctx.comparison.metres);
   if (alternative.value) return tr('You fired in a similar direction {0} m away and lost no HP in the next 4 s. Compare the two positions before deciding where to peek.', alternative.value.metres);
   if (s?.lost && ctx?.repeatedLoss) return tr('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.');
-  if (angles.value) return tr('Check {0} and {1} before moving out. Can you keep cover on one side while watching the other?', ...angles.value);
-  if (s?.lost && s.moved != null && s.moved <= 8) return tr('Next time, leave room to reverse. Pull back behind cover as soon as you fire and reload there.');
-  if (s?.lost) return tr('Before the next shot, choose a spot where you can break the enemy’s line of fire with a short move.');
+  if (angles.value) return tr('Possible crossfire from {0} and {1}. Can you keep cover on one side while watching the other?', ...angles.value);
+  if (s?.lost || s?.lostAtFire) return shotLossAdvice(s);
   if (current.value?.move) return tr('Before changing flanks, choose the next firing position and a place to stop if you come under fire.');
   if (s?.ridge) return tr('On a crest like this, ease forward just until you can fire, then reverse down the slope.');
   if (ctx && ctx.count >= 3) return tr('If you get spotted here, change your angle before the next shot so the enemy has to aim again.');
@@ -358,7 +351,7 @@ const advice = computed(() => {
           <template v-if="tracked">
             <ReplayTankIcon :type="tracked.tankType" />
             <div class="identity">
-              <b :title="tracked.name">{{ tracked.id }} · {{ tracked.name }}</b>
+              <b :title="tracked.name">{{ tracked.id }} · <TankLabel :tank-id="tracked.tankId" :name="tracked.name" /></b>
               <span v-if="observation">{{ observation.sector }}<template v-if="observation.distance != null"> · {{ number(Math.round(observation.distance)) }} m</template><template v-if="observation.minimap"> · {{ $t('Minimap') }}</template><template v-if="observation.hp"> · {{ hpText(observation.hp) }}</template></span>
               <span v-else-if="marker?.lastSeen != null">{{ marker.sector }} · {{ lastSeenText(marker.lastSeen) }}</span>
               <span v-else-if="tracked.destroyedAt != null && time >= tracked.destroyedAt">{{ $t('Destroyed') }} · {{ clock(tracked.destroyedAt) }}</span>
@@ -459,8 +452,9 @@ const advice = computed(() => {
             <p v-if="change.hit" class="negative font-bold">{{ $t('At {0} you lost {1} HP.', clock(change.hit.time), number(change.hit.lost)) }}</p>
           </template>
           <p v-if="current?.move">{{ $t('Your last firing position was {0} m away.', number(current.move.metres)) }}</p>
+          <p v-if="shot?.lostAtFire" class="negative font-bold">{{ $t('You lost {0} HP at the same time as this shot.', number(shot.lostAtFire)) }}</p>
           <p v-if="shot?.lost" class="negative font-bold">{{ $t('You lost {0} HP shortly after firing.', number(shot.lost)) }}</p>
-          <p v-else-if="shot?.lost === 0" class="positive">{{ $t('You took no damage immediately after this shot.') }}</p>
+          <p v-else-if="shot?.lost === 0 && !shot.lostAtFire" class="positive">{{ $t('You took no damage immediately after this shot.') }}</p>
           <p>{{ advice }}</p>
           <div v-if="layers.direction && current?.maneuver" class="direction">
             <button class="action chosen" :aria-pressed="!!maneuver" @click="toggleManeuver">

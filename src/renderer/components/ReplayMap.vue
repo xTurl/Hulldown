@@ -7,6 +7,7 @@ import { sectorOf, focusShot, incomingContext, positionContext, shotBeforeHit } 
 import { fixed, number, replayTime } from '../utils/format';
 import BattleIcon from './BattleIcon.vue';
 import { hitAmmo, shotEffectLabel, shotOutcomeLabel } from '../utils/shot-effects';
+import { shotLossAdvice } from '../utils/replay-advice';
 import { tr } from '../i18n';
 import Icon from './Icon.vue';
 import ReplayField from './ReplayField.vue';
@@ -257,6 +258,7 @@ function pick(event: MouseEvent) {
             <b class="whitespace-nowrap" :class="{ positive: target.dealt }">{{ number(target.dealt) }} HP</b>
           </p>
           <p v-else-if="recordedShot" class="note">{{ shotOutcomeLabel(recordedShot.outcome) }}</p>
+          <p v-if="shot.lostAtFire" class="negative font-bold">{{ $t('You lost {0} HP at the same time as this shot.', number(shot.lostAtFire)) }}</p>
           <p v-if="shot.lost">
             <b class="negative">{{ shot.lossDelay != null && shot.lossDelay >= .1
               ? $t('You lost {0} HP within about {1} s of firing.', number(shot.lost), fixed(shot.lossDelay, 1))
@@ -266,7 +268,7 @@ function pick(event: MouseEvent) {
                 : $t('By then you had moved about {0} m from your firing position.', fixed(shot.moved, 1)) }}
             </template>
           </p>
-          <p v-else-if="shot.lost === 0">
+          <p v-else-if="shot.lost === 0 && !shot.lostAtFire">
             <b class="positive">{{ $t('You took no damage immediately after this shot.') }}</b>
             <span v-if="shot.moved != null && shot.moved >= 15"> {{ $t('You moved {0} m away after firing.', Math.round(shot.moved)) }}</span>
           </p>
@@ -280,8 +282,7 @@ function pick(event: MouseEvent) {
             <p class="tip">{{ $t('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', context.comparison.metres) }}</p>
           </template>
           <p v-else-if="shot.lost && context.repeatedLoss" class="tip">{{ $t('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.') }}</p>
-          <p v-else-if="shot.lost && shot.moved != null && shot.moved <= 8" class="tip">{{ $t('Next time, leave room to reverse. Pull back behind cover as soon as you fire and reload there.') }}</p>
-          <p v-else-if="shot.lost" class="tip">{{ $t('Before the next shot, choose a spot where you can break the enemy’s line of fire with a short move.') }}</p>
+          <p v-else-if="shot.lost || shot.lostAtFire" class="tip">{{ shotLossAdvice(shot) }}</p>
           <p v-else-if="shot.ridge" class="tip">{{ $t('On a crest like this, ease forward just until you can fire, then reverse down the slope.') }}</p>
           <p v-else-if="context.count >= 3" class="tip">{{ $t('If you get spotted here, change your angle before the next shot so the enemy has to aim again.') }}</p>
           <p v-else-if="shot.ridge === null" class="tip">{{ $t('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.') }}</p>

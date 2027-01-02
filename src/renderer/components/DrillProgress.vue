@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { mapLabel, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { computed, ref, onDeactivated } from 'vue';
@@ -49,7 +50,7 @@ async function open(b: BattleRecord) {
 </script>
 <template>
   <div class="progress" aria-live="polite">
-    <b>{{ goal.name }}{{ goal.mode ? ' · ' + $t(goal.mode) : '' }} · {{ criterion(goal) }}</b>
+    <b><TankLabel :image-key="goal.key" :name="goal.name" />{{ goal.mode ? ' · ' + $t(goal.mode) : '' }} · {{ criterion(goal) }}</b>
     <div class="steps">
       <button
         v-for="({ b, value, label, symbol, met }, i) in slots"

@@ -1,7 +1,13 @@
 import type { SESSION_DAYS } from '../utils/periods';
 import type { TankSetup } from './tank-setup';
 
+export type UpdateAction = 'download' | 'cancel' | 'install';
+export type UpdateProgress =
+  | { phase: 'available' | 'verifying' | 'ready' | 'installing' | 'error' }
+  | { phase: 'downloading'; received: number; total: number };
+
 export interface UpdateInfo {
+  progress?: UpdateProgress;
   version: string;
   releaseUrl: string;
   downloadUrl: string | null;
@@ -86,6 +92,7 @@ export interface BattleRecord extends CombatCounters {
   tankKey: string;
   tankName: string;
   tankType?: string;
+  tankTier?: number;
   tankIsPremium?: boolean;
   /** Pre-computed by the main process using proper WN8 formula + XVM expected values. */
   wn8?: number;
@@ -136,7 +143,10 @@ export interface PlayerStats {
 
 export interface PlayerInfo {
   accountId: number;
+  region?: string;
   username: string;
+  wtr?: number;
+  personalRating?: number;
   createdAt?: number;
   lastBattle?: number;
   statistics: PlayerStats;
@@ -152,6 +162,7 @@ export interface PlayerInfo {
 
 export interface Tank {
   tankId: number;
+  imageKey?: string;
   name: string;
   tier: number;
   type: string;
@@ -307,7 +318,7 @@ export interface ReplayTankStat {
   tankId?: number; wn8: number | null; wnx: number | null; hasExpectedValues: boolean; survivalRate: number;
   tankName: string; tankKey: string; battles: number; wins: number; winRate: number;
   losses: number; draws: number; reports: number;
-  avgDamage: number; avgKills: number; avgAssist: number; avgBlocked: number;
+  avgDamage: number; avgKills: number; avgAssist: number; avgSpots: number; avgBlocked: number;
   netCredits: number; bestMastery: number;
 }
 
@@ -317,6 +328,7 @@ export interface EconomyDay {
 }
 
 export interface SessionSummary {
+  wn8Estimated: boolean;
   wnxEstimated: boolean;
   wn8?: number | null; wnx?: number | null; rated?: number; wnxRated?: number; wnxFallback?: number;
   sessionNum: number; startedAt: number; endedAt: number;
@@ -344,7 +356,7 @@ export interface TodaySession {
   total: number;
   reports: SessionFigures;
   combined: SessionFigures;
-  tanks: { key: string; name: string; starts?: number }[];
+  tanks: { key: string; name: string; starts?: number; tankId?: number; tier?: number; type?: string }[];
 }
 
 export type SessionPeriod = 'last' | typeof SESSION_DAYS[number] | 'all' | 'library';
@@ -387,8 +399,27 @@ export interface TankComparison {
   baseline: TrainingStats;
 }
 
+export interface SessionTank extends Pick<SessionFigures, 'battles' | 'wins' | 'losses' | 'draws' |
+  'avgDamage' | 'avgAssist' | 'wnx' | 'wnxRated' | 'wnxFallback'> {
+  key: string;
+  name: string;
+  tankId?: number;
+  tier?: number;
+  type?: string;
+  starts: number;
+  lastPlayed: number;
+  bestMastery: number;
+  wnxEstimated: boolean;
+}
+
 export interface SessionReview extends TodaySession {
+  /** Random Battles in the selected window, before the tank picker and log pagination. */
+  sessionTanks?: SessionTank[];
+  /** Full reports only, subject to all selection filters. */
+  totalXp: number;
+  markedTanks: number;
   /** Applies only to the combined rating. */
+  wn8Estimated?: boolean;
   wnxEstimated?: boolean;
   insights?: import('./insights').CoachInsight[];
   expectedAt?: number | null;
@@ -461,6 +492,7 @@ export interface WeeklyMistake {
 }
 
 export interface WeeklyTankCall {
+  tankKey?: string;
   tankName: string;
   delta: string;
   reason: string;
@@ -479,6 +511,7 @@ export interface WeeklyMapFlag {
 }
 
 export interface WeeklyHighlightBattle {
+  tankKey?: string;
   arenaId: string;
   tankName: string;
   mapName: string;

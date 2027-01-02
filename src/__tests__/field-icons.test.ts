@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ZipFile } from 'yazl';
 import { expect, it } from 'vitest';
-import { localSetupIcons, readBattleIcons, readFieldIcons, readGameIcons } from '../main/services/game-icons';
+import { localSetupIcons, readBattleIcons, readFieldIcons, readGameIcons, readTankThumbnails } from '../main/services/game-icons';
+import { readTankPresentation } from '../main/services/tank-presentation';
+import { pack as archive, packedXml } from './game-package-fixture';
 
 function png(size: number) {
   const bytes = Buffer.alloc(56);
@@ -29,6 +31,34 @@ function installation() {
   }
   return { root, folder, replays: join(root, 'replays'), pack };
 }
+
+it('reads only known flags, mastery badges and valid presentation metadata from local game packages', async () => {
+  const { root, replays, folder, pack } = installation();
+  const flag = png(60);
+  flag.writeUInt32BE(40, 20);
+  try {
+    await pack(1, {
+      'flags/60x40/poland': flag, 'flags/60x40/france': png(60), 'flags/60x40/unknown': flag,
+      'achievement/32x32/markOfMastery4': png(32), 'achievement/32x32/markOfMastery5': png(32),
+    });
+    writeFileSync(join(folder, 'scripts.pkg'), await archive({
+      'scripts/item_defs/vehicles/germany/list.xml': packedXml({
+        G04_PzVI_Tiger_I: { id: '02', level: 7, tags: 'HD heavyTank' },
+        Invalid: { id: 8, level: 12 }, Missing: { level: 10 }, '../other': { id: 19, level: 3 },
+      }),
+      'scripts/item_defs/vehicles/usa/list.xml': Buffer.from('broken'),
+      'scripts/item_defs/vehicles/poland/list.xml': packedXml({ Pl01_Test: { id: 256, level: '11', tags: 'event' } }),
+    }));
+    expect(readTankPresentation(replays)).toEqual({
+      flags: { poland: 'data:image/png;base64,' + flag.toString('base64') }, mastery: { 4: image(32) },
+      vehicles: [
+        { key: 'germany-G04_PzVI_Tiger_I', tankId: 529, tier: 7, type: 'heavyTank' },
+        { key: 'poland-Pl01_Test', tankId: 65681, tier: 11 },
+      ],
+    });
+    expect(readTankPresentation(join(root, 'archive', 'replays'))).toEqual({ flags: {}, mastery: {}, vehicles: [] });
+  } finally { rmSync(root, { force: true, recursive: true }); }
+});
 
 it('loads both field icon states, tolerates damaged packages and respects installation changes', async () => {
   const { root, replays, folder, pack } = installation();
@@ -93,6 +123,27 @@ it('falls back for a single damaged icon and reloads a same-size repair in the s
     writeFileSync(file, original);
     utimesSync(file, 1700000010, 1700000010);
     expect(localSetupIcons(replays)).toEqual({ rammer: image(80), gunner: image(42) });
+  } finally { rmSync(root, { force: true, recursive: true }); }
+});
+
+it('reads bounded tank images across packages and refreshes missing and versioned models', async () => {
+  const { root, replays, pack } = installation();
+  const model = png(160);
+  model.writeUInt32BE(100, 20);
+  const other = Buffer.concat([model, Buffer.alloc(1)]);
+  const uri = (data: Buffer) => 'data:image/png;base64,' + data.toString('base64');
+  try {
+    await pack(1, {
+      'vehicle/uk-A': model, 'vehicle/uk-B': png(160), 'vehicle/uk-C': Buffer.alloc(66),
+      'vehicle/uk-D': Buffer.concat([model, Buffer.alloc(48 * 1024)]), 'vehicle/uk-E': other,
+      'vehicle/contour/uk-F': model,
+    });
+    const keys = ['uk-A_v2', 'uk-B', 'uk-C', 'uk-D', 'uk-F', 'uk-G', 'contour/uk-F'];
+    expect(readTankThumbnails(replays, keys)).toEqual({ 'uk-A_v2': uri(model) });
+    await pack(4, { 'vehicle/uk-G': model, 'vehicle/uk-A_v2': other });
+    expect(readTankThumbnails(replays, keys)).toEqual({ 'uk-A_v2': uri(other), 'uk-G': uri(model) });
+    expect(readTankThumbnails('', keys)).toEqual({});
+    expect(readTankThumbnails(join(root, 'second', 'replays'), keys)).toEqual({});
   } finally { rmSync(root, { force: true, recursive: true }); }
 });
 

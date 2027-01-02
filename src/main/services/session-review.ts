@@ -1,9 +1,9 @@
 import { translator, type Language } from '../../shared/i18n';
 import { earlyExit, validLifetime } from '../../shared/utils/training';
 import type {
-  BattleRecord, SessionFigures, SessionQuery, SessionReview, SessionSummary, TankComparison, TrainingStats,
+  BattleRecord, SessionFigures, SessionQuery, SessionReview, SessionSummary, SessionTank, TankComparison, TrainingStats,
 } from '../../shared/types';
-import { calculateWn8 } from '../../shared/utils/wn8';
+import { calculateWn8, validExpected } from '../../shared/utils/wn8';
 import { calculateWnx } from '../../shared/utils/wnx';
 import { includesEstimatedWnx, reportWnx, STUN_SAMPLE, type StunSample } from './wnx-reports';
 import { wnxForTank, wnxUpdatedAt } from './wnx-data';
@@ -53,7 +53,7 @@ export function enrichBattle(b: BattleRecord): BattleRecord {
   const vehicle = getVehicle(tankId);
   return {
     ...b, tankId, tankName: b.tankName.replace(/ v\d+$/, ''),
-    tankType: vehicle?.type, tankIsPremium: vehicle?.is_premium,
+    tankType: vehicle?.type, tankTier: vehicle?.tier, tankIsPremium: vehicle?.is_premium,
     wn8: rating('wn8', b, tankId), wnx: rating('wnx', b, tankId),
     wnxFallback: wnxForTank(tankId)?.fallback,
   };
@@ -62,6 +62,7 @@ export function enrichBattle(b: BattleRecord): BattleRecord {
 interface Group extends Totals, StunSample {
   key: string; name: string; tankId: number | null; ambiguous: number; exact: number;
   first: number; end: number; total: number; credits: number;
+  lastPlayed: number; xp: number; marked: number; bestMastery: number;
   earlyDeaths: number; validLifetime: number;
 }
 
@@ -73,6 +74,8 @@ function groupsInWindow(window: ReviewWindow): Map<string, Group[]> {
     SELECT ${window.library ? LIBRARY_TANK : 'tank_key'} AS key, MAX(tank_name) AS name, MAX(tank_id) AS tankId,
            MIN(tank_id) IS NOT MAX(tank_id) AS ambiguous,
            (${EXACT}) AS exact, MIN(played_at) AS first, MAX(played_at + MAX(duration, 0) * 1000) AS end,
+           MAX(played_at) AS lastPlayed, SUM(xp) AS xp, MAX(marks_on_gun BETWEEN 1 AND 3) AS marked,
+           MAX(CASE WHEN mark_of_mastery BETWEEN 1 AND 4 THEN mark_of_mastery ELSE 0 END) AS bestMastery,
            COUNT(*) AS total, SUM(result != 'incomplete') AS battles,
            SUM(result = 'win') AS wins, SUM(result = 'loss') AS losses, SUM(result = 'draw') AS draws,
            SUM(CASE WHEN result != 'incomplete' THEN survived ELSE 0 END) AS survived,
@@ -154,28 +157,54 @@ function rememberGroup(history: ReviewHistory, gap: ReturnType<typeof gapsForTan
   for (const battle of gap.pending) history.counterGroups.set(battle.id, group);
 }
 
-function summarize(window: ReviewWindow, filter?: Pick<SessionQuery, 'tankKey' | 'reportsOnly'>, history?: ReviewHistory, findGaps = gapsForTank) {
+function sessionTank(rows: Group[], tankId: number | undefined, sample: TankFigures, wnxEstimated: boolean): SessionTank {
+  const report = rows.find(row => row.exact);
+  const { key, name } = report ?? rows[0];
+  const vehicle = getVehicle(tankId);
+  const { battles, wins, losses, draws, avgDamage, avgAssist, wnx, wnxRated, wnxFallback } = sessionFigures([sample], 0);
+  return {
+    key, name: name.replace(/ v\d+$/, ''), tankId, tier: vehicle?.tier, type: vehicle?.type,
+    bestMastery: report?.bestMastery ?? 0,
+    starts: rows.reduce((sum, row) => sum + row.total, 0), lastPlayed: Math.max(...rows.map(row => row.lastPlayed)),
+    battles, wins, losses, draws, avgDamage, avgAssist, wnx, wnxRated, wnxFallback, wnxEstimated,
+  };
+}
+
+function summarize(window: ReviewWindow, filter?: SessionQuery, history?: ReviewHistory, findGaps = gapsForTank) {
   const previous = history && window.first > 0 ? priorReports(window) : undefined;
   const { accountId, first, last, mapName, library } = window;
   const groups = groupsInWindow(window);
+  const sessionTanks: SessionTank[] | undefined = history && !library ? [] : undefined;
   const reports: (TankFigures & { key: string })[] = [], combined: TankFigures[] = [], comparisons: TankComparison[] = [];
   let startedAt: number | null = null, endedAt: number | null = null;
-  let credits = 0, total = 0, totalAssist = 0, fullCount = 0;
-  let wnxEstimated = false;
+  let credits = 0, totalXp = 0, markedTanks = 0, total = 0, totalAssist = 0, fullCount = 0;
+  let wn8Estimated = false, wnxEstimated = false;
   for (const [key, rows] of groups) {
-    if (filter?.tankKey && key !== filter.tankKey) continue;
-    // Narrow the displayed dates only. Keep the whole window for prior
-    // reports, the scope switch and indivisible counter deltas.
-    for (const row of rows) {
-      if (filter?.reportsOnly && !row.exact) continue;
-      startedAt = Math.min(startedAt ?? row.first, row.first);
-      endedAt = Math.max(endedAt ?? row.end, row.end);
-    }
+    const selected = !filter?.tankKey || key === filter.tankKey;
+    if (!selected && !sessionTanks) continue;
     const exact = rows.find(row => row.exact);
     const count = rows.reduce((sum, row) => sum + row.total, 0);
-    total += count;
-    fullCount += exact?.total ?? 0;
+    if (selected) {
+      // Narrow the displayed dates only. Keep the whole window for prior
+      // reports, the scope switch and indivisible counter deltas.
+      for (const row of rows) {
+        if (filter?.reportsOnly && !row.exact) continue;
+        startedAt = Math.min(startedAt ?? row.first, row.first);
+        endedAt = Math.max(endedAt ?? row.end, row.end);
+      }
+      total += count;
+      fullCount += exact?.total ?? 0;
+    }
     if (library) continue;
+    // The full-report strip never needs counter gaps for unselected vehicles.
+    const reportId = exact && !exact.ambiguous ? exact.tankId ?? resolveTankId(key, exact.name) : undefined;
+    const full = exact && history ? {
+      key, totals: exact, ...reportWnx(reportId, exact), expected: reportId ? expForTank(reportId) : undefined,
+    } : undefined;
+    if (filter?.reportsOnly) {
+      if (exact && full) sessionTanks?.push(sessionTank([exact], reportId, full, false));
+      if (!selected) continue;
+    }
     let id = rows.find(row => row.tankId)?.tankId ?? resolveTankId(key, rows[0].name);
     const ambiguous = rows.some(row => row.ambiguous || (row.tankId != null && row.tankId !== id));
     const totals = emptyTotals();
@@ -185,23 +214,30 @@ function summarize(window: ReviewWindow, filter?: Pick<SessionQuery, 'tankKey' |
       for (const gap of findGaps(accountId, key, id, false, window.region)) {
         const included = gap.pending.every(b => b.playedAt >= first && b.playedAt <= last &&
           (mapName == null || b.mapName === mapName));
-        if (history) rememberGroup(history, gap, included);
+        if (selected && history) rememberGroup(history, gap, included);
         if (included) {
           id ??= gap.tankId;
           addTotals(totals, gap.stats);
         }
       }
     }
+    const combinedId = ambiguous ? undefined : id;
+    const wnx = reportWnx(combinedId, exact);
+    const estimated = includesEstimatedWnx(wnx, totals.battles - (exact?.total ?? 0));
+    const all = { totals, expected: combinedId ? expForTank(combinedId) : undefined, ...wnx };
+    if (!filter?.reportsOnly) sessionTanks?.push(sessionTank(rows, combinedId, all, estimated));
+    if (!selected) continue;
     totalAssist += totals.assist;
-    const wnx = reportWnx(ambiguous ? undefined : id, exact);
-    wnxEstimated ||= includesEstimatedWnx(wnx, totals.battles - (exact?.total ?? 0));
-    combined.push({ totals, expected: !ambiguous && id ? expForTank(id) : undefined, ...wnx });
-    if (exact) credits += exact.credits;
-    if (exact && history) {
-      // Match the WN8 lab and Tanks. Only the full reports determine the
-      // vehicle for this sample, never an estimate with a conflicting ID.
-      const reportId = exact.ambiguous ? undefined : exact.tankId ?? resolveTankId(key, exact.name);
-      reports.push({ key, totals: exact, ...reportWnx(reportId, exact), expected: reportId ? expForTank(reportId) : undefined });
+    wn8Estimated ||= totals.battles > (exact?.total ?? 0) && validExpected(all.expected);
+    wnxEstimated ||= estimated;
+    combined.push(all);
+    if (exact) {
+      credits += exact.credits;
+      totalXp += exact.xp;
+      markedTanks += exact.marked;
+    }
+    if (exact && full && history) {
+      reports.push(full);
       const earlier = exact.ambiguous ? [] : previous?.(key, reportId) ?? [];
       history.prior.set(key, earlier);
       if (exact.total * 3 < count * 2) history.sparseTanks.add(key);
@@ -209,7 +245,8 @@ function summarize(window: ReviewWindow, filter?: Pick<SessionQuery, 'tankKey' |
     }
   }
   return {
-    groups, startedAt, endedAt, total, comparisons, fullCount, totalAssist, wnxEstimated,
+    groups, startedAt, endedAt, total, comparisons, fullCount, totalAssist, wn8Estimated, wnxEstimated, totalXp, markedTanks,
+    sessionTanks: sessionTanks?.sort((a, b) => b.lastPlayed - a.lastPlayed),
     perTank: reports, combined: sessionFigures(combined, credits),
   };
 }
@@ -291,9 +328,14 @@ export function getSessionReview(accountId: number, query: SessionQuery, now = n
   const history: ReviewHistory = { counterGroups: new Map(), prior: new Map(), sparseTanks: new Set() };
   const { groups, fullCount, totalAssist: _, perTank, ...summary } = summarize(window, query, history);
   // Only a detailed review needs the vehicle picker and separate report ratings.
-  const tanks = [...groups].map(([key, rows]) => ({
-    key, name: rows[0].name, starts: rows.reduce((sum, row) => sum + row.total, 0),
-  })).sort((a, b) => a.name.localeCompare(b.name));
+  const tanks = [...groups].map(([key, rows]) => {
+    const name = rows[0].name;
+    const id = rows.find(row => row.tankId)?.tankId ?? resolveTankId(key, name);
+    const tankId = key === MULTI_VEHICLE_KEY || rows.some(row => row.ambiguous || (row.tankId != null && row.tankId !== id))
+      ? undefined : id;
+    const vehicle = getVehicle(tankId);
+    return { key, name, starts: rows.reduce((sum, row) => sum + row.total, 0), tankId, tier: vehicle?.tier, type: vehicle?.type };
+  }).sort((a, b) => a.name.localeCompare(b.name));
   const reports = sessionFigures(perTank, summary.combined.totalNetCredits);
   // All-time and drill-progress queries retain their bounded SQL summaries.
   const insights = !window.library && !query.fromMs && window.first > 0 && fullCount
@@ -347,12 +389,12 @@ export function getSessions(accountId: number, limit = 20, now = Date.now(), reg
     return gaps;
   };
   return sessionWindows(accountId, limit, now, undefined, region).map(window => {
-    const { combined, total, fullCount, totalAssist, endedAt, wnxEstimated } = summarize(window, undefined, undefined, findGaps);
+    const { combined, total, fullCount, totalAssist, endedAt, wn8Estimated, wnxEstimated } = summarize(window, undefined, undefined, findGaps);
     const { battles, wins, losses, draws, winRate, wn8, wnx, rated, wnxRated, wnxFallback, avgDamage,
       totalDamage, totalFrags, totalSpotted, totalDropped } = combined;
     return {
       sessionNum: window.first, startedAt: window.first, endedAt: endedAt ?? window.last, total,
-      reports: fullCount, battles, wins, losses, draws, winRate, wn8, wnx, rated, wnxRated, wnxFallback, wnxEstimated, avgDamage,
+      reports: fullCount, battles, wins, losses, draws, winRate, wn8, wnx, rated, wnxRated, wnxFallback, wn8Estimated, wnxEstimated, avgDamage,
       avgKills: combined.avgFrags, netCredits: combined.totalNetCredits,
       totalDamage, totalFrags, totalSpotted, totalDropped, totalAssist,
     };

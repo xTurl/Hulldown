@@ -50,7 +50,8 @@ function sleep(ms: number): Promise<void> {
  * other 4xx responses fail immediately.
  */
 async function fetchJson(url: string, timeout: number): Promise<unknown> {
-  const service = url.includes('/account/info/') ? 'wg-profile' : url.includes('/account/list/') ? 'wg-search'
+  const service = url.includes('/account/wtr/') ? 'wg-wtr'
+    : url.includes('/account/info/') ? 'wg-profile' : url.includes('/account/list/') ? 'wg-search'
     : url.includes('/tanks/stats/') ? 'wg-tanks' : url.includes('/encyclopedia/') ? 'wg-vehicles' : 'xvm';
   let lastError: unknown;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -77,7 +78,7 @@ async function fetchJson(url: string, timeout: number): Promise<unknown> {
       const retriable = !(e instanceof HttpError) || e.status >= 500 || e.status === 429;
       diag('network',service+(e instanceof SyntaxError ? '-body' : '-request'),
         e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'error', {attempt, durationMs:Date.now()-start});
-      if (!retriable || attempt === MAX_RETRIES) throw e;
+      if (!retriable || service === 'wg-wtr' || attempt === MAX_RETRIES) throw e;
       diag('network',service,'retry',{attempt:attempt+1});
     }
   }
@@ -102,6 +103,17 @@ async function fetchWgData(url: string, timeout: number) {
 function accountEntry(data: unknown, accountId: number) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
   return (data as Record<number, unknown>)[accountId];
+}
+
+// WTR is optional. A slow or unavailable rating must not break public sync.
+export async function getPlayerWtr(accountId: number, apiKey: string, region: string) {
+  const data = await fetchWgData(buildUrl(`${getBaseUrl(region)}/account/wtr/`, {
+    application_id: apiKey, account_id: accountId,
+  }), 3000);
+  const entry = z.object({ account_id: z.literal(accountId), rating: z.int().nonnegative() })
+    .safeParse(accountEntry(data, accountId));
+  if (!entry.success) diag('network', 'wg-wtr-invalid', 'warn');
+  return entry.data?.rating;
 }
 
 export async function getPlayerInfo(accountId: number, apiKey: string, region: string): Promise<WgPlayerInfo> {

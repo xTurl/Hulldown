@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { effectScope, nextTick, ref } from 'vue';
+import { useTankThumbnails } from '../renderer/composables/useTankThumbnails';
+import { useConfigStore } from '../renderer/stores/config';
+import { useTankPresentation } from '../renderer/stores/tankPresentation';
 import { useTanksStore } from '../renderer/stores/tanks';
+import { romanTier } from '../shared/utils/vehicles';
 import type { ReplayTankStat, Tank, TankComparison, TrainingStats } from '../shared/types';
 import {
   comparableDamage, compareValues, difference, formatMetric, practiceDrop, tankHistory, tankMatches, tankMetrics, tankPeriod,
@@ -16,13 +21,92 @@ const tank: Tank = {
 const reports: ReplayTankStat = {
   tankName: 'Leopard 1', tankKey: 'germany:G89', battles: 8, reports: 8, wins: 5, losses: 3, draws: 0,
   winRate: 62.5, wn8: 1557, wnx: 1557, hasExpectedValues: true, survivalRate: 37.5,
-  avgDamage: 2294, avgKills: 1.35, avgAssist: 0, avgBlocked: 127, netCredits: -8736, bestMastery: 3,
+  avgDamage: 2294, avgKills: 1.35, avgSpots: 0.75, avgAssist: 0, avgBlocked: 127, netCredits: -8736, bestMastery: 3,
 };
 
 describe('tank metrics', () => {
+  it('resolves replay variants and ignores client metadata from an old folder', async () => {
+    setActivePinia(createPinia());
+    const config = useConfigStore();
+    config.config = { accountId: 1, username: 'Test', region: 'EU', replaysDir: 'old', autoRefresh: false, hasClaudeApiKey: false };
+    const stale = Promise.withResolvers<unknown>();
+    const vehicle = { key: 'germany-G04_PzVI_Tiger_I', tankId: 529, tier: 7 };
+    const load = vi.fn().mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ vehicles: [vehicle], flags: { germany: 'image' }, mastery: { 4: 'badge' } });
+    vi.stubGlobal('window', { api: { getTankPresentation: load } });
+    try {
+      const models = useTankPresentation();
+      config.config.replaysDir = 'new';
+      await vi.waitFor(() => expect(models.vehicle(undefined, 529)).toEqual(vehicle));
+      stale.resolve({ vehicles: [], flags: {}, mastery: {} });
+      await nextTick();
+      expect(models.tier('germany:G04_PzVI_Tiger_I_v2')).toBe(7);
+      expect(models.vehicle('frontline:multiple')).toBeUndefined();
+      expect(models.data?.mastery[4]).toBe('badge');
+      config.config.replaysDir = '';
+      await nextTick();
+      expect(models.data).toBeUndefined();
+      expect(models.vehicle(vehicle.key)).toBeUndefined();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('reuses overlapping thumbnails only while the game folder stays the same', async () => {
+    setActivePinia(createPinia());
+    const config = useConfigStore();
+    config.config = { accountId: 1, username: 'Test', region: 'EU', replaysDir: 'game', autoRefresh: false, hasClaudeApiKey: false };
+    const load = vi.fn().mockResolvedValueOnce({ 'uk-A': 'a', 'uk-B': 'b' })
+      .mockResolvedValueOnce({ 'uk-C': 'c' }).mockResolvedValueOnce({});
+    vi.stubGlobal('window', { api: { getTankThumbnails: load } });
+    const keys = ref(['uk-A', 'uk-B']);
+    const scope = effectScope();
+    try {
+      const images = scope.run(() => useTankThumbnails(() => keys.value))!;
+      await vi.waitFor(() => expect(images.value).toEqual({ 'uk-A': 'a', 'uk-B': 'b' }));
+      keys.value = ['uk-B', 'uk-C'];
+      await vi.waitFor(() => expect(images.value).toEqual({ 'uk-B': 'b', 'uk-C': 'c' }));
+      expect(load).toHaveBeenLastCalledWith(['uk-C']);
+      config.config.replaysDir = 'archive';
+      await vi.waitFor(() => expect(images.value).toEqual({}));
+      expect(load).toHaveBeenLastCalledWith(['uk-B', 'uk-C']);
+    } finally {
+      scope.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('batches unique image keys, tolerates missing models and ignores late pages', async () => {
+    setActivePinia(createPinia());
+    const stale = Promise.withResolvers<Record<string, string>>();
+    const load = vi.fn().mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ 'france-EBR': 'image' }).mockRejectedValueOnce(new Error('Missing package'));
+    vi.stubGlobal('window', { api: { getTankThumbnails: load } });
+    const keys = ref(['uk-A']);
+    const scope = effectScope();
+    try {
+      const images = scope.run(() => useTankThumbnails(() => keys.value))!;
+      keys.value = ['france:EBR', 'france:EBR', '../other', ...Array.from({ length: 50 }, (_, i) => 'uk-T' + i)];
+      await vi.waitFor(() => expect(images.value).toEqual({ 'france:EBR': 'image' }));
+      expect(load.mock.calls.map(([batch]) => batch.length)).toEqual([1, 50, 1]);
+      expect(load.mock.calls[1][0][0]).toBe('france-EBR');
+      stale.resolve({ 'uk-A': 'old' });
+      keys.value.reverse();
+      await nextTick();
+      expect(images.value).toEqual({ 'france:EBR': 'image' });
+      expect(load).toHaveBeenCalledTimes(3);
+    } finally {
+      scope.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('formats all eleven tiers and keeps missing or invalid levels unknown', () => {
+    expect(Array.from({ length: 11 }, (_, i) => romanTier(i + 1)))
+      .toEqual(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']);
+    for (const level of [0, -1, null, undefined, 3.5, 12]) expect(romanTier(level)).toBe('—');
+  });
   it('uses the same assist definition for career and replay data and preserves measured zeros', () => {
     expect(tankMetrics(tank).avgAssist).toBe(652);
-    expect(tankMetrics(reports)).toMatchObject({ avgAssist: 0, tracking: null, radio: null, avgXp: null });
+    expect(tankMetrics(reports)).toMatchObject({ avgAssist: 0, avgSpots: 0.75, tracking: null, radio: null, avgXp: null });
     expect(formatMetric('avgAssist', 0)).toBe('0');
   });
   it('excludes approximate ratings from comparisons but still shows a real zero', () => {

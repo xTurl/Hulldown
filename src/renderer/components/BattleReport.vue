@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import TankTier from './TankTier.vue';
+import MasteryBadge from './MasteryBadge.vue';
 import WnxValue from './WnxValue.vue';
 import { mapLabel, language } from '../i18n';
 import Icon from './Icon.vue';
+import TankThumbnail from './TankThumbnail.vue';
 import { uiEvent } from '../diagnostics';
 import { battleCoachHint, battleStatus, battleTimeParts, hasBattleCoach, isCoachBattle, type BattleView } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
@@ -12,7 +15,7 @@ import type { BattleMapResult } from '../../shared/types/battle-map';
 import type { RecordedEventKind } from '../../shared/utils/replay-timeline';
 import type { BattleRecord, BattleDebrief } from '../../shared/types';
 import type { Goal } from '../../shared/types/drill';
-import { number, signed, clock, date, duration, wnxDescription } from '../utils/format';
+import { wn8Label, number, signed, clock, date, duration, wnxDescription } from '../utils/format';
 import { masteryLabel } from '../utils/tankDisplay';
 import { attemptLabel, completion, isReport } from '../utils/drill';
 import CoachShooting from './CoachShooting.vue';
@@ -42,10 +45,6 @@ const full = computed(() => isReport(props.battle));
 const eligible = computed(() => hasBattleCoach(props.battle));
 const heading = ref<HTMLHeadingElement>();
 const icons = provideBattleIcons(() => props.battle.tankKey);
-const mastery = computed(() => {
-  const rank = props.battle.markOfMastery;
-  return rank >= 1 && rank <= 4 ? icons.value[('markOfMastery' + rank) as keyof typeof icons.value] : undefined;
-});
 const highlighted = ref<number>();
 onMounted(() => heading.value?.focus({ preventScroll: true }));
 const playback = ref<InstanceType<typeof ReplayTimeline>>();
@@ -200,7 +199,7 @@ const lines = computed(() => {
     ['Damage', number(b.damage)],
     ['Assist', number(b.assist)],
     ['Frags', b.kills],
-    ['WN8', b.wn8 ?? '—'],
+    ['WN8', wn8Label(b.wn8, b.statsEstimated)],
     ['WNX', b.wnx ?? '—'],
   ];
   if (full.value) core.push(['XP', number(b.xp)]);
@@ -239,10 +238,13 @@ const lines = computed(() => {
       <button class="action back" @click="$emit('back')">
         <Icon name="next" class="rotate-180" />{{ $t('Back') }}
       </button>
-      <img v-if="icons.contour" class="silhouette" :src="icons.contour" alt="" />
-      <h2 ref="heading" tabindex="-1" class="section-title" :title="battleTitle">{{ battleTitle }}</h2>
-      <img v-if="mastery" class="mastery" :src="mastery" :alt="$t(masteryLabel(battle.markOfMastery))"
-        :title="$t(masteryLabel(battle.markOfMastery))" />
+      <TankThumbnail v-if="(battle.vehicleCount ?? 1) === 1" :image-key="battle.tankKey"
+        :type="battle.tankType" :contour="icons.contour" />
+      <h2 ref="heading" tabindex="-1" class="section-title" :title="battleTitle">
+        <TankTier v-if="(battle.vehicleCount ?? 1) === 1" :image-key="battle.tankKey" :tier="battle.tankTier" :tank-id="battle.tankId" />
+        {{ battleTitle }}
+      </h2>
+      <MasteryBadge :rank="battle.markOfMastery" :size="32" />
       <div v-if="eligible || canPlay" class="tabs segmented" role="group" :aria-label="$t('Reports')">
         <button :aria-pressed="!coaching && !timeline" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
         <button v-if="eligible" :aria-pressed="coaching" @click="switchView('coach')"><Icon name="coach" />{{ $t('Coach report') }}</button>
@@ -460,9 +462,10 @@ header {
   border-bottom: 1px solid var(--line);
   margin-bottom: 16px;
 }
-.silhouette { width: auto; height: 24px; max-width: 80px; object-fit: contain; background: #d7ddda; border-radius: 3px; }
-.mastery { width: 32px; height: 32px; }
-@media (max-width: 1090px) { .silhouette { display: none; } }
+.thumbnail { width: 84px; height: 52px; }
+.tank-tier { font-size: .82em; }
+@media (max-width: 1090px), (max-height: 650px) { .thumbnail { width: 64px; height: 40px; } }
+@media (max-width: 480px) { .thumbnail { display: none; } }
 header h2 { outline: none; margin-right: auto; overflow-wrap: anywhere; }
 .back { padding-left: 0; min-height: 44px; }
 .body { max-width: 800px; margin-inline: auto; }

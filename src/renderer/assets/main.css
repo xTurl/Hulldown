@@ -436,3 +436,51 @@ select.field {
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep Chromium's native select keyboard controls, focus and popup placement. */
+select.field.illustrated,
+select.illustrated::picker(select) { appearance: base-select; }
+select.field.illustrated {
+  justify-content: flex-start;
+  padding-right: 30px;
+}
+@media (forced-colors: none) {
+  select.illustrated::picker-icon { display: none; }
+}
+select.illustrated > button {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+}
+select.illustrated::picker(select) {
+  width: min(376px, calc(100vw - 32px));
+  max-height: min(410px, 52vh);
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  box-shadow: 0 12px 30px #0006;
+  padding: 4px;
+  margin-block: 4px;
+  overscroll-behavior: contain;
+}
+select.illustrated option {
+  display: flex;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  gap: 9px;
+  align-items: center;
+  white-space: normal;
+  font-weight: 600;
+  font-size: 14px;
+}
+select.illustrated option::checkmark { order: 2; margin-left: auto; color: var(--gold); }
+select.nation-picker::picker(select) { width: min(232px, calc(100vw - 32px)); }
+select.illustrated option:checked { background: var(--gold-bg); color: var(--gold); }
+select.illustrated option:enabled:hover { background: var(--card-hover); }
+select.illustrated option:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+select.illustrated option:disabled { opacity: .6; }

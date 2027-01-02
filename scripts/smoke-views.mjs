@@ -57,6 +57,31 @@ export async function checkViews(folder, mode, fromBaseline) {
   }
   await wait('single battle card with saved damage', () =>
     find(log + '.single')?.innerText.includes('Mines') && find(log + ' .figures')?.innerText.includes('2,345'));
+  const tankCard = '[aria-label="Session tanks"] button.vehicle';
+  await wait('session tank, nation and damage without game images', () =>
+    find(tankCard + ' .flag')?.title === 'USA' && !find(tankCard + ' .flag img')
+      && find(tankCard + ' .averages')?.innerText.includes('2,345') && find(tankCard + ' .wnx-value'));
+  await click(tankCard);
+  await wait('filter by session tank', () => find(tankCard)?.getAttribute('aria-pressed') === 'true');
+  await click(tankCard);
+  await wait('clear session tank filter', () => find(tankCard)?.getAttribute('aria-pressed') === 'false');
+  const tankFilter = find('.filters select.tank-select');
+  await wait('vehicle picker and mastery badge without game packages', () =>
+    tankFilter?.querySelector('option .thumbnail') && find(log + '.single .mastery-badge[aria-label="Ace Tanker"]'));
+  tankFilter.selectedIndex = 1;
+  tankFilter.dispatchEvent(new Event('change'));
+  await wait('filter by tank picker', () => find(tankCard)?.getAttribute('aria-pressed') === 'true'
+    && find('.filters select.tank-select button .thumbnail'));
+  await click(tankCard);
+  await wait('clear tank picker', () => find('.filters select.tank-select')?.selectedIndex === 0);
+  const range = find('.filters select[aria-label="Period"]');
+  range.value = 'all';
+  range.dispatchEvent(new Event('change'));
+  await wait('all random tank strip', () => find('main h2')?.textContent === 'Battle overview'
+    && find('[aria-label="Tanks in this period"] .vehicle .averages')?.innerText.includes('2,345'));
+  range.value = 'last';
+  range.dispatchEvent(new Event('change'));
+  await wait('session strip restored', () => find(tankCard));
   await click('.sample .coach-rule');
   await wait('coach guidance for a single battle', () => {
     const text = find('dialog[open] .coach-availability')?.innerText;
@@ -102,6 +127,7 @@ export async function checkViews(folder, mode, fromBaseline) {
   if (mode === 'restart') return 'session and replay coaching restored without original file';
   await click(log + ' a[href="#/?period=library"]');
   await wait('replay library', () => find('main h2')?.textContent.includes('Replay library') && imported());
+  if (find('.strip .vehicle') || !find(log + ' .tank .thumbnail')) throw new Error('Unexpected library tank layout');
 
   async function visit(path, heading) {
     await click(`a[href="#${path}"]`);
@@ -117,6 +143,7 @@ export async function checkViews(folder, mode, fromBaseline) {
   await openGuide('.field-picker', 'belier');
   await wait('offline field guide', () => location.hash === '#/tanks/70209?tab=fm'
     && document.querySelectorAll('.field-guide .pair button[aria-pressed=true]').length === 5);
+  if (!find('.detail .identity')?.textContent.includes('Tier X')) throw new Error('Missing Roman vehicle tier');
   const lastPair = '.field-guide .pair:last-child button';
   await click(lastPair + ':last-child');
   await wait('alternative field modification', () => find(lastPair + ':last-child').getAttribute('aria-pressed') === 'true'

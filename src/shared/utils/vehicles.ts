@@ -1,3 +1,12 @@
+const tiers = ['—', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+
+export function romanTier(tier?: number | null): string {
+  return tiers[tier ?? 0] ?? '—';
+}
+
+export const vehicleImageKey = /^[a-z]+-[a-zA-Z0-9_-]+$/;
+export const thumbnailBatchSize = 50;
+
 /**
  * Extracts the WG vehicle tag from a replay playerVehicle key.
  * "uk-GB123_GSOR_1006_v7"  → "GB123_GSOR_1006_v7"

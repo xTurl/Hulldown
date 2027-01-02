@@ -14,7 +14,9 @@ Hulldown scans at startup and when you change the player or folder. In **Setting
 
 ### Updates and Linux installation
 
-The update banner opens the matching download or the [release page](https://github.com/xTurl/Hulldown-releases/releases). Earlier releases may have only a Windows installer. Follow the [installation steps](../README.md#installing-and-updating) after closing the app.
+On Windows x64, choose **Update now** to download a signed update while you continue using Hulldown. The bar shows the downloaded size and percentage. You can cancel during the download. After verification, choose **Restart and install**. Choose **Later** to keep using your current version and reopen **Settings** to return to the banner. Closing the app normally does not install a pending update.
+
+If you see **Download** or **View release**, use the matching installer from the [release page](https://github.com/xTurl/Hulldown-releases/releases). Older builds, portable copies and releases without a signed update package use this method. If an update fails, retry or use **Download manually**. [Verify the installer](../SECURITY.md#verify-a-download) and close Hulldown before running it. Linux updates remain manual.
 
 Both Linux packages use the same [profile](#profile-files) under your account. Close Hulldown before switching packages. You can keep your settings and battle history without copying any files.
 
@@ -43,6 +45,18 @@ Map names follow your language setting, including for previously imported battle
 
 **Last session** groups Random Battles by start time. A gap of more than 30 minutes begins another session. Choose **Today**, **3 days**, **7 days**, **30 days** or **All random** for a different period. Day filters use the local calendar.
 
+The tank strip covers the selected Random Battle period, including battles outside the chart or current log page. It lists tanks in order of last use, most recent first. Hover over the flag behind a tank to see its nation. Select a card to filter the results. Select it again to see them all. Use the side buttons to page through the tanks, the left and right arrow keys to move between cards, or **Home** and **End** to jump to the first and last cards.
+
+Each card shows wins, losses, draws when present, WNX, average damage and average assistance. A question mark counts battles still waiting for a result. **Full reports** limits the strip to vehicles with verified results. **All modes** opens the replay library without the strip because some modes combine several vehicles in one result.
+
+Totals for XP, net credits and MoE use full reports. MoE counts vehicles with at least one Mark of Excellence on the gun in those reports. A mark may predate the selected period.
+
+Open **All tanks** to choose a vehicle by its model, Roman tier (I–XI), name or nation flag. Type the start of the name to jump to a match. Hover over a flag to see the nation name. The nation filter shows both the flag and the name.
+
+The battle log and report show the mastery badge earned in that battle. The tank strip and recent results show the best badge from full reports in the selected period. From lowest to highest, the ranks are 3rd Class, 2nd Class, 1st Class and Ace Tanker.
+
+Hulldown reads vehicle models, flags and badges from the game installation next to the replay folder. With an archive of replays alone, Hulldown keeps the names and statistics, shows known tiers and uses class silhouettes, country codes and badge labels (III, II, I, M) when available.
+
 **Session** and **Monitor** show WN8, WNX, damage, assistance and win rate. In the last session, signed changes compare the selection with and without its latest battle. They require at least two full reports and no estimates or missing results in that selection. The map and time above the scores still identify the latest battle when you inspect an older one.
 
 - Open **Details** for net credits, frags, spotting and rating coverage. Select **Full reports** to exclude estimates and pending rows. **All** brings those rows back.
@@ -53,7 +67,9 @@ Map names follow your language setting, including for previously imported battle
 
 ### Ratings and coverage
 
-The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. An approximation sign marks a counter estimate. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
+**Account** shows the latest available [World of Tanks Rating (WTR)](https://developers.wargaming.net/reference/all/wot/account/wtr/) and [Personal Rating (PR)](https://developers.wargaming.net/reference/eu/wot/account/info/) from public WG sync. Session filters leave both ratings unchanged. Select **Sync WG data** in the player menu to refresh them.
+
+The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. An approximation sign marks a rating that includes a counter estimate. When the lab uses fewer battles, the number beside its link counts the full reports rated by that formula. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
 
 Open the player menu to compare **Battles used** for WN8 and WNX with **Battles on WG account**. Hulldown calculates each rating from tank statistics, so a tank with missing data can lower the count for one rating. If either count is higher than the account total, Wargaming may have updated the tank statistics first. Try **Sync WG data** again in a few minutes.
 
@@ -68,7 +84,7 @@ Open **Lab** beside a score or go to **Coach → WN8 / WNX lab**. The lab uses f
 
 ## Review a battle
 
-Select a battle in the log to open its own page. **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. Switch tabs without losing your selected shot. Use **Back** or press Esc to return to the list. Incomplete battles and estimates still show the available details.
+Select a battle in the log to open its own page. **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. For light tanks, the battle comparison and the vehicle and weekly trends use damage plus assistance. The optional starter drill uses average assistance. Switch tabs without losing your selected shot. Use **Back** or press Esc to return to the list. Incomplete battles and estimates still show the available details.
 
 In **Statistics**, look for **Recorded events**. The two columns list **My shots** and **Hits and HP losses**, each in time order. Select a column heading to filter by outcome, including ricochets and hits for zero HP. The two columns stack when space is limited. Hover over a shot or focus it with the keyboard to highlight the opponent in the table when the recording matches the report. For a confirmed direct hit, the shot row shows the tank you hit and how much HP it lost. Zero means the recorded impact caused no immediate HP loss. The other column includes HP losses from all causes, with the responsible tank when known.
 
@@ -105,6 +121,7 @@ The magnifying glass returns a zoomed timeline to the full map. From the full ma
 - Your platoon mates are amber on the map and in the allied list. Their trail uses the same colour. The **Allies** switch includes your platoon, and nearby platoon mates count towards support.
 - The coloured ring around each marker shows the fraction of HP left at the selected time. Select a tank to see its current and maximum HP beside its name. A missing ring means the replay could not confirm HP. You can turn off **HP rings** in **Legend and layers**.
 - A small pointer beside a vehicle shows roughly where its gun was pointing at that moment. It disappears when the replay lacks a recent reading. A gun pointing your way does not prove the enemy was targeting you. Turn off **Gun directions** in **Legend and layers** to hide the pointers.
+- **Possible crossfire** highlights two sectors at least 60° apart. Both enemies must be within 40–565 m and have guns pointing roughly your way. Coach checks the ground and nearby obstacles on a matching map build. It skips artillery and minimap-only positions. The warning cannot tell you whether the enemy spotted you, had reloaded or could shoot through a gap. A missing warning does not mean you are safe.
 - Select a vehicle on the map or in the side-by-side lists. A white ring follows it through playback and seeking. The coloured trail shows up to 20 seconds of continuous movement. Letters for allies and numbers for enemies distinguish identical tanks in the lists. An allied count of 5/8 means five teammates have recorded positions out of eight with no confirmed loss.
 - When contact ends, a grey icon with a dashed ring stays at the enemy's last known position. A small timer beside it shows the seconds since the last sighting. Select the icon to see the sector. A new sighting replaces it with a red marker. A confirmed destruction removes it. In **Legend and layers**, turn off **Seconds since last sighting** to hide the timer alone, or **Last known enemy positions** to hide both.
 - Check **Entire replay** to pick a vehicle that is absent now. The coloured bar above the slider marks its recorded appearances. Use the arrows beside its name to revisit a sighting or skip to the next one. The trail ends when contact is lost. Tracking resumes automatically if the vehicle reappears. Select it again or press the cross beside its name to stop tracking.

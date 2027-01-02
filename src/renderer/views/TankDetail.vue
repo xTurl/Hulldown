@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import NationFlag from '../components/NationFlag.vue';
+import TankSelect from '../components/TankSelect.vue';
+import MasteryBadge from '../components/MasteryBadge.vue';
+import { romanTier } from '../../shared/utils/vehicles';
 import { mapLabel, language, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import Icon from '../components/Icon.vue';
@@ -15,9 +19,11 @@ import { fieldVehicleById } from '../data/field-vehicles';
 import CoachShooting from '../components/CoachShooting.vue';
 import CoachLesson from '../components/CoachLesson.vue';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
+import { useTankPresentation } from '../stores/tankPresentation';
+import { useTankThumbnails } from '../composables/useTankThumbnails';
 import { useTanksStore } from '../stores/tanks';
-import { TANK_TYPE_LABELS, tankTypeIcon, masteryLabel } from '../utils/tankDisplay';
-import { formatMetric, nationName, tankHistory, tankPeriod, tankPeriodLabel, tankPeriods } from '../utils/tankMetrics';
+import { TANK_TYPE_LABELS, tankTypeIcon } from '../utils/tankDisplay';
+import { formatMetric, tankHistory, tankPeriod, tankPeriodLabel, tankPeriods } from '../utils/tankMetrics';
 import { date, clock } from '../utils/format';
 
 const props = defineProps<{ id: string }>();
@@ -41,6 +47,9 @@ const recent = computed(() => (selectedKey.value
   ? variants.value.find(t => t.tankKey === selectedKey.value)
   : variants.value[0]) ?? null);
 const catalogueTank = computed(() => fieldVehicleById.get(Number(props.id)));
+const models = useTankPresentation();
+const imageKey = computed(() => recent.value?.tankKey || tank.value?.imageKey || models.vehicle(undefined, Number(props.id))?.key || '');
+const thumbnails = useTankThumbnails(() => [imageKey.value]);
 const identity = computed(() => tank.value && tank.value.type !== 'unknown' ? tank.value : catalogueTank.value ?? tank.value);
 const title = computed(() => tank.value?.name ?? recent.value?.tankName ?? catalogueTank.value?.name ?? tr('Tank details'));
 const loading = ref(false);
@@ -194,13 +203,17 @@ watch([() => props.id, period, language], ([id], [previous]) => {
 <template>
   <div class="page detail">
     <div class="page-head">
-      <div>
-        <h2>{{ title }}</h2>
-        <p v-if="identity" class="identity">
-          <img v-if="tankTypeIcon(identity.type)" :src="tankTypeIcon(identity.type, tank?.isPremium)" alt="" />
-          {{ $t('Tier') }} {{ identity.tier || '—' }} · {{ $t(TANK_TYPE_LABELS[identity.type] ?? identity.type) }} · {{ $t(nationName(identity.nation)) }}
-          <span v-if="tank?.isPremium" class="text-gold">Premium</span>
-        </p>
+      <div class="tools">
+        <img v-if="thumbnails[imageKey]" :src="thumbnails[imageKey]" alt="" width="120" height="75" @error="delete thumbnails[imageKey]" />
+        <div>
+          <h2>{{ title }}</h2>
+          <p v-if="identity" class="identity">
+            <img v-if="tankTypeIcon(identity.type)" :src="tankTypeIcon(identity.type, tank?.isPremium)" alt="" />
+            {{ $t('Tier') }} {{ romanTier(identity.tier) }} · {{ $t(TANK_TYPE_LABELS[identity.type] ?? identity.type) }}
+            <NationFlag :nation="identity.nation" />
+            <span v-if="tank?.isPremium" class="text-gold">Premium</span>
+          </p>
+        </div>
       </div>
       <div class="tools">
         <RouterLink class="action" to="/tanks">{{ $t('All tanks') }}</RouterLink>
@@ -232,11 +245,10 @@ watch([() => props.id, period, language], ([id], [previous]) => {
         </div>
         <label v-if="showReports && (variants.length > 1 || (selectedKey && !recent && variants.length))" class="tools my-2">
           {{ $t('Replay variant') }}
-          <select v-model="selectedKey" class="field">
-            <option value="">{{ $t('Most played in period') }}</option>
-            <option v-if="selectedKey && !recent" :value="selectedKey">{{ selectedKey }} · {{ localLoading ? '…' : '0' }}</option>
-            <option v-for="v of variants" :key="v.tankKey" :value="v.tankKey">{{ v.tankKey }} · {{ v.battles }}</option>
-          </select>
+          <TankSelect :model-value="selectedKey" empty-value="" :all-label="$t('Most played in period')"
+            :fallback="selectedKey + ' · ' + (localLoading ? '…' : '0')"
+            :tanks="variants.map(v => ({ key: v.tankKey, tankId: v.tankId, name: v.tankKey, note: v.battles }))"
+            @update:model-value="selectedKey = String($event ?? '')" />
         </label>
         <div v-if="showReports && !recent && !localLoading && !replayError" class="tools my-3">
           <p class="note">{{ selectedKey && variants.length ? $t('No full local reports for this variant in the selected period.') : $t('No full local reports for this tank in the selected period.') }}</p>
@@ -257,12 +269,16 @@ watch([() => props.id, period, language], ([id], [previous]) => {
           <p v-else-if="loading || localLoading" class="blank" role="status">{{ $t('Loading results…') }}</p>
           <p v-if="recent" class="note my-3">
             {{ $t(periodLabel) }} {{ $t('· Net credits') }} <b>{{ formatMetric('netCredits', recent.netCredits) }}</b>
-            {{ $t('· Best mastery') }} <b>{{ $t(masteryLabel(recent.bestMastery) || 'None') }}</b>
+            {{ $t('· Best mastery') }} <MasteryBadge v-if="recent.bestMastery" :rank="recent.bestMastery" :size="30" /><b v-else>{{ $t('None') }}</b>
           </p>
         </template>
 
         <template v-else-if="tab === 'maps'">
-          <p class="note my-3">{{ $t(periodLabel) }} {{ $t('· 10 most played maps with at least 2 full local Random Battle reports each.') }}</p>
+          <p class="note my-3">{{ $t(periodLabel) }} {{ $t('· 10 most played maps with at least 2 full local Random Battle reports each.') }}
+            <span v-if="maps.some(m => m.battles < 10)" class="block">
+              {{ $t('With fewer than 10 battles, changing one loss to a win shifts the win rate by over 10 percentage points.') }}
+            </span>
+          </p>
           <p v-if="mapsError" class="error-line" role="alert">{{ $t(mapsError) }}</p>
           <table v-if="maps.length" class="data-table">
             <thead>

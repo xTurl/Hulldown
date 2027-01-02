@@ -208,7 +208,7 @@ export const tutorials: Tutorial[] = [
       },
       {
         heading: 'Platoon tip',
-        body: 'Platooning with same-tier friends helps — you share the MM weight. Never platoon a tier 8 with a tier 6: the tier 6 will almost always end up in tier 8 games.',
+        body: 'Choose vehicles of the same tier for your platoon, such as two Tier VIII tanks. Pick targets together and cover each other while reloading.',
       },
     ],
     links: [

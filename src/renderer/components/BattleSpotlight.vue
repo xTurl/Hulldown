@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TankThumbnail from './TankThumbnail.vue';
+import TankTier from './TankTier.vue';
+import MasteryBadge from './MasteryBadge.vue';
 import { mapLabel, tr } from '../i18n';
 import WnxValue from './WnxValue.vue';
 import Icon from './Icon.vue';
@@ -6,7 +9,7 @@ import { battleStatus, battleTimes } from '../utils/battleStatus';
 import { validLifetime } from '../../shared/utils/training';
 import { computed } from 'vue';
 import type { BattleRecord } from '../../shared/types';
-import { clock, date, duration, number } from '../utils/format';
+import { wn8Label, clock, date, duration, number } from '../utils/format';
 import { isReport } from '../utils/drill';
 import { useScanStore } from '../stores/scan';
 
@@ -32,7 +35,10 @@ const timing = computed(() => {
   <section class="spotlight" :class="{ monitor, single }">
     <div class="metric-label stamp">
       <span>{{ latest ? $t('Latest') : $t('Selected') }} · {{ clock.format(battle.playedAt) }}</span>
+      <TankThumbnail :image-key="battle.tankKey" :tank-id="battle.tankId" :type="battle.tankType" />
+      <TankTier :image-key="battle.tankKey" :tank-id="battle.tankId" :tier="battle.tankTier" />
       <span class="truncate" :title="battle.tankName">{{ battle.tankName }}</span>
+      <MasteryBadge :rank="battle.markOfMastery" />
     </div>
     <h3 class="display">
       {{ mapLabel(battle.mapName) }}
@@ -61,7 +67,7 @@ const timing = computed(() => {
         </div>
         <div>
           <dt>WN8</dt>
-          <dd>{{ battle.wn8 == null ? '—' : number(battle.wn8) }}</dd>
+          <dd>{{ wn8Label(battle.wn8, battle.statsEstimated) }}</dd>
         </div>
         <div>
           <dt>WNX</dt>
@@ -100,10 +106,7 @@ const timing = computed(() => {
 .stamp span:first-child {
   white-space: nowrap;
 }
-.stamp span + span {
-  border-left: 1px solid var(--control);
-  padding-left: 0.65em;
-}
+.stamp .thumbnail { width: 44px; height: 28px; }
 .display {
   margin-block: 0.3em 0.16em;
   font-size: clamp(29px, 2.7vw, 46px);

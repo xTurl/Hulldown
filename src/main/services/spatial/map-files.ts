@@ -5,36 +5,8 @@ import { archive, withPackage } from '../wot-package';
 import type { BattleMap } from '../../../shared/types/battle-map';
 import type { Position } from './analysis';
 import { detailedMap, minimap } from './minimap';
-import { nearbyRock, rockModels, rockPoints } from './rocks';
-
-// BigWorld packed XML. Follow a short, fixed path through the field table.
-function packedValue(xml: Buffer, ...keys: string[]) {
-  if (xml.readUInt32LE() !== 0x62a14e45) throw Error('Unknown arena format');
-  const last = xml.indexOf(Buffer.from([0, 0]), 5);
-  if (last < 6 || last > 65536) throw Error('Missing field names');
-  const names = xml.toString('utf8', 5, last).split('\0');
-  let section = xml.subarray(last + 2);
-  let kind = 0;
-  for (const key of keys) {
-    if (kind) throw Error('Missing nested field');
-    const count = section.readUInt16LE(), base = 6 + count * 6;
-    let start = section.readUInt32LE(2) & 0x0fffffff;
-    let found = false;
-    for (let i = 6; i < base; i += 6) {
-      const entry = section.readUInt32LE(i + 2), end = entry & 0x0fffffff;
-      if (base + end > section.length || end < start) throw Error('Bad field length');
-      if (names[section.readUInt16LE(i)] === key) {
-        kind = entry >>> 28;
-        section = section.subarray(base + start, base + end);
-        found = true;
-        break;
-      }
-      start = end;
-    }
-    if (!found) throw Error('Unknown field');
-  }
-  return { kind, section };
-}
+import { coverModels, coverTest, nearbyRock, rockPoints } from './rocks';
+import { packedValue } from '../packed-xml';
 
 export function field(xml: Buffer, ...keys: string[]) {
   const { kind, section } = packedValue(xml, ...keys);
@@ -130,6 +102,7 @@ export interface MapFiles {
   background?: Uint8Array;
   zoomBackground?: Uint8Array;
   elevation?: Elevation;
+  intersectsCover?: ReturnType<typeof coverTest>;
   rocks?: (at: Position, from: Position) => Position | undefined;
 }
 
@@ -229,19 +202,31 @@ function terrain(map: string, load: (key: string) => Buffer, settings: Buffer): 
   };
 }
 
-// Lazy per-recording lookup. Only a verified direction on an exact map build
-// needs the scene. A missing or newer asset must leave the replay usable.
-function rockLookup(folder: string, map: string, local: ReturnType<typeof archive>, ground: Elevation) {
+// Share the scene on matching builds. Only verified hits need Havok data.
+function sceneLookups(folder: string, map: string, local: ReturnType<typeof archive>, ground: Elevation) {
+  let scene: ReturnType<typeof coverModels> | undefined;
+  function models() {
+    if (!scene) {
+      try { scene = coverModels(local('spaces/' + map + '/space.bin', 64 * 1024 * 1024)); }
+      catch { scene = []; }
+    }
+    return scene;
+  }
+  let test: ReturnType<typeof coverTest> | undefined;
+  const intersectsCover: ReturnType<typeof coverTest> = (from, to) => {
+    test ??= coverTest(models());
+    return test(from, to);
+  };
   let points: ReturnType<typeof rockPoints> | undefined;
-  return (at: Position, from: Position) => {
+  const rocks = (at: Position, from: Position) => {
     if (!points) {
       points = [];
       try {
-        const models = rockModels(local('spaces/' + map + '/space.bin', 64 * 1024 * 1024));
-        if (!models.length || models.length > 64) return;
+        const rockModels = models().filter(model => model.rock);
+        if (!rockModels.length || rockModels.length > 64) return;
         const loaded = new Set<string>();
         const collect = (load: ReturnType<typeof archive>) => {
-          const batch = rockPoints(models, key => {
+          const batch = rockPoints(rockModels, key => {
             if (loaded.has(key)) return;
             try {
               const data = load(key);
@@ -255,13 +240,14 @@ function rockLookup(folder: string, map: string, local: ReturnType<typeof archiv
         collect(local);
         const packages = fs.readdirSync(folder).filter(n => /^shared_content(?:_sandbox)?-part[1-9]\.pkg$/.test(n)).sort();
         for (const name of packages) {
-          if (loaded.size === models.length) break;
+          if (loaded.size === rockModels.length) break;
           withPackage(folder, name.slice(0, -4), collect);
         }
       } catch { points = []; }
     }
     return nearbyRock(points, ground, at, from);
   };
+  return { rocks, intersectsCover };
 }
 
 export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles) => T, catalogue?: (nation: string) => Buffer): T {
@@ -282,7 +268,7 @@ export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles)
           files.zoomBackground = detailedMap(files.background, texture, space, bounds);
         }
       } catch { /* Keep the native minimap and any usable elevation data. */ }
-      if (files.elevation) files.rocks = rockLookup(folder, map, load, files.elevation);
+      if (files.elevation) Object.assign(files, sceneLookups(folder, map, load, files.elevation));
       return use(files);
     });
   });

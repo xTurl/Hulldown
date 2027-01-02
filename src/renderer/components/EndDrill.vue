@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { onDeactivated, ref, watch } from 'vue';
 import type { DrillRun } from '../../shared/types/drill';
 import { useGoal } from '../composables/useGoal';
@@ -26,7 +27,7 @@ async function end() {
     {{ run.finished ? $t('Dismiss') : $t('End drill') }}
   </button>
   <PanelDialog v-if="open" data-drill :title="$t('End this drill?')" focus-action @close="cancel">
-    <strong>{{ run.goal.name }} · {{ $t(run.goal.title) }}</strong>
+    <strong><TankLabel :image-key="run.goal.key" :name="run.goal.name" /> · {{ $t(run.goal.title) }}</strong>
     <p class="my-4">
       {{ $t('You won’t be able to resume this set. Your') }} {{ run.battles.length }}
       {{ $noun(run.battles.length, 'attempt') }} {{ $t('won’t appear in drill history. You can still open each battle report.') }}

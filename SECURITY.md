@@ -6,6 +6,10 @@ Send a direct message to Krzysztof (xTurl) on the [Hulldown Discord](https://dis
 
 Include the affected version, operating system, what you observed and steps using fictional data. Keep sensitive details out of public issues and chat channels. Never send a password, API key, browser return URL, token, session file, profile database, settings backup or unedited network trace. If you suspect that someone else has access to your Wargaming (WG) session, disconnect it in Hulldown and revoke the session in Wargaming Account Management.
 
+## Windows in-app updates
+
+The Windows app checks GitHub Releases for a newer stable version. Choosing **Update now** downloads a signed manifest and full Squirrel package. The app checks the manifest against the Ed25519 public key embedded at build time and verifies the file size and SHA-256 digest again before installation. It only supplies the verified local package to Squirrel. An update signature is separate from the Authenticode signature on the Windows installer. If verification keeps failing, report the version and verify any manual download independently.
+
 ## Verify a download
 
 Use the [latest stable release](https://github.com/xTurl/Hulldown-releases/releases/latest). Download the package and `SHA256SUMS` from the same version. Release **1.17.2** includes GitHub build attestations. Its Windows installer is unsigned. The Windows installer for **1.17.1** is also unsigned and that release predates attestations.

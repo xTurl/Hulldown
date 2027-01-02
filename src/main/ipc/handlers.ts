@@ -21,14 +21,15 @@ import { creditOverview } from '../services/credit-goals';
 import { getEconomy } from '../services/economy';
 import { getSessionReport } from '../services/session-report';
 import { detectReplayDirectory } from '../services/wot-cache';
+import { controlUpdate } from '../services/windows-update';
 import * as updaterService from '../services/updater';
 import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
-import { aggregateRatings } from '../../shared/utils/wn8';
+import { aggregateRatings, validExpected } from '../../shared/utils/wn8';
 import {
   historyArgs, wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, setupIconsArgs, battleIconsArgs, externalLinkArgs,
+  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, updateArgs, setupIconsArgs, battleIconsArgs, thumbnailArgs, externalLinkArgs,
 } from './validators';
-import type { TankDetails, WhatsNewInfo } from '../../shared/types';
+import type { TankDetails, WhatsNewInfo, UpdateProgress } from '../../shared/types';
 import * as appState from '../services/app-state';
 import { getReleaseNotesSince } from '../../shared/release-notes';
 import { getHistoricalReport, getSavedBattleDebrief, parseSavedAdvice } from '../coach/report-history';
@@ -36,13 +37,15 @@ import { getLocalBattleDebrief, getLocalTankTips, getLocalWeeklyReport } from '.
 import { getBattleMap } from '../services/battle-map';
 import { prepareReplayRatings, readPlayerInfo, readTankDetails, readTankList } from '../services/public-stats';
 import { readSetupIcons } from '../services/setup-icons';
-import { readBattleIcons, readFieldIcons } from '../services/game-icons';
+import { readBattleIcons, readFieldIcons, readTankThumbnails } from '../services/game-icons';
+import { readTankPresentation } from '../services/tank-presentation';
 
 function forceRefresh(raw: unknown) {
   return raw === undefined ? false : assertBoolean(raw, 'force');
 }
 
-export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) => boolean): void {
+export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) => boolean,
+  notifyUpdate: (progress: UpdateProgress) => void = () => {}): void {
   function handle(channel: keyof typeof policy, fn: (...args: unknown[]) => unknown): void {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!allowed(event)) throw new Error('Untrusted application frame.');
@@ -153,6 +156,14 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
   handle('tanks:field-icons', (...args) => {
     setupIconsArgs.parse(args);
     return readFieldIcons(configService.getConfig().replaysDir);
+  });
+  handle('tanks:presentation', (...args) => {
+    setupIconsArgs.parse(args);
+    return readTankPresentation(configService.getConfig().replaysDir);
+  });
+  handle('tanks:thumbnails', (...args) => {
+    const [keys] = thumbnailArgs.parse(args);
+    return readTankThumbnails(configService.getConfig().replaysDir, keys);
   });
 
   handle('tanks:saved-tips', tankId => {
@@ -339,8 +350,9 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
       const id = g.ambiguous ? undefined : g.tankId ?? wgData.resolveTankId(g.tankKey, '');
       return { totals: g, expected: id ? wgData.expForTank(id) : undefined, ...reportWnx(id, g) };
     });
+    const wn8Estimated = samples.some(s => (s.totals.estimated ?? 0) > 0 && validExpected(s.expected));
     const wnxEstimated = samples.some(s => includesEstimatedWnx(s, s.totals.estimated ?? 0));
-    return { ...aggregateRatings(samples), wnxEstimated, battles: groups.reduce((sum, g) => sum + g.battles, 0) };
+    return { ...aggregateRatings(samples), wn8Estimated, wnxEstimated, battles: groups.reduce((sum, g) => sum + g.battles, 0) };
   });
 
   handle('replays:map-stats', (sinceMs) => {
@@ -401,6 +413,7 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
   });
 
   handle('update:check', () => updaterService.checkForUpdates());
+  handle('update:control', (...args) => controlUpdate(updateArgs.parse(args)[0], notifyUpdate));
 
   handle('dialog:openFolder', async () => {
     const result = await dialog.showOpenDialog({

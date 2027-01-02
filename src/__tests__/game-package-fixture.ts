@@ -23,8 +23,8 @@ export function terrainTile() {
   return Buffer.concat([header, data, Buffer.alloc(4)]);
 }
 
-// Minimal BigWorld packed XML with nested sections and text values.
-interface Section { [name: string]: string | Section }
+// Minimal BigWorld packed XML with nested sections, text and small integers.
+interface Section { [name: string]: string | number | Section }
 export function packedXml(root: Section) {
   const keys: string[] = [];
   function encode(section: Section): Buffer {
@@ -35,10 +35,11 @@ export function packedXml(root: Section) {
     const children = entries.map(([name, value], i) => {
       if (!keys.includes(name)) keys.push(name);
       header.writeUInt16LE(keys.indexOf(name), 6 + 6 * i);
-      const text = typeof value === 'string';
-      const data = text ? Buffer.from(value) : encode(value);
+      const kind = typeof value === 'string' ? 1 : typeof value === 'number' ? 2 : 0;
+      const data = typeof value === 'number' ? Buffer.from([value & 255, value >> 8])
+        : typeof value === 'string' ? Buffer.from(value) : encode(value);
       end += data.length;
-      header.writeUInt32LE(end | (text ? 0x10000000 : 0), 8 + 6 * i);
+      header.writeUInt32LE(end | (kind << 28), 8 + 6 * i);
       return data;
     });
     return Buffer.concat([header, ...children]);

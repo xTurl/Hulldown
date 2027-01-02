@@ -3,6 +3,7 @@ import { language, localizedError, mapLabel, noun, tr } from '../renderer/i18n';
 import { ratedBattles } from '../renderer/components/trend-values';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach } from '../renderer/utils/battleStatus';
 import { date, fixed } from '../renderer/utils/format';
+import { shotLossAdvice, tacticalAdvice } from '../renderer/utils/replay-advice';
 import { priorScore } from '../renderer/utils/drill';
 import { shotDescription, shotEffectLabel, shotOutcomeLabel, withAmmo, zeroHitDescription } from '../renderer/utils/shot-effects';
 import { tutorials } from '../renderer/data/tutorials';
@@ -16,6 +17,19 @@ afterEach(() => {
 });
 
 describe('language selection', () => {
+  it('distinguishes a fast first loss from a delayed hit after staying still', () => {
+    const shot = { time: 12, x: .5, y: .5, bearing: 0, lost: 500, moved: 0, firstLossDelay: 2, lossDelay: 3 };
+    expect(shotLossAdvice(shot)).toContain('reverse');
+    expect(shotLossAdvice({ ...shot, moved: 6 })).not.toContain('reverse');
+    expect(shotLossAdvice({ ...shot, firstLossDelay: .2 })).toContain('before you fired');
+    expect(shotLossAdvice({ ...shot, lostAtFire: 50, lost: 0 })).toContain('before you fired');
+    language.value = 'pl';
+    expect(shotLossAdvice({ ...shot, firstLossDelay: .2 })).toContain('przed strzał');
+    const event = { kind: 'flank', time: 25, index: 0, exchange: { dealt: 900, lost: 400 } } as const;
+    expect(tacticalAdvice(event)).toContain('900 uszkodzeń');
+    expect(tacticalAdvice({ ...event, alone: true })).toContain('Zostałeś sam');
+    expect(tr('You lost {0} HP at the same time as this shot.', 440)).toContain('straciłeś 440 HP');
+  });
   it('uses the game map labels for the selected language without translating arbitrary replay strings', () => {
     language.value = 'pl';
     expect(['Mines', 'Kopalnia', 'Abbey', 'Live Oaks', 'Fisherman’s Bay', 'Steppes', 'Serene Coast'].map(mapLabel))

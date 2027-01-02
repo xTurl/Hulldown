@@ -6,10 +6,11 @@ import type { BattleIcons, BattleMapResult } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
 import type { Wn8LabData, Wn8Period } from '../shared/types/wn8-lab';
 import type { SetupIcons, FieldIcons } from '../shared/types/tank-setup';
+import type { TankPresentation } from '../shared/types/tank-presentation';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
-  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
+  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, UpdateAction, UpdateProgress, BattleDebrief,
   WeeklyCoachReport, ReplayMapStat, ReplayTankStat, SessionSummary,
   TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from '../shared/types';
@@ -68,6 +69,8 @@ contextBridge.exposeInMainWorld('api', {
   getTankDetails: (tankId: number, force?: boolean): Promise<TankDetails> => invoke('tanks:details', tankId, force),
   getSetupIcons: (): Promise<SetupIcons> => invoke('tanks:setup-icons'),
   getFieldIcons: (): Promise<FieldIcons> => invoke('tanks:field-icons'),
+  getTankThumbnails: (keys: string[]): Promise<Record<string, string>> => invoke('tanks:thumbnails', keys),
+  getTankPresentation: (): Promise<TankPresentation> => invoke('tanks:presentation'),
   getSavedTankTips: (tankId: number): Promise<TankAdvice | null> => invoke('tanks:saved-tips', tankId),
   getLocalTankTips: (tankId: number, language?: Language): Promise<TankAdvice | null> => invoke('tanks:local-tips', tankId, language),
   clearMemCache: (): Promise<void> => invoke('cache:clearMem'),
@@ -92,7 +95,7 @@ contextBridge.exposeInMainWorld('api', {
   scanReplays: (full?: boolean): Promise<ReplayScanResult> => invoke('replays:scan', full),
   getBattles: (limit?: number, offset?: number): Promise<BattleRecord[]> => invoke('replays:list', limit, offset),
   getBattlesCount: (): Promise<number> => invoke('replays:count'),
-  getRecentStats: (limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wnxEstimated: boolean; battles: number }> => invoke('replays:recent-stats', limit),
+  getRecentStats: (limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wn8Estimated: boolean; wnxEstimated: boolean; battles: number }> => invoke('replays:recent-stats', limit),
   getMapStats: (sinceMs?: number): Promise<ReplayMapStat[]> => invoke('replays:map-stats', sinceMs),
   getTankRecentStats: (sinceMs?: number): Promise<ReplayTankStat[]> => invoke('replays:tank-stats', sinceMs),
   creditHistory: (owner: string, action: HistoryAction): Promise<CreditHistory> => invoke('economy:history', owner, action),
@@ -102,6 +105,12 @@ contextBridge.exposeInMainWorld('api', {
   selectFolder: (): Promise<string | null> => invoke('dialog:openFolder'),
   openExternal: (url: string): Promise<void> => invoke('shell:openExternal', url),
   checkForUpdates: (): Promise<UpdateInfo | null> => invoke('update:check'),
+  controlUpdate: (action: UpdateAction): Promise<boolean> => invoke('update:control', action),
+  onUpdateProgress: (callback: (progress: UpdateProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: UpdateProgress) => callback(progress);
+    ipcRenderer.on('update:progress', listener);
+    return () => { ipcRenderer.removeListener('update:progress', listener); };
+  },
   getAppVersion: (): Promise<string> => invoke('app:version'),
   getSavedBattleDebrief: (arenaId: string): Promise<BattleDebrief | null> => invoke('battle:saved-debrief', arenaId),
   getLocalBattleDebrief: (arenaId: string, language?: Language): Promise<BattleDebrief> => invoke('battle:local-debrief', arenaId, language),

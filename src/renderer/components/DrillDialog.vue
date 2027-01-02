@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { ref, shallowRef, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { criterion, type Goal } from '../utils/drill';
@@ -66,7 +67,7 @@ async function start() {
 </script>
 <template>
   <PanelDialog data-drill :title="$t('Five-battle drill')" :focus-action="!!run && !run.finished" @close="$emit('close')">
-    <b class="text-gold">{{ goal.name }} · {{ criterion(goal) }}</b>
+    <b class="text-gold"><TankLabel :image-key="goal.key" :name="goal.name" /> · {{ criterion(goal) }}</b>
     <p class="my-3">{{ $t(goal.instruction) }}</p>
     <p v-if="goal.scenario" class="note mb-3">{{ $t(goal.scenario) }}</p>
     <p>

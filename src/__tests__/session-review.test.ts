@@ -87,6 +87,14 @@ afterEach(() => {
 });
 
 describe('session bounds and coverage', () => {
+  it('marks WN8 only when estimates contribute to the rated sample', () => {
+    insertBattles([battle(midnight), battle(midnight + MINUTE, { statsEstimated: true, source: 'dossier' }),
+      battle(midnight + 2 * MINUTE, { tankId: 999999, tankKey: 'unknown', statsEstimated: true, source: 'dossier' })]);
+    expect(getSessionReview(1, { period: 'last' }, now).wn8Estimated).toBe(true);
+    expect(getSessions(1, 1, now.getTime())[0].wn8Estimated).toBe(true);
+    expect(getSessionReview(1, { period: 'last', tankKey: 'unknown' }, now).wn8Estimated).toBe(false);
+  });
+
   it('corrects old Frontline rows in place and keeps them out of single-vehicle and Random samples', () => {
     const legacy = battle(midnight, { bonusType: 27, battleType: 'Grand Battle', source: 'replay' });
     const combined = { ...legacy, tankId: undefined, tankName: 'Multiple vehicles', battleType: 'Frontline',
@@ -482,6 +490,68 @@ describe('session bounds and coverage', () => {
     expect(review.comparisons[0].recent.battles).toBe(2050);
   });
 
+  it('keeps every vehicle on the session strip and rates the same selection as the tank filter', () => {
+    const tankId = 42017, tankKey = 'usa-A168_XM_57';
+    const xm = { tankId, tankKey, tankName: 'XM57' };
+    saveWgDataCache(1, [], { [tankId]: { tank_id: tankId, name: 'XM57', tag: 'A168_XM_57', tier: 8, type: 'AT-SPG' } }, 'EU');
+    restoreVehicleLookups(1, 'EU');
+    insertBattles([
+      battle(midnight - 40 * MINUTE, { tankKey: 'earlier' }),
+      battle(midnight, { ...xm, marksOnGun: 2, markOfMastery: 2, damage: 1000, result: 'draw' }),
+      battle(midnight + 1, { ...xm, marksOnGun: 2, damage: 3000, assist: 0 }),
+      battle(midnight + 2, { ...xm, statsEstimated: true, source: 'dossier', result: 'loss', damage: 500, xp: 9000, markOfMastery: 4 }),
+      ...Array.from({ length: 31 }, (_, i) => battle(midnight + 3 + i, { markOfMastery: 4 })),
+      battle(midnight + 40, { tankKey: 'pending', result: 'incomplete', marksOnGun: 1 }),
+      battle(midnight + 41, { accountId: 2, tankKey: 'other' }),
+      battle(midnight + 42, { bonusType: 27, vehicleCount: 2, tankKey: 'multiple' }),
+    ]);
+    const query = { period: 'last', limit: 1, earlyOnly: true } as const;
+    const session = getSessionReview(1, query, now, 'EU');
+    expect(session.chart.some(b => b.tankKey === tankKey)).toBe(false);
+    expect(session).toMatchObject({
+      count: 35, totalXp: 33000, markedTanks: 1, sessionTanks: [
+        { key: 'pending', battles: 0, starts: 1, wnx: null },
+        { key: 'key', battles: 31, bestMastery: 4 },
+        { key: tankKey, tier: 8, starts: 3, battles: 3, wins: 1, draws: 1, losses: 1, avgDamage: 1500, wnxEstimated: true, bestMastery: 2 },
+      ],
+    });
+    const filtered = getSessionReview(1, { ...query, tankKey }, now, 'EU');
+    expect(filtered).toMatchObject({ totalXp: 2000, markedTanks: 1, count: 3 });
+    expect(filtered.sessionTanks).toEqual(session.sessionTanks);
+    expect(filtered.tanks.find(t => t.key === tankKey)).toMatchObject({ tankId, tier: 8, type: 'AT-SPG' });
+    expect(filtered.sessionTanks?.at(-1)?.wnx).toBe(filtered.combined.wnx);
+    const full = getSessionReview(1, { ...query, tankKey, reportsOnly: true }, now, 'EU');
+    expect(full.sessionTanks).toMatchObject([{ key: 'key' },
+      { key: tankKey, battles: 2, starts: 2, avgDamage: 2000, avgAssist: 250, wnxEstimated: false, wnx: filtered.reports.wnx }]);
+    expect(getSessionReview(1, { period: 'last', sessionStart: midnight - 40 * MINUTE }, now).sessionTanks)
+      .toMatchObject([{ key: 'earlier' }]);
+    expect(getSessionReview(1, { period: 1 }, now, 'EU').sessionTanks).toEqual(session.sessionTanks);
+    for (const period of [3, 7, 30, 'all'] as const) {
+      const range = getSessionReview(1, { period, tankKey, limit: 1 }, now, 'EU');
+      expect(range.count).toBe(3);
+      expect(range.sessionTanks).toMatchObject([...session.sessionTanks!, { key: 'earlier' }]);
+      expect(getSessionReview(1, { period, reportsOnly: true, tankKey }, now, 'EU').sessionTanks)
+        .toMatchObject([...full.sessionTanks!, { key: 'earlier' }]);
+    }
+    expect(getSessionReview(1, { period: 'library' }, now).sessionTanks).toBeUndefined();
+  });
+
+  it('limits period cards to the chosen local dates and map, even with an empty tank selection', () => {
+    insertBattles([
+      battle(midnight - 3 * DAY, { tankKey: 'older' }),
+      battle(midnight - 2 * DAY, { tankKey: 'first' }),
+      battle(midnight, { tankKey: 'second' }),
+      battle(midnight + MINUTE, { tankKey: 'first', mapName: 'Cliff' }),
+    ]);
+    const range = getSessionReview(1, { period: 3, mapName: 'Mines', tankKey: 'older' }, now);
+    expect(range.count).toBe(0);
+    expect(range.sessionTanks).toMatchObject([{ key: 'second', starts: 1 }, { key: 'first', starts: 1 }]);
+    expect(getSessionReview(1, { period: 'all', day: '2026-03-29' }, now).sessionTanks)
+      .toMatchObject([{ key: 'first', starts: 1 }, { key: 'second', starts: 1 }]);
+    expect(getSessionReview(1, { period: 'all', fromMs: midnight + MINUTE }, now).sessionTanks)
+      .toMatchObject([{ key: 'first', starts: 1 }]);
+  });
+
   it('keeps legacy and special modes available in the library without rating them', () => {
     insertBattles([battle(midnight, { bonusType: undefined }), battle(midnight + 1, { bonusType: 23 })]);
     expect(getSessions(1)).toEqual([]);
@@ -507,7 +577,7 @@ describe('session bounds and coverage', () => {
     ]);
     expect(getReplayMapStats(1, DAY)[0]).toMatchObject({ mapName: 'Mines', battles: 2, draws: 1, losses: 0 });
     expect(getReplayTankStats(1, DAY, () => expected, () => undefined)[0]).toMatchObject({
-      reports: 2, battles: 2, tankId: 71, wins: 1, losses: 0, draws: 1, hasExpectedValues: true,
+      reports: 2, battles: 2, tankId: 71, wins: 1, losses: 0, draws: 1, avgSpots: 1, hasExpectedValues: true,
     });
     expect(getReplayTankContext(1, 'WG Name', 30 * DAY, 'key')?.mapStats).toMatchObject([{ mapName: 'Mines', battles: 3 }]);
     const day = getSessionReview(1, { period: 'all', day: '2026-03-29', mapName: 'Mines', reportsOnly: true }, now);
@@ -860,6 +930,7 @@ describe('training and history', () => {
     insertBattles(Array.from({ length: 600 }, (_, i) => battle(midnight + i, { tankKey: 'key-' + (i % 100) })));
     const review = getSessionReview(1, { period: 'all', limit: 2 }, now);
     expect(review.comparisons).toHaveLength(100);
+    expect(review.sessionTanks).toHaveLength(100);
     expect(review.insights).toBeUndefined();
     expect(review.rows).toHaveLength(2);
   });
@@ -1072,7 +1143,7 @@ describe('cache ownership', () => {
 
   it('hydrates vehicle lookups on a player cache hit and an independent offline session cold start', async () => {
     registerHandlers(() => true);
-    const player = { accountId: 1, username: 'One', statistics: emptyStats, wnx: 900 };
+    const player = { accountId: 1, region: 'EU', username: 'One', statistics: emptyStats, wnx: 900 };
     savePlayerInfo(player);
     const vehicle = { tank_id: 71, tag: 'GB123_GSOR_1006', name: 'GSOR 1006', type: 'mediumTank', is_premium: true };
     saveWgDataCache(1, [], { 71: vehicle, 72: null });

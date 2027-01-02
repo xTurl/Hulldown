@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TankTier from './TankTier.vue';
+import MasteryBadge from './MasteryBadge.vue';
 import { mapLabel } from '../i18n';
 import WnxValue from './WnxValue.vue';
 import { battleCoachHint, battleStatus, battleTimes, hasBattleCoach, type BattleView } from '../utils/battleStatus';
@@ -6,9 +8,10 @@ import { useScanStore } from '../stores/scan';
 import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview, SessionSort } from '../../shared/types';
 import { getWn8Color } from '../../shared/utils/wn8';
-import { tankTypeIcon, masteryLabel } from '../utils/tankDisplay';
-import { clock, date, number, wnxDescription } from '../utils/format';
+import { tankTypeIcon } from '../utils/tankDisplay';
+import { wn8Label, clock, date, number, wnxDescription } from '../utils/format';
 import Icon from './Icon.vue';
+import TankThumbnail from './TankThumbnail.vue';
 
 const scan = useScanStore();
 const props = defineProps<{
@@ -157,17 +160,18 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
                 class="tank flex items-center gap-1"
                 @focus="$emit('focus', b.id)"
                 :aria-label="$t('Open ') + battleLabel(b)"
+                :title="battleLabel(b)"
               >
+                <TankThumbnail v-if="(b.vehicleCount ?? 1) === 1" :image-key="b.tankKey" :type="b.tankType" />
                 <img
                   v-if="tankTypeIcon(b.tankType)"
                   :src="tankTypeIcon(b.tankType, b.tankIsPremium)"
                   class="w-5 h-5 object-contain"
                   alt=""
                 />
+                <TankTier v-if="(b.vehicleCount ?? 1) === 1" :image-key="b.tankKey" :tank-id="b.tankId" :tier="b.tankTier" />
                 <b :title="b.tankName">{{ b.tankName }}</b>
-                <span v-if="b.markOfMastery" class="mastery text-gold text-xs">{{
-                  $t(masteryLabel(b.markOfMastery))
-                }}</span>
+                <MasteryBadge :rank="b.markOfMastery" :size="21" />
               </button>
             </td>
             <td data-field="mapName" class="left dim">
@@ -190,7 +194,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
               {{ b.result === 'incomplete' ? '—' : number(b[key]) }}
             </td>
             <td data-field="wn8" :class="{ rating: b.wn8 != null }" :style="{ '--rating': getWn8Color(b.wn8 ?? 0) }">
-              {{ b.wn8 ?? '—' }}
+              {{ wn8Label(b.wn8, b.statsEstimated) }}
             </td>
             <td data-field="wnx">
               <WnxValue :value="b.wnx" :fallback="b.wnxFallback" :estimated="b.statsEstimated" />
@@ -345,11 +349,15 @@ th[data-field="mapName"] button::before {
   left: -16px;
   color: var(--faint);
 }
-.tank { max-width: 100%; text-align: left; }
-.tank b { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
-.tank img, .mastery { flex: none; }
+.tank { position: relative; max-width: 100%; text-align: left; }
+.tank b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.tank img { flex: none; }
 @container (792px < width < 1260px) {
-  td:has(.tank img) + td[data-field="mapName"] { padding-left: calc(var(--pad) + 24px); }
+  td:has(.thumbnail) .tank { padding-left: 60px; }
+  .thumbnail { position: absolute; left: 0; top: 100%; transform: translateY(-50%); }
+  td:has(.thumbnail) + td[data-field="mapName"] { --model-space: 60px; }
+  td:has(.tank img) + td[data-field="mapName"] { --class-space: 24px; }
+  .data-table td[data-field="mapName"] { padding-left: calc(var(--pad) + var(--model-space, 0px) + var(--class-space, 0px)); }
 }
 small { display: block; font-size: 11px; color: var(--muted); }
 td[data-field="damage"] { font-weight: 700; }
@@ -385,7 +393,7 @@ td[data-field="damage"] { font-weight: 700; }
   .data-table { --time: 96px; --outcome: 120px 135px; --combat: 112px 86px 104px; --ratings: 80px 94px; --reports: 222px; }
 }
 @container (min-width: 1260px) {
-  .data-table tr { --vehicle: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .data-table tr { --vehicle: minmax(0, 1.5fr) minmax(0, 1fr); }
   .data-table td:is([data-field="tankName"], [data-field="mapName"]) {
     grid-row: span 2;
     display: block;
@@ -395,7 +403,7 @@ td[data-field="damage"] { font-weight: 700; }
   }
   th[data-field="mapName"] button::before { content: none; }
 }
-@container (max-width: 1090px) {
+@container (max-width: 1140px) {
   .outcome::before { display: none; }
   .data-table { --time: 79px; --outcome: 104px 118px; --combat: 96px 65px 87px; --ratings: 61px 76px; --reports: 158px; --pad: 7px; }
   .report-actions button:not(.coach-help) svg { display: none; }
@@ -433,6 +441,6 @@ td[data-field="damage"] { font-weight: 700; }
   .data-table .reports { margin-left: 4px; padding-inline: 6px; }
   .report-actions { grid-template-columns: 1fr; gap: 2px; padding-block: 4px; }
   .report-actions button { min-height: 26px; }
-  .tank img { display: none; }
+  .tank img, .thumbnail { display: none; }
 }
 </style>

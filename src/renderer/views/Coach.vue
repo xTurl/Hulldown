@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mapLabel, language } from '../i18n';
+import { mapLabel, language, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { dateFormatter, date, number } from '../utils/format';
 import { COACH_PERIODS, coachLabels, coachPeriod } from '../../shared/utils/periods';
@@ -9,9 +9,11 @@ import type { BattleRecord, SessionReview, WeeklyCoachReport } from '../../share
 import { useRoute, useRouter } from 'vue-router';
 import { useGoal } from '../composables/useGoal';
 import { useScanStore } from '../stores/scan';
-import { drillFromInsight, criterion, type Goal } from '../utils/drill';
+import { drillFromInsight, starterDrill, criterion, type Goal } from '../utils/drill';
 import { useBattleStore } from '../stores/battle';
 import CoachTimeline from '../components/CoachTimeline.vue';
+import TankLabel from '../components/TankLabel.vue';
+import TankSelect from '../components/TankSelect.vue';
 import EvidenceList from '../components/EvidenceList.vue';
 import Wn8Lab from '../components/Wn8Lab.vue';
 import DrillHistory from '../components/DrillHistory.vue';
@@ -30,6 +32,11 @@ function go(to: 'review' | 'history' | 'lab') {
 const period = ref<typeof COACH_PERIODS[number]>(7);
 const choice = ref('');
 const options = computed(() => review.value?.insights ?? []);
+const findings = computed(() => options.value.map((item, index) => ({
+  key: item.key, value: item.family + '/' + item.kind + '/' + item.key,
+  name: [!index && item.canTrain ? tr('Top pick') : tr(item.family), item.name, tr(item.title)].join(' · '),
+  tier: review.value?.tanks.find(t => t.key === item.key)?.tier,
+})));
 const selection = computed(
   () => options.value.find((i) => i.family + '/' + i.kind + '/' + i.key === choice.value) ?? options.value[0],
 );
@@ -86,9 +93,9 @@ const timeline = shallowRef<BattleRecord[]>([]);
 const timelineFailed = ref(false);
 const tankSample = computed(() => {
   const key = goal.value?.key;
-  const starts = review.value?.tanks.find(t => t.key === key)?.starts;
+  const tank = review.value?.tanks.find(t => t.key === key);
   const recent = review.value?.comparisons.find(c => c.key === key)?.recent;
-  return starts && recent ? { starts, recent } : null;
+  return tank?.starts && recent ? { starts: tank.starts, type: tank.type, recent } : null;
 });
 watch([selection, active, tab], async ([finding, show, view], _, cleanup) => {
   highlight.value = null;
@@ -124,16 +131,8 @@ const custom = computed<Goal | null>(() => {
   if (!g) return null;
   if (g.kind === 'opening' || selection.value?.canTrain === false) {
     if (!tankSample.value) return null;
-    const { starts, recent } = tankSample.value;
-    if (recent.battles < 4 || recent.avgDamage <= 1 || recent.battles * 3 < starts * 2) return null;
-    return {
-      key: g.key,
-      name: g.name,
-      title: 'Practise consistent damage',
-      kind: 'damage',
-      target: recent.avgDamage,
-      instruction: 'Before moving, look for a second firing lane. Try to match your recent damage in four battles.',
-    };
+    const { starts, recent, type } = tankSample.value;
+    return starterDrill(g, starts, recent, type);
   }
   return {
     key: g.key,
@@ -271,7 +270,7 @@ watch(
 
     <DrillHistory v-if="tab === 'history'" @train="pendingGoal = $event" @explore="go('review')" />
     <button v-if="run && tab !== 'history'" class="active-run spread" @click="go('history')">
-      <b>{{ run.finished ? $t('Completed · ') + date.format(run.battles.at(-1)!.playedAt) : $t('On monitor') }} · {{ run.goal.name }} · {{ criterion(run.goal) }}</b>
+      <b>{{ run.finished ? $t('Completed · ') + date.format(run.battles.at(-1)!.playedAt) : $t('On monitor') }} · <TankLabel :image-key="run.goal.key" :name="run.goal.name" /> · {{ criterion(run.goal) }}</b>
       <span>{{ run.battles.length }}{{ $t('/5 reports') }} <Icon name="next" class="size-4" /></span>
     </button>
     <KeepAlive>
@@ -308,20 +307,8 @@ watch(
           <div v-if="options.length" class="tools findings mb-4">
             <template v-if="options.length > 1">
             <label for="finding" class="metric-label">{{ $t('Explore') }}</label>
-            <select
-              id="finding"
-              class="field"
-              :value="selection.family + '/' + selection.kind + '/' + selection.key"
-              @change="choice = ($event.target as HTMLSelectElement).value"
-            >
-              <option
-                v-for="(item, i) of options"
-                :key="i"
-                :value="item.family + '/' + item.kind + '/' + item.key"
-              >
-                {{ !i && item.canTrain ? $t('Top pick') : $t(item.family) }} · {{ item.name }} · {{ $t(item.title) }}
-              </option>
-            </select>
+            <TankSelect id="finding" :tanks="findings" :model-value="selection.family + '/' + selection.kind + '/' + selection.key"
+              @update:model-value="choice = String($event)" />
             </template>
             <span v-if="review?.startedAt && review.endedAt" class="note ml-auto"
               >{{ shortDate.formatRange(review.startedAt, review.endedAt) }} · {{ review.reports.battles }} {{ $noun(review.reports.battles, 'full report') }} / {{ review.total }} {{ $noun(review.total, 'start') }}</span
@@ -331,7 +318,7 @@ watch(
             <section v-if="drill && goal" class="drill">
               <div class="spread">
                 <div class="eyebrow">{{ selection.canTrain ? $t('Next five battles') : $t('Observation') }}</div>
-                <b>{{ goal.name }}</b>
+                <b><TankLabel :image-key="goal.key" :name="goal.name" :tier="review?.tanks.find(t => t.key === goal?.key)?.tier" /></b>
               </div>
               <h3 class="display">{{ $t(goal.title) }}</h3>
               <p v-if="tankSample && tankSample.starts !== review?.total && selection.family !== 'class'" class="note">
@@ -417,7 +404,7 @@ watch(
                   <p class="metric-label">
                     {{ week ? $t('Saved highlight') : review?.count === 1 ? $t('Battle review') : $t('Highest damage') }}
                   </p>
-                  <h3 class="section-title">{{ top.tankName }} · {{ mapLabel(top.mapName) }}</h3>
+                  <h3 class="section-title"><TankLabel :image-key="top.tankKey" :name="top.tankName" /> · {{ mapLabel(top.mapName) }}</h3>
                 </div>
                 <div class="tools">
                   <b class="section-title">{{ number(top.damage) }} {{ $t('dmg') }}</b>
@@ -448,7 +435,7 @@ watch(
             <section v-if="tanks.length">
               <h3 class="section-title">{{ week ? $t('Tank notes') : $t('Damage vs previous week') }}</h3>
               <div v-for="(t, i) of tanks" :key="i" class="entry">
-                <b>{{ t.tankName }}</b>
+                <b><TankLabel :image-key="t.tankKey" :name="t.tankName" /></b>
                 <b :class="{ positive: t.delta.startsWith('+'), negative: /^[-−]/.test(t.delta) }">{{
                   $t(t.delta)
                 }}</b>
@@ -553,6 +540,7 @@ watch(
   padding-top: 14px;
 }
 .findings .field {
+  width: 540px;
   max-width: 100%;
   border-color: transparent;
   padding-left: 8px;

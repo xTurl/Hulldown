@@ -46,10 +46,12 @@ To trace a call, search for its channel across the preload bridge, handler and [
 | Channel | How the data moves |
 |---|---|
 | `replays:scan` | The [scanner](../src/main/services/replay-scan.ts) writes [parsed replays](../src/main/services/replay-parser.ts) to SQLite in batches. It checks incomplete rows against garage reports, local counters and available [WG snapshots](../src/main/services/abandoned-backfill.ts). Use `window.api.scanReplays(true)` to revisit files while preserving history. See [recovery limits](replay-evidence.md#recovering-a-partial-random-result). |
-| `player:info`, `tanks:list` | [Public sync](../src/main/services/public-stats.ts) reads WG statistics and refreshes XVM and Tomato.gg reference tables. `cache:clear` clears downloaded WG statistics for the active player. |
+| `player:info`, `tanks:list` | [Public sync](../src/main/services/public-stats.ts) reads WG statistics and refreshes XVM and Tomato.gg reference tables. The account profile uses `account/info.global_rating` for PR and a separate optional `account/wtr` request for WTR. `cache:clear` clears downloaded WG statistics for the active player. |
 | `tanks:details` | Optional `setup` contains crew roles and compatible standard equipment from the existing WG vehicle sync. [Local rules](../src/renderer/utils/tankSetup.ts) filter [reviewed guides](../src/renderer/data/tank-setups.ts) and rank alternatives by role or class. Check the standard device IDs in [wg-vehicles.ts](../src/main/services/wg-vehicles.ts) and the guide version together after game updates. The reviewed samples and [training plans](../src/renderer/data/crew-training.ts) are bundled data. |
 | `tanks:setup-icons` | The [main process](../src/main/services/setup-icons.ts) reads equipment, perk and crew role icons from the installed game. Only missing equipment and perk images use WG through Electron's HTTP cache. The channel takes no arguments. Verify the pinned paths against [crewskills](https://developers.wargaming.net/reference/all/wot/encyclopedia/crewskills/) and [provisions](https://developers.wargaming.net/reference/all/wot/encyclopedia/provisions/) when updating the guides. Keep the images out of the bundle per the [WG API terms](https://developers.wargaming.net/documentation/rules/agreement/). |
 | `battle:icons` | One vehicle key. Local PNGs for impacts, shells, mastery and a vehicle silhouette. Missing images leave all text in place. |
+| `tanks:presentation` | No arguments. The [client catalogue reader](../src/main/services/tank-presentation.ts) loads nation flags, mastery badges and vehicle metadata from the game packages beside the configured replay folder. The renderer uses the catalogue only for display and discards it when the folder changes. |
+| `tanks:thumbnails` | A batch of up to 50 vehicle keys. The [local reader](../src/main/services/game-icons.ts) loads 160 × 100 vehicle images from the game GUI packages. [Visible thumbnails](../src/renderer/composables/useTankThumbnails.ts) share batches across the period strip, battle log, reports, pickers and rankings. Keys come from replays or the nation and tag in the cached WG encyclopedia. |
 | `tanks:field-icons` | The [shared local reader](../src/main/services/game-icons.ts) takes no IPC arguments. It reads allowlisted PNGs from `gui-part1.pkg` through `gui-part4.pkg` beside the configured replay folder. The guide uses both selected and unselected 120 × 120 variants. Missing images fall back to the other state or an outline symbol. |
 | `session:review`, `coach:evidence` | [Session review](../src/main/services/session-review.ts) selects records for the requested period. The [evaluator](../src/main/coach/insights.ts) ranks observations. The UI can request the underlying battles by ID. |
 | `battle:local-debrief`, `battle:map` | The [local coach](../src/main/coach/local-coach.ts) reads the saved report. The [map service](../src/main/services/battle-map.ts) starts a [worker](../src/main/services/spatial/worker.ts) that reads the original replay for the [timeline](replay-evidence.md#battle-timeline). |
@@ -163,6 +165,28 @@ npm run make:linux && npm run test:linux-install
 
 The test uses a synthetic replay and a temporary profile. It covers setup, recovery from an invalid path, battle details, the library, tanks, trends, the WN8 / WNX lab, Monitor and Settings. It then reinstalls the app and checks saved history. No personal profile or live API results are needed.
 
+### Windows in-app updates
+
+Set up the protected `production` environment [before adding any credentials](#releases). Store `WINDOWS_UPDATE_PRIVATE_KEY` only there, alongside `RELEASES_TOKEN`. Use a base64-encoded PKCS#8 DER Ed25519 key. Keep an encrypted backup in a secret manager. The repository variable `HULLDOWN_UPDATE_PUBLIC_KEY` holds the corresponding base64 SPKI public key. These keys are independent of Authenticode and the WG application ID.
+
+For initial setup only, supply the existing private key from a secret manager via standard input. Never regenerate it for routine releases. In Bash, with `keyfile` pointing to a protected Ed25519 PEM file, run the following commands.
+
+```bash
+(
+  set -euo pipefail
+  public=$(openssl pkey -in "$keyfile" -pubout -outform DER | openssl base64 -A)
+  private=$(openssl pkey -in "$keyfile" -outform DER | openssl base64 -A)
+  printf '%s' "$private" | gh secret set WINDOWS_UPDATE_PRIVATE_KEY --env production --repo xTurl/Hulldown
+  printf '%s' "$public" | gh variable set HULLDOWN_UPDATE_PUBLIC_KEY --repo xTurl/Hulldown
+)
+```
+
+The [release workflow](../.github/workflows/release.yml) passes the same public key to the Windows maker and the approved publish job. Only the signing step receives the private key. It checks the key pair and Squirrel entry, then signs the full package name, byte length and SHA-256 digest. Missing or mismatched keys block publication. A single approval covers signing and publishing `RELEASES`, `hulldown-<version>-full.nupkg`, `Hulldown-update.json` and the installers. The first release with this key requires a manual installation. A key change requires a new trusted manual installation for clients pinned to the previous key.
+
+The [Windows update service](../src/main/services/windows-update.ts) accepts a newer stable release for installed Squirrel x64 builds only. It verifies the manifest before streaming at most 512 MiB to a private staging directory. The downloaded file is checked again on explicit install. The app creates a single local Squirrel feed entry from the verified bytes. SHA-1 is required by that local format. Ed25519 and SHA-256 authenticate the download. The [Electron updater](https://www.electronjs.org/docs/latest/api/auto-updater) applies the local package and restarts the app. Each new download removes abandoned staging directories.
+
+Run `npm test -- windows-update updater desktop-package`. The Windows CI update scenario applies the produced feed to a pinned baseline through Squirrel and checks the shortcut, saved history, session and restart. For a live check, install the first key-bearing release on a disposable Windows account, publish the next signed version and test cancellation, retry, **Later**, **Settings** and **Restart and install**. Verify the new version, history and WG session after restart.
+
 ### Installer dependencies
 
 When upgrading Forge or a maker, check the overrides and `allowScripts` in [package.json](../package.json).
@@ -185,7 +209,7 @@ The [Windows](../.github/workflows/build-windows.yml) and [Linux](../.github/wor
 - Windows runs WG security tests and an Electron DPAPI test before packaging. A clean install and an upgrade from the pinned 1.12.2 installer run on separate hosted runners. The upgrade removes the synthetic replay from the scan path first so that the app has to preserve SQLite history. A synthetic WG session in an isolated profile spans the installer run.
 - Linux checks the ZIP, desktop launcher, repeat installation and AppImage. Both formats must restore history after a restart. The AppImage runtime sets `APPIMAGE`, which lets the update banner select the matching format.
 
-The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and either installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
+The [publish job](../.github/workflows/release.yml) requires both platform workflows to succeed. Windows failures, including failed session tests and any Windows installation scenario, and Linux WG coverage failures block publication. The developer's live WG login is separate from CI. QA pushes run with the offline application ID.
 
 Configure `WG_API_KEY` as a repository secret for builds. Confirm the [WG application type and limits](https://developers.wargaming.net/documentation/guide/getting-started/) and retire unused IDs in the developer portal. Replacing an ID in Git does not revoke it.
 

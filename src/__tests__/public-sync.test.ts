@@ -23,8 +23,9 @@ const stats = { radio_assisted_damage: 0, track_assisted_damage: 0, battles: 100
 const call = (name: string, ...args: unknown[]) => handlers.get(name)!(null, ...args);
 const response = (data: unknown) => Response.json({ status: 'ok', data });
 const fixtures = (url: string) => {
+  if (url.includes('/account/wtr/')) return response({ 1: { account_id: 1, rating: 8235 } });
   if (url.includes('/account/info/'))
-    return response({ 1: { account_id: 1, nickname: 'One', statistics: { all: { ...stats, battles: 1000 } } } });
+    return response({ 1: { account_id: 1, nickname: 'One', global_rating: 6123, statistics: { all: { ...stats, battles: 1000 } } } });
   if (url.includes('/tanks/stats/')) return response({ 1: [{ tank_id: 71, all: stats }] });
   if (url.includes('/encyclopedia/vehicles/')) return response({ 71: { tank_id: 71, name: 'Tank', tag: 'Tank' } });
   if (url.includes('/wn8exp.json'))
@@ -49,6 +50,40 @@ describe('public sync through IPC', () => {
   });
   afterEach(() => cache.closeDb());
 
+  it('caches separate account ratings and isolates the optional WTR request by player and region', async () => {
+    const fetch = vi.fn(fixtures);
+    vi.stubGlobal('fetch', fetch);
+    const ratings = { region: 'EU', wtr: 8235, personalRating: 6123 };
+    expect(await call('player:info')).toMatchObject(ratings);
+    expect(cache.getPlayerInfo()?.data).toMatchObject(ratings);
+    expect(await call('player:info')).toMatchObject(ratings);
+    const calls = () => fetch.mock.calls.filter(([url]) => url.includes('/account/wtr/'));
+    expect(calls()).toHaveLength(1);
+    const url = new URL(calls()[0][0]);
+    expect(url.host).toBe('api.worldoftanks.eu');
+    expect(url.searchParams.get('account_id')).toBe('1');
+    cache.savePlayerInfo({ ...cache.getPlayerInfo()!.data, region: 'NA', wtr: 9999 });
+    expect(await call('player:info')).toMatchObject(ratings);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it('keeps the player profile when either rating is missing, malformed or unavailable', async () => {
+    for (const data of [{ 1: { account_id: 2, rating: 9999 } }, { 1: { account_id: 1, rating: -1 } },
+      { 1: null }, { 2: { account_id: 2, rating: 8000 } }, null]) {
+      vi.stubGlobal('fetch', (url: string) => {
+        if (!url.includes('/account/wtr/')) return fixtures(url);
+        if (!data) throw new Error('Offline');
+        return response(data);
+      });
+      const profile = await call('player:info', true);
+      expect(profile).toMatchObject({ personalRating: 6123, statistics: { battles: 1000 } });
+      expect(cache.getPlayerInfo()?.data.wtr).toBeUndefined();
+    }
+    vi.stubGlobal('fetch', (url: string) => url.includes('/account/info/') ?
+      response({ 1: { account_id: 1, nickname: 'One', global_rating: null, statistics: { all: stats } } }) : fixtures(url));
+    expect(await call('player:info', true)).toMatchObject({ wtr: 8235, personalRating: undefined });
+  });
+
   it('takes no path or URL for field icons and works without a configured installation', async () => {
     await expect(call('tanks:field-icons', '/tmp/other')).rejects.toThrow();
     await expect(call('tanks:field-icons', 'https://example.com')).rejects.toThrow();
@@ -56,6 +91,12 @@ describe('public sync through IPC', () => {
     await expect(call('battle:icons', 'france-EBR')).resolves.toEqual({});
     await expect(call('battle:icons', '../france-EBR')).rejects.toThrow();
     await expect(call('battle:icons', 'france-EBR', 'extra')).rejects.toThrow();
+    await expect(call('tanks:thumbnails', ['france-EBR'])).resolves.toEqual({});
+    await expect(call('tanks:presentation')).resolves.toEqual({ vehicles: [], flags: {}, mastery: {} });
+    await expect(call('tanks:presentation', '/tmp/other')).rejects.toThrow();
+    for (const keys of [[], ['../france-EBR'], ['https://example.com'], ['france-EBR', 1], Array(51).fill('france-EBR')])
+      await expect(call('tanks:thumbnails', keys)).rejects.toThrow();
+    await expect(call('tanks:thumbnails', ['france-EBR'], 'extra')).rejects.toThrow();
   });
 
   it('uses the game offline, fetches only missing icons and prefers local images over cached WG images', async () => {
@@ -116,7 +157,7 @@ describe('public sync through IPC', () => {
         provisions: [24057, 21241, 25593, 3835] } });
     });
     const setup = { crew: [['commander', 'radioman']], equipment: ['hardening', 'rammer', 'turbo'] };
-    await call('tanks:list');
+    expect(await call('tanks:list')).toMatchObject([{ imageKey: 'poland-Example' }]);
     expect(cache.getCachedEncyclopedia(1, 'EU')?.[71].setup).toEqual(setup);
     const { clearMemCache } = await import('../main/services/wg-data');
     clearMemCache();

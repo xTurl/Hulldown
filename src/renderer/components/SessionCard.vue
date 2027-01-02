@@ -32,14 +32,15 @@ const labQuery = computed(() => {
           v-if="labQuery && review.reports.rated"
           class="lab"
           :to="{ path: '/coach', query: labQuery }"
-          :aria-label="$t('Simulate WN8 for full reports in this period')"
-          :title="$t('Simulate WN8 for full reports in this period')"
-          >Lab <Icon name="next" class="size-4" /></router-link
+          :aria-label="$t('Simulate {0} · Full reports used in this period · {1}', 'WN8', review.reports.rated)"
+          :title="$t('Simulate {0} · Full reports used in this period · {1}', 'WN8', review.reports.rated)"
+          >Lab<template v-if="review.reports.rated !== stats.rated"> · {{ review.reports.rated }}</template> <Icon name="next" class="size-4" /></router-link
         >
       </dt>
       <dd>
         <strong :class="{ rating: stats.wn8 != null }" :style="{ '--rating': getWn8Color(stats.wn8 ?? 0) }">
-          {{ stats.wn8 == null ? '—' : number(stats.wn8) }}
+          <small v-if="stats.wn8 != null && !filters?.reportsOnly && review.wn8Estimated"
+            :title="$t('This WN8 includes results estimated from counters.')">≈</small>{{ stats.wn8 == null ? '—' : number(stats.wn8) }}
         </strong>
         <LastBattleChange :value="change?.wn8" />
       </dd>
@@ -53,9 +54,9 @@ const labQuery = computed(() => {
           v-if="labQuery && review.reports.wnxRated"
           class="lab"
           :to="{ path: '/coach', query: { ...labQuery, rating: 'WNX' } }"
-          :aria-label="$t('Simulate WNX for full reports in this period')"
-          :title="$t('Simulate WNX for full reports in this period')"
-          >Lab <Icon name="next" class="size-4" /></router-link>
+          :aria-label="$t('Simulate {0} · Full reports used in this period · {1}', 'WNX', review.reports.wnxRated)"
+          :title="$t('Simulate {0} · Full reports used in this period · {1}', 'WNX', review.reports.wnxRated)"
+          >Lab<template v-if="review.reports.wnxRated !== stats.wnxRated"> · {{ review.reports.wnxRated }}</template> <Icon name="next" class="size-4" /></router-link>
       </dt>
       <dd>
         <strong :class="{ rating: stats.wnx != null }" :style="{ '--rating': getWnxColor(stats.wnx ?? 0) }">
@@ -80,7 +81,11 @@ const labQuery = computed(() => {
     <div v-else>
       <dt>{{ $t('Win rate') }} <span v-if="stats.battles !== review.count">{{ stats.battles }}/{{ review.count }}</span></dt>
       <dd>
-        {{ stats.battles ? fixed(stats.winRate, stats.winRate === 100 ? 0 : 1) + '%' : '—' }}
+        <span class="rate">
+          <span v-if="!monitor && stats.battles" class="ring" aria-hidden="true"
+            :style="{ '--wins': stats.winRate + '%', '--decided': (stats.wins + stats.losses) / stats.battles * 100 + '%' }" />
+          {{ stats.battles ? fixed(stats.winRate, stats.winRate === 100 ? 0 : 1) + '%' : '—' }}
+        </span>
         <span class="balance"
           ><b class="win">{{ stats.wins }} {{ $t('W ·') }}</b> <b class="loss">{{ stats.losses }} {{ $t('L') }}</b>{{ stats.draws ? ' · ' + stats.draws + $t(' D') : '' }}</span
         >
@@ -191,6 +196,15 @@ strong {
     sans-serif;
   color: var(--muted);
   letter-spacing: 0;
+}
+.rate { display: inline-flex; align-items: center; gap: .16em; }
+.ring {
+  display: inline-block;
+  width: .68em;
+  aspect-ratio: 1;
+  background: conic-gradient(var(--good) var(--wins), var(--bad) var(--wins) var(--decided), var(--muted) var(--decided));
+  border-radius: 50%;
+  mask: radial-gradient(circle closest-side, transparent 61%, #000 65%);
 }
 .monitor {
   --delta-size: clamp(18px, min(2vw, 3.5vh), 32px);

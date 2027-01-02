@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { romanTier } from '../../shared/utils/vehicles';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { fieldIconFallbacks, type FieldIcon, type FieldIcons } from '../../shared/types/tank-setup';
 import type { Side } from '../data/field-modifications';
@@ -38,7 +39,7 @@ function imageFor(icon: FieldIcon, selected: boolean) {
   </div>
   <div v-else class="field-guide">
     <div class="spread">
-      <h3 class="eyebrow">{{ $t(guide.role) }} · {{ $t('Tier') }} {{ guide.tank.tier }}</h3>
+      <h3 class="eyebrow">{{ $t(guide.role) }} · {{ $t('Tier') }} {{ romanTier(guide.tank.tier) }}</h3>
       <span class="note">{{ $t(guide.byRole ? 'Role suggestions' : 'Vehicle guide') }} · WoT PC {{ guideVersion }}</span>
     </div>
     <div class="columns">

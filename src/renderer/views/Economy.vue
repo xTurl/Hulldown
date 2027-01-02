@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TankSelect from '../components/TankSelect.vue';
+import { romanTier } from '../../shared/utils/vehicles';
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { EconomyQuery, EconomyReport } from '../../shared/types/economy';
 import { useRoute, useRouter } from 'vue-router';
@@ -57,11 +59,11 @@ useBattlesInvalidation(load);
 const totals = computed(() => report.value?.totals);
 const tips = computed(() => report.value ? insights(report.value) : []);
 const vehicles = computed(() => [...report.value?.vehicles ?? []].sort((a,b) => a.name.localeCompare(b.name)));
-const vehicleOptions = computed(() => new Map(vehicles.value.map(v => [v.tankId ?? v.key, v.name])));
+const vehicleOptions = computed(() => new Map(vehicles.value.map(v => [v.tankId ?? v.key, v])));
 const vehicleFilter = computed({
   get: () => query.value.tankId ?? query.value.tankKey,
   set(value: number | string | undefined) {
-    selectedName.value = value == null ? '' : vehicleOptions.value.get(value) ?? '';
+    selectedName.value = value == null ? '' : vehicleOptions.value.get(value)?.name ?? '';
     query.value.tankId = typeof value === 'number' ? value : undefined;
     query.value.tankKey = typeof value === 'string' ? value : undefined;
   },
@@ -81,11 +83,6 @@ const names = computed(() => {
   }
   return labels;
 });
-function openTank(event: Event, day: string) {
-  const select = event.target as HTMLSelectElement;
-  if (select.value) void router.push(dayLink(day, select.value));
-  select.selectedIndex = 0;
-}
 const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
 </script>
 
@@ -106,14 +103,11 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
           {{ $t('Filters') }} <span v-if="filtered">({{ Object.values(query).filter(v => v != null).length - 1 }})</span><Icon name="down" />
         </button>
         <div class="tools" :class="{ expanded }">
-          <select class="field" v-model="vehicleFilter" :aria-label="$t('Vehicle')">
-            <option :value="undefined">{{ $t('All vehicles') }}</option>
-            <option v-if="vehicleFilter != null && !vehicleOptions.has(vehicleFilter)" :value="vehicleFilter">{{ selectedName }}</option>
-            <option v-for="[value, name] in vehicleOptions" :key="value" :value="value">{{ name }}</option>
-          </select>
+          <TankSelect v-model="vehicleFilter" :aria-label="$t('Vehicle')" :all-label="$t('All vehicles')" :fallback="selectedName"
+            :tanks="Array.from(vehicleOptions, ([value, tank]) => ({ ...tank, value }))" />
           <select class="field" v-model="query.tier" :aria-label="$t('Tier')">
             <option :value="undefined">{{ $t('All tiers') }}</option>
-            <option v-for="n in 11" :key="n" :value="n">{{ $t('Tier') }} {{ n }}</option>
+            <option v-for="n in 11" :key="n" :value="n">{{ $t('Tier') }} {{ romanTier(n) }}</option>
           </select>
           <select class="field" v-model="query.type" :aria-label="$t('Vehicle class')">
             <option :value="undefined">{{ $t('All classes') }}</option>
@@ -206,10 +200,10 @@ const dayLabel = (day: string) => date.format(new Date(day + 'T12:00:00'));
                   <tbody>
                     <tr v-for="d in days" :key="d.day">
                       <td>
-                        <select v-if="d.tankKeys && d.tankKeys.length > 1" class="field" :aria-label="dayLabel(d.day)" @change="openTank($event, d.day)">
-                          <option value="">{{ dayLabel(d.day) }}</option>
-                          <option v-for="key in d.tankKeys" :key="key" :value="key">{{ names.get(key) }}</option>
-                        </select>
+                        <TankSelect v-if="d.tankKeys && d.tankKeys.length > 1" model-value="" empty-value=""
+                          :aria-label="dayLabel(d.day)" :all-label="dayLabel(d.day)"
+                          :tanks="d.tankKeys.map(key => ({ key, name: names.get(key) ?? key }))"
+                          @update:model-value="$event && router.push(dayLink(d.day, String($event)))" />
                         <router-link v-else class="day" :to="dayLink(d.day, d.tankKeys?.[0])">
                           {{ dayLabel(d.day) }} <Icon name="chev" />
                         </router-link>

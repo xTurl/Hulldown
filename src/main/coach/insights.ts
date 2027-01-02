@@ -1,3 +1,4 @@
+import { romanTier } from '../../shared/utils/vehicles';
 import { translator, type Language, type Message } from '../../shared/i18n';
 import { earlyExit, OPENING_SECONDS, validLifetime, validShooting } from '../../shared/utils/training';
 import type { BattleRecord } from '../../shared/types';
@@ -13,6 +14,7 @@ export type Sample = HistoryRow & Pick<BattleRecord, 'id' | 'tankKey' | 'tankNam
   'mapName' | 'result' | 'spotted' | 'droppedCapture' | 'damageBlocked'> & { tier?: number };
 type Direction = CoachInsight['direction'];
 type Metric = Exclude<CoachInsight['kind'], 'opening'> | 'lifeTime';
+type ChangeMetric = Metric | 'combined';
 type Finding = Omit<CoachInsight, 'evidence'>;
 interface Ranked extends Finding { score: number }
 interface Group {
@@ -62,7 +64,7 @@ const label = {
 // Standalone metric names use the nominative in Polish, unlike units after a number.
 const metricName = (text: Message, metric: Metric) => text(label[metric]).toLowerCase();
 export const shootingThreshold = 12;
-const floor = { damage: 150, assist: 100, lifeTime: 45, accuracy: shootingThreshold, penetration: shootingThreshold };
+const floor = { damage: 150, combined: 150, assist: 100, lifeTime: 45, accuracy: shootingThreshold, penetration: shootingThreshold };
 const titles = {
   damage: ['Find one more shot', 'Keep the damage up'],
   assist: ['Set up allied shots', 'Build on your assists'],
@@ -75,12 +77,14 @@ export function eligible(b: HistoryRow, metric: Metric): boolean {
   if (metric === 'accuracy' || metric === 'penetration') return validShooting(b, metric);
   return true;
 }
-function individual(b: HistoryRow, metric: Metric) {
+function individual(b: HistoryRow, metric: ChangeMetric) {
+  if (metric === 'combined') return b.damage + b.assist;
   if (metric === 'accuracy') return 100 * b.hits / b.shots;
   if (metric === 'penetration') return 100 * b.pens / b.hits;
   return b[metric];
 }
-function value(rows: HistoryRow[], metric: Metric): number {
+function value(rows: HistoryRow[], metric: ChangeMetric): number {
+  if (metric === 'combined') return (total(rows, 'damage') + total(rows, 'assist')) / rows.length;
   if (metric === 'accuracy') return 100 * total(rows, 'hits') / total(rows, 'shots');
   if (metric === 'penetration') return 100 * total(rows, 'pens') / total(rows, 'hits');
   return average(rows, metric);
@@ -90,7 +94,7 @@ function display(text: Message, rows: HistoryRow[], metric: Metric) {
   if (metric === 'penetration') return `${total(rows, 'pens')}/${total(rows, 'hits')} (${text.integer(value(rows, metric))}%)`;
   return metric === 'lifeTime' ? time(value(rows, metric)) : text.integer(value(rows, metric));
 }
-function median(rows: HistoryRow[], metric: Metric) {
+function median(rows: HistoryRow[], metric: ChangeMetric) {
   const sorted = rows.map(b => individual(b, metric)).sort((a, b) => a - b);
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
 }
@@ -101,7 +105,7 @@ function weight(effect: number, current: number, reference: number, repeat: numb
   return Math.min(3, effect) * Math.min(1, current / 8) * Math.min(1, reference / 10) * Math.min(1, repeat / 4);
 }
 
-export function change(recent: HistoryRow[], prior: HistoryRow[], metric: Metric) {
+export function change(recent: HistoryRow[], prior: HistoryRow[], metric: ChangeMetric) {
   const now = value(recent, metric), before = value(prior, metric);
   const delta = now - before;
   const rate = metric === 'accuracy' || metric === 'penetration';
@@ -200,13 +204,16 @@ function compare(text: Message, group: Group, metric: Metric, family: 'vehicle' 
   const detail = shot ? shootingText(text, recent) : metric === 'lifeTime'
     ? text('Matches lasted {0} vs {1} on average.', time(average(recent, 'duration')), time(average(prior, 'duration')))
     : text('{0} average {1} vs {2} before.', text.integer(average(recent, other)), metricName(text, other), text.integer(average(prior, other)));
+  const offsetByAssist = tank.tankType === 'lightTank' && kind === 'damage' && direction === 'down'
+    && value(recent, 'combined') >= value(prior, 'combined');
   const byEffect = (a: Sample, b: Sample) => (individual(a, metric) - individual(b, metric)) * (up ? -1 : 1) || b.playedAt - a.playedAt;
   return {
-    ...context(tank), family, kind, target, direction, title, reason,
+    ...context(tank), family, kind, target, direction, reason,
+    title: offsetByAssist ? 'More assistance offset lower damage' : title,
     detail: (moved ? detail + ' ' : '') + repeated + quality + (!before && moved ? text(' The target uses your current median.') : ''),
-    instruction: moved ? tips[metric] : detail,
+    instruction: moved && !offsetByAssist ? tips[metric] : detail,
     score: score * (pace || map ? .75 : shot ? 1.2 : 1),
-    canTrain: moved && !map && kind !== 'opening' && !(kind === 'damage' && target <= 1),
+    canTrain: moved && !map && !offsetByAssist && kind !== 'opening' && !(kind === 'damage' && target <= 1),
     targetBasis: !before ? 'median' : pace ? 'first-half' : 'earlier',
     evidenceIds: ids(recent.sort(byEffect)).concat(pace ? prior.flatMap(b => 'id' in b && typeof b.id === 'number' ? [b.id] : []) : []),
   };
@@ -245,7 +252,7 @@ function classes(text: Message, groups: Group[]): Ranked[] {
     const extra = roleContext(text, games);
     results.push({
       ...context(focus.games[0]), family: 'class', kind: metric, target: Math.max(1, Math.round(focus.before)), direction,
-      title: text('Tier {0} · {1}', tank.tier, text(names[tank.tankType!] ?? tank.tankType!)),
+      title: text('Tier {0} · {1}', romanTier(tank.tier), text(names[tank.tankType!] ?? tank.tankType!)),
       reason: text('{0} average {1} in {2} battles vs {3} for the same tank mix.', text.integer(average(games, metric)), metricName(text, metric), games.length, text.integer(expected)),
       detail: text('{0} tanks, {1} earlier reports. ', group.length, group.reduce((n, g) => n + g.prior.length, 0)) +
         (direction === 'steady' ? text('No consistent change across tanks.') : text('Clearest shift on {0}.', focus.games[0].tankName)) +

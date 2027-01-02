@@ -8,6 +8,13 @@ const bearing = (to: MapPoint, from: MapPoint) => Math.atan2(to.x - from.x, from
 const turn = (a: number, b: number) => (a - b + 540) % 360 - 180;
 const distance = (a: MapPoint, b: MapPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
+// Use the draw circle for aimed fire. A blind shot can travel farther.
+export function facesPlayer(enemy: MapPoint & { gunBearing?: number }, player: MapPoint, size: number) {
+  const range = distance(enemy, player) * size;
+  return range >= 40 && range <= 565 && enemy.gunBearing != null &&
+    Math.abs(turn(enemy.gunBearing, bearing(player, enemy))) <= 10;
+}
+
 export function shotBeforeHit(shots: FiringPosition[], hit: IncomingHit) {
   const index = shots.findLastIndex(s => s.time <= hit.time);
   const shot = shots[index];
@@ -67,7 +74,7 @@ export function positionContext({ shots, size }: BattleMap, selected: number) {
   let comparison: { index: number; metres: number } | undefined;
   if (shot.lost && shot.ridge === null) {
     for (const [index, other] of shots.entries()) {
-      if (!other.ridge || other.lost !== 0 || Math.abs(shot.time - other.time) > 120) continue;
+      if (!other.ridge || other.lost !== 0 || other.lostAtFire || Math.abs(shot.time - other.time) > 120) continue;
       const angle = Math.abs(shot.bearing - other.bearing);
       const metres = Math.round(distance(other));
       if (Math.min(angle, 360 - angle) > 30 || metres < 5 || metres > 50) continue;

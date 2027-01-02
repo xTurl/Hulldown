@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { mapLabel, tr } from '../i18n';
 import { dateFormatter, clock, number } from '../utils/format';
 import { computed, ref, shallowRef, watch } from 'vue';
@@ -97,7 +98,7 @@ function metric(b: BattleRecord) {
     >
       <span class="note">{{ shortDate.format(b.playedAt) }} · {{ clock.format(b.playedAt) }}</span>
       <b
-        >{{ mapLabel(b.mapName) }}<small v-if="b.tankKey !== drill.goal.key"> · {{ b.tankName }}</small></b
+        >{{ mapLabel(b.mapName) }}<small v-if="b.tankKey !== drill.goal.key"> · <TankLabel :image-key="b.tankKey" :tank-id="b.tankId" :tier="b.tankTier" :name="b.tankName" /></small></b
       >
       <b class="uppercase text-xs" :class="b.result">{{ $t(b.result) }}</b>
       <b>{{ metric(b) }}</b

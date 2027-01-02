@@ -6,6 +6,8 @@ export interface VehiclePoint extends TimedPoint {
   gunBearing?: number;
   /** Exclusive end of a minimap position, which updates only on change. */
   minimapUntil?: number;
+  /** Player position checked for possible direct fire at this enemy observation. */
+  crossfireAt?: MapPoint;
 }
 export interface VehicleHealth {
   max: number;
@@ -42,8 +44,12 @@ export interface FiringPosition extends TimedPoint {
   bearing: number;
   /** Ground rise relative to the tank in metres. Null if no candidate was found. */
   ridge?: { distance: number; height: number } | null;
+  /** HP lost on the firing tick, separate from the following interval. */
+  lostAtFire?: number;
   /** Damage after firing, up to 4 seconds, ending at the next shot. */
   lost?: number;
+  /** Seconds to the first loss, even when a burst continues. */
+  firstLossDelay?: number;
   /** Seconds to the last recorded loss in that interval. */
   lossDelay?: number;
   /** Farthest distance up to that loss, or over the interval without a loss. */

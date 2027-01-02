@@ -48,10 +48,10 @@ export function battleLesson(text: Message, b: Report, data: ReplayEvidence, con
   let strength: string | undefined;
   if (alone && soloKill) {
     strength = text('You were the last ally against {0} enemies and still scored a kill.', alone.enemies);
-  } else if (best && !best.taken) {
-    strength = text('You dealt {0} damage to {1} and lost no HP to that vehicle.', text.integer(best.dealt), best.name);
   } else if (b.assist > 0 && b.assist >= b.damage) {
     strength = text('Your spotting and tracking helped allies deal {0} damage.', text.integer(b.assist));
+  } else if (best && !best.taken) {
+    strength = text('You dealt {0} damage to {1} and lost no HP to that vehicle.', text.integer(best.dealt), best.name);
   } else if (direct && b.hits >= 4 && b.pens === b.hits) {
     strength = text('All {0} direct hits penetrated.', b.hits);
   } else if (best) {

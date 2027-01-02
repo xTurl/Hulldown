@@ -58,7 +58,7 @@ export function tankMetrics(t: Tank | ReplayTankStat) {
     tracking: career ? t.avgDamageAssistedTrack : null,
     avgBlocked: career ? t.avgDamageBlocked : t.avgBlocked,
     avgKills: career ? t.avgFrags : t.avgKills,
-    avgSpots: career ? t.avgSpots : null,
+    avgSpots: t.avgSpots,
     survivalRate: t.survivalRate,
     avgXp: career ? t.avgXp : null,
     netCredits: career ? null : t.netCredits,
@@ -97,7 +97,7 @@ export function searchKey(name: string) {
 }
 
 export type TankOption = Pick<Tank, 'tankId' | 'name' | 'tier' | 'type' | 'nation'>
-  & Partial<Pick<Tank, 'battles' | 'isPremium'>>;
+  & Partial<Pick<Tank, 'battles' | 'isPremium' | 'imageKey'>>;
 
 export function tankMatches<T extends TankOption>(vehicles: T[], text: string, excludedId?: number) {
   const query = searchKey(text);

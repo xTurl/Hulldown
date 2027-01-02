@@ -1,4 +1,4 @@
-import type { BattleRecord, SessionReview } from '../../shared/types';
+import type { BattleRecord, SessionReview, TrainingStats } from '../../shared/types';
 import type { CoachInsight } from '../../shared/types/insights';
 import type { Goal, DrillRun, Reference } from '../../shared/types/drill';
 import { attempt, summarizeAttempts } from '../../shared/utils/training';
@@ -18,6 +18,21 @@ export function drillFromInsight(insight: CoachInsight): Drill {
   const { key, name, kind, title, instruction, target, reason, evidence } = insight;
   const mode = evidence[0]?.battleType || undefined;
   return { goal: { key, name, kind, title, instruction, target, mode }, reason, evidence, insight };
+}
+
+export function starterDrill(goal: Goal, starts: number, recent: Pick<TrainingStats, 'battles' | 'avgDamage' | 'avgAssist'>, type?: string): Goal | null {
+  if (recent.battles < 4 || recent.battles * 3 < starts * 2) return null;
+  const { key, name } = goal;
+  const light = type === 'lightTank';
+  const target = light ? recent.avgAssist : recent.avgDamage;
+  if (target <= 1) return null;
+  return light ? {
+    key, name, target, title: 'Set up allied shots', kind: 'assist',
+    instruction: 'Before lighting or tracking a target, check that an ally has a clear shot at it.',
+  } : {
+    key, name, target, title: 'Practise consistent damage', kind: 'damage',
+    instruction: 'Before moving, look for a second firing lane. Try to match your recent damage in four battles.',
+  };
 }
 
 export function recommendation(review: SessionReview) {

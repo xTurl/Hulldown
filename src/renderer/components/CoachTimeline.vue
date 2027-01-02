@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { mapLabel, tr } from '../i18n';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { BattleRecord } from '../../shared/types';
@@ -68,7 +69,7 @@ const active = computed(() => visible.value.find(({ b }) => b.id === props.highl
 <template>
   <section class="timeline" :aria-label="$t(names[goal.kind]) + $t(' by battle')">
     <div class="spread">
-      <h3 class="section-title">{{ $t(names[goal.kind]) }} · {{ goal.name }}</h3>
+      <h3 class="section-title">{{ $t(names[goal.kind]) }} · <TankLabel :image-key="goal.key" :name="goal.name" /></h3>
       <div class="tools">
         <button
           v-if="pages > 1"

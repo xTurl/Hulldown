@@ -16,12 +16,13 @@ const counters = z.object({
 
 export const wgPlayer = z.object({ account_id: id, nickname });
 export const wgProfile = wgPlayer.extend({
-  created_at: optionalCounter, last_battle_time: optionalCounter,
+  created_at: optionalCounter, last_battle_time: optionalCounter, global_rating: optionalCounter,
   statistics: z.object({ all: counters }),
 });
 
 export const cachedPlayer: z.ZodType<PlayerInfo> = z.object({
   accountId: id, username: nickname, createdAt: optionalCounter, lastBattle: optionalCounter,
+  region: z.enum(['EU', 'NA', 'ASIA']).optional(), wtr: optionalCounter, personalRating: optionalCounter,
   statistics: counters,
   wn8RatedBattles: optionalCounter, wnxRatedBattles: optionalCounter,
   wnxFallback: optionalCounter, wnxUpdatedAt: optionalCounter, xvmStale: z.boolean().optional(),

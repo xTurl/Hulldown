@@ -248,6 +248,7 @@ export function buildTank(t: wgService.WgTankStat, vehicle: wgService.WgVehicle 
   const perBattle = (value: number | null | undefined) => battles && value != null ? Math.round(value / battles) : null;
   return {
     tankId: t.tank_id,
+    imageKey: vehicle?.nation && vehicle.tag ? `${vehicle.nation}-${vehicle.tag}` : undefined,
     name: vehicle?.name || `Tank #${t.tank_id}`,
     tier: vehicle?.tier || 0,
     type: vehicle?.type || 'unknown',

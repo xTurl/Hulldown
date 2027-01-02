@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TankThumbnail from '../components/TankThumbnail.vue';
+import TankTier from '../components/TankTier.vue';
+import MasteryBadge from '../components/MasteryBadge.vue';
 import { useWgAccount } from '../stores/wgAccount';
 import CreditProgress from '../components/economy/CreditProgress.vue';
 import { useCreditGoals } from '../stores/creditGoals';
@@ -8,7 +11,7 @@ import { battleStatus } from '../utils/battleStatus';
 import { computed, ref, shallowRef } from 'vue';
 import { uiEvent } from '../diagnostics';
 import type { SessionReview } from '../../shared/types';
-import { clock, date, number } from '../utils/format';
+import { wn8Label, clock, date, number } from '../utils/format';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { useScanStore } from '../stores/scan';
 import { useBattleStore } from '../stores/battle';
@@ -71,6 +74,9 @@ useBattlesInvalidation(load);
           <span class="dim" v-if="review?.startedAt">
             {{ $t('Started {0} · Battles included {1}/{2}', date.format(review.startedAt) + ' ' + clock.format(review.startedAt),
               review.combined.battles, review.total) }}
+            <template v-if="review.combined.battles > review.reports.battles">
+              · {{ $t('{0} from counters (≈)', number(review.combined.battles - review.reports.battles)) }}
+            </template>
           </span>
         </div>
         <div v-if="latest" class="tools">
@@ -123,10 +129,15 @@ useBattlesInvalidation(load);
         </div>
         <PanelDialog v-if="previous" :title="$t('Previous battles')" @close="previous = false">
           <button class="previous" v-for="b in review.rows.slice(1)" :key="b.id" @click="openBattle(b)">
-            <span>{{ clock.format(b.playedAt) }} · {{ mapLabel(b.mapName) }} · {{ b.tankName }}</span>
+            <span class="flex items-center gap-2">
+              <TankThumbnail :image-key="b.tankKey" :type="b.tankType" />
+              <TankTier :image-key="b.tankKey" :tier="b.tankTier" :tank-id="b.tankId" />
+              {{ b.tankName }} · {{ mapLabel(b.mapName) }} · {{ clock.format(b.playedAt) }}
+              <MasteryBadge :rank="b.markOfMastery" />
+            </span>
             <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
             <span v-if="b.result !== 'incomplete'"
-              >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ b.wn8 ?? '—' }} WN8 ·
+              >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ wn8Label(b.wn8, b.statsEstimated) }} WN8 ·
               <WnxValue :value="b.wnx" :estimated="b.statsEstimated" :fallback="b.wnxFallback" /> WNX</span
             >
           </button>
@@ -207,6 +218,7 @@ header .dim {
 }
 .previous {
   display: grid;
+  align-items: center;
   grid-template-columns: 1fr auto;
   width: 100%;
   text-align: left;

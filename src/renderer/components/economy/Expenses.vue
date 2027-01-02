@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import TankTier from '../TankTier.vue';
 import { computed, ref } from 'vue';
 import type { EconomyFigures, EconomyTank } from '../../../shared/types/economy';
 import { number } from '../../utils/format';
 import { percent } from './metrics';
+import TankThumbnail from '../TankThumbnail.vue';
 const props = defineProps<{ totals: EconomyFigures; tanks: EconomyTank[] }>();
 const showDetails = ref(false);
 const split = computed(() => showDetails.value && props.totals.detailed > 0);
@@ -73,7 +75,9 @@ const ranked = computed(() => [...props.tanks].sort((a,b) => cost(b) - cost(a)))
       </tr></thead>
       <tbody>
         <tr v-for="t in ranked" :key="t.key">
-          <th scope="row"><b>{{ t.name }}</b></th>
+          <th scope="row">
+            <b class="flex items-center gap-2"><TankThumbnail :image-key="t.key" :type="t.type" /><TankTier :image-key="t.key" :tier="t.tier" :tank-id="t.tankId" />{{ t.name }}</b>
+          </th>
           <td :data-label="$t('Battles')">{{ number(t.battles) }}</td>
           <td :data-label="$t('Total expenses')"><b>{{ number(cost(t)) }}</b></td>
           <td :data-label="$t('Avg. per battle')">{{ number(Math.round(cost(t) / t.battles)) }}</td>

@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory)][string]$Installer,
-  [Parameter(Mandatory)][ValidateSet("fresh", "upgrade")][string]$Scenario
+  [Parameter(Mandatory)][ValidateSet("fresh", "upgrade", "update")][string]$Scenario
 )
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -53,7 +53,7 @@ function Test-Hulldown([string]$Expected, [string]$Mode) {
   if ($Mode -ne 'baseline') {
     $checks += '--check-views'
     # Both starts after migration have a saved v3 row without the original replay.
-    if ($Scenario -eq 'upgrade') { $checks += '--from-baseline' }
+    if ($Scenario -ne 'fresh') { $checks += '--from-baseline' }
   }
   node scripts/smoke-desktop.mjs "$root\hulldown.exe" "$testProfile" $Expected $Mode @checks
   if ($LASTEXITCODE -ne 0) { throw "Desktop check failed for $Mode" }
@@ -65,7 +65,7 @@ function Test-Hulldown([string]$Expected, [string]$Mode) {
     Start-Sleep -Milliseconds 250
   }
 }
-if ($Scenario -eq 'upgrade') {
+if ($Scenario -ne 'fresh') {
   $old = Join-Path $env:RUNNER_TEMP 'Hulldown-Previous-Setup.exe'
   Invoke-WebRequest "https://github.com/xTurl/hulldown-releases/releases/download/v$baseline/Hulldown-Setup.exe" -OutFile $old
   if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '712c9ebe1280ef109e030ef388a9311612876c377921b6179b83f63ad392e6d2') {
@@ -74,11 +74,23 @@ if ($Scenario -eq 'upgrade') {
   Install-Hulldown $old $baseline
   Test-Hulldown $baseline 'baseline'
   # 1.12.2 predates account linking. Use a separate synthetic session across the real installer run.
-  ./scripts/test-windows-wg.ps1 -BetweenStarts { Install-Hulldown $Installer $version }
+  if ($Scenario -eq 'update') {
+    # Exercise the two commands used by Electron's Squirrel autoUpdater on a local feed.
+    $feed = Split-Path -Parent $Installer
+    ./scripts/test-windows-wg.ps1 -BetweenStarts {
+      foreach ($command in @('--checkForUpdate', '--update')) {
+        $process = Start-Process -FilePath "$root\Update.exe" -ArgumentList @($command, ('"' + $feed + '"')) -PassThru
+        if (!$process.WaitForExit(120000) -or $process.ExitCode -ne 0) { throw "Squirrel failed $command" }
+      }
+      if (!(Test-Path -LiteralPath "$root\app-$version\hulldown.exe")) { throw 'Missing updated app.' }
+    }
+  } else {
+    ./scripts/test-windows-wg.ps1 -BetweenStarts { Install-Hulldown $Installer $version }
+  }
 } else {
   Install-Hulldown $Installer $version
 }
-Test-Hulldown $version $Scenario
+Test-Hulldown $version $(if ($Scenario -eq 'fresh') { 'fresh' } else { 'upgrade' })
 Test-Hulldown $version 'restart'
 Test-HulldownShortcut
 if ($Scenario -eq 'fresh') {

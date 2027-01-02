@@ -4,6 +4,7 @@ import {
   crewRoles, deviceIds, fieldIconFallbacks, perkIds, type FieldIcons, type SetupIcons,
 } from '../../shared/types/tank-setup';
 import type { BattleIcons } from '../../shared/types/battle-map';
+import { vehicleImageKey } from '../../shared/utils/vehicles';
 import { withPackage } from './wot-package';
 
 // Full icon inventory in WoT PC 2.4.2. The remaining standard and experimental
@@ -39,12 +40,20 @@ const sources = [
   ['library/qualifiers/42x42', 42, crewRoles],
   ['tankmen/roles/24x24_new', 24, crewRoles],
 ] as const;
-const paths = new Map(sources.flatMap(([directory, size, ids]) =>
-  ids.map(id => [prefix + directory + '/' + id + '.png', { id, size }] as const)));
+// Client nation IDs in compact vehicle descriptors. Keep this order.
+export const vehicleNations = ['ussr', 'germany', 'usa', 'china', 'france', 'uk', 'japan', 'czech', 'sweden', 'poland', 'italy'];
+const paths = new Map<string, { id: string; width: number; height: number }>(sources.flatMap(([directory, size, ids]) =>
+  ids.map(id => [prefix + directory + '/' + id + '.png', { id, width: size, height: size }] as const)));
+for (const nation of vehicleNations)
+  paths.set(prefix + 'flags/60x40/' + nation + '.png', { id: 'flag-' + nation, width: 60, height: 40 });
 const parts = ['gui-part1', 'gui-part2', 'gui-part3', 'gui-part4'];
 
 type Images = ReadonlyMap<string, string>;
-let cached: { folder: string; version: string; images: Images; contours: Map<string, string | undefined> } | undefined;
+let cached: {
+  folder: string; version: string; images: Images;
+  contours: Map<string, string | undefined>;
+  thumbnails: Map<string, string | undefined>;
+} | undefined;
 
 // Only allowlisted package members reach the renderer. Refresh the in-memory
 // cache when the configured installation or any of its packages changes.
@@ -65,21 +74,59 @@ export function readGameIcons(replaysDir: string): Images {
     if (!stamps[i]) continue;
     try {
       withPackage(folder, part, load => {
-        for (const [key, { id, size }] of paths) {
-          if ((sizes.get(id) ?? 0) >= size) continue;
+        for (const [key, { id, width, height }] of paths) {
+          if ((sizes.get(id) ?? 0) >= width) continue;
           try {
             const data = load(key, 32 * 1024);
             if (data.length < 45 || !data.subarray(0, png.length).equals(png) ||
-                data.readUInt32BE(16) !== size || data.readUInt32BE(20) !== size) continue;
+                data.readUInt32BE(16) !== width || data.readUInt32BE(20) !== height) continue;
             images.set(id, 'data:image/png;base64,' + data.toString('base64'));
-            sizes.set(id, size);
+            sizes.set(id, width);
           } catch { /* Missing from this part or damaged. */ }
         }
       }, paths);
     } catch { /* A missing package should not hide icons from other parts. */ }
   }
-  cached = { folder, version, images, contours: new Map() };
+  cached = { folder, version, images, contours: new Map(), thumbnails: new Map() };
   return images;
+}
+
+// Read the directory of each package once per batch, even for a full garage page.
+export function readTankThumbnails(replaysDir: string, keys: string[]): Record<string, string> {
+  const images = readGameIcons(replaysDir);
+  if (!cached || cached.images !== images) return {};
+  const { folder, thumbnails } = cached;
+  const wanted = new Map<string, string>();
+  const valid = keys.filter(key => key.length <= 120 && vehicleImageKey.test(key));
+  for (const key of valid) {
+    for (const variant of [key, key.replace(/_v\d+$/, '')]) {
+      if (!thumbnails.has(variant)) wanted.set(prefix + 'vehicle/' + variant + '.png', variant);
+    }
+  }
+  for (const part of parts) {
+    if (!wanted.size) break;
+    try {
+      withPackage(folder, part, load => {
+        for (const [member, key] of wanted) {
+          try {
+            const data = load(member, 48 * 1024);
+            if (data.length < 45 || !data.subarray(0, png.length).equals(png) ||
+                data.readUInt32BE(16) !== 160 || data.readUInt32BE(20) !== 100) continue;
+            thumbnails.set(key, 'data:image/png;base64,' + data.toString('base64'));
+            wanted.delete(member);
+          } catch { /* Missing from this part or damaged. */ }
+        }
+      }, wanted);
+    } catch { /* Optional GUI package. */ }
+  }
+  for (const key of wanted.values()) thumbnails.set(key, undefined);
+  const result: Record<string, string> = {};
+  for (const key of valid) {
+    const image = thumbnails.get(key) ?? thumbnails.get(key.replace(/_v\d+$/, ''));
+    if (image) result[key] = image;
+  }
+  while (thumbnails.size > 256) thumbnails.delete(thumbnails.keys().next().value!);
+  return result;
 }
 
 export function readFieldIcons(replaysDir: string): FieldIcons {
@@ -104,7 +151,7 @@ export function readBattleIcons(replaysDir: string, key: string): BattleIcons {
   const images = readGameIcons(replaysDir);
   const icons: BattleIcons = Object.fromEntries(Object.entries(battleImages)
     .filter(([, id]) => images.has(id)).map(([id, name]) => [id, images.get(name)]));
-  if (!cached || cached.images !== images || key.length > 120 || !/^[a-z]+-[a-zA-Z0-9_-]+$/.test(key)) return icons;
+  if (!cached || cached.images !== images || key.length > 120 || !vehicleImageKey.test(key)) return icons;
   const { folder, contours } = cached;
   if (!contours.has(key)) {
     const member = prefix + 'vehicle/contour/' + key + '.png';

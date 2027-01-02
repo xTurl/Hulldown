@@ -2,7 +2,7 @@ import type { BattleMap } from '../types/battle-map';
 import { focusShot, sectorOf } from './firing-position';
 import { enemyTracks } from './replay-positions';
 import { openingFlankAxis, type FlankChange } from './replay-flanks';
-import { tacticalDecisions, type SupportChange, type Maneuver } from './replay-support';
+import { tacticalDecisions, type SupportChange, type Decision } from './replay-support';
 
 // On maps without a terrain match we can still revisit a measured earlier
 // shot. Require four full seconds of observation and no intervening shot.
@@ -14,7 +14,7 @@ export function earlierPosition({ shots, route, size }: BattleMap, index: number
   for (let i = index - 1; i >= 0; i--) {
     const other = shots[i];
     if (shot.time - other.time > 120 || other.time < segment[0].time) break;
-    if (other.lost !== 0 || shots[i + 1].time - other.time <= 4) continue;
+    if (other.lost !== 0 || other.lostAtFire || shots[i + 1].time - other.time <= 4) continue;
     const angle = Math.abs(other.bearing - shot.bearing);
     const metres = Math.round(Math.hypot(other.x - shot.x, other.y - shot.y) * size);
     if (Math.min(angle, 360 - angle) <= 30 && metres >= 15 && metres <= 80) return { index: i, metres };
@@ -23,14 +23,13 @@ export function earlierPosition({ shots, route, size }: BattleMap, index: number
 
 export type RecordedEventKind = 'shot' | 'loss' | 'zeroHit';
 
-export interface ReplayEvent {
+export interface ReplayEvent extends Partial<Decision> {
   time: number;
   kind: RecordedEventKind | 'start' | 'contact' | 'hit' | 'support' | 'flank' | 'end';
   index: number;
   move?: { from: string; to: string; metres: number };
   support?: SupportChange;
   flank?: FlankChange;
-  maneuver?: Maneuver;
 }
 
 // Flag a change of flank only as a measured shift between firing positions.

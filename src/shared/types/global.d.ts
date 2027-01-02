@@ -6,9 +6,10 @@ import type { BattleIcons, BattleMapResult } from './battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from './drill';
 import type { Wn8LabData, Wn8Period } from './wn8-lab';
 import type { SetupIcons, FieldIcons } from './tank-setup';
+import type { TankPresentation } from './tank-presentation';
 import type {
   RendererConfig, RendererConfigUpdate, PlayerInfo, Tank, TankDetails, CacheStats,
-  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, BattleDebrief,
+  ProgressSnapshot, NewsItem, PatchItem, BattleRecord, UpdateInfo, UpdateAction, UpdateProgress, BattleDebrief,
   WeeklyCoachReport, ReplayMapStat, ReplayTankStat, SessionSummary,
   TodaySession, SessionQuery, SessionReview, DetectedPlayer, ReplayFolderInfo, ReplayScanResult, TankAdvice, WhatsNewInfo,
 } from './index';
@@ -26,6 +27,8 @@ declare global {
       getTankDetails(tankId: number, force?: boolean): Promise<TankDetails>;
       getSetupIcons(): Promise<SetupIcons>;
       getFieldIcons(): Promise<FieldIcons>;
+      getTankThumbnails(keys: string[]): Promise<Record<string, string>>;
+      getTankPresentation(): Promise<TankPresentation>;
       getSavedTankTips(tankId: number): Promise<TankAdvice | null>;
       getLocalTankTips(tankId: number, language?: Language): Promise<TankAdvice | null>;
       clearCache(): Promise<void>;
@@ -49,7 +52,7 @@ declare global {
       getTankMapStats(tankName: string, tankKey?: string, sinceMs?: number): Promise<{ mapName: string; battles: number; winRate: number; avgDamage: number }[]>;
       getBattles(limit?: number, offset?: number): Promise<BattleRecord[]>;
       getBattlesCount(): Promise<number>;
-      getRecentStats(limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wnxEstimated: boolean; battles: number }>;
+      getRecentStats(limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wn8Estimated: boolean; wnxEstimated: boolean; battles: number }>;
       getMapStats(sinceMs?: number): Promise<ReplayMapStat[]>;
       getTankRecentStats(sinceMs?: number): Promise<ReplayTankStat[]>;
       wgAccount(owner: string, command: WgCommand, language: 'en' | 'pl'): Promise<WgConnection>;
@@ -59,6 +62,8 @@ declare global {
       getSessions(limit?: number): Promise<SessionSummary[]>;
       selectFolder(): Promise<string | null>;
       openExternal(url: string): Promise<void>;
+      controlUpdate(action: UpdateAction): Promise<boolean>;
+      onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void;
       checkForUpdates(): Promise<UpdateInfo | null>;
       clearMemCache(): Promise<void>;
       getAppVersion(): Promise<string>;

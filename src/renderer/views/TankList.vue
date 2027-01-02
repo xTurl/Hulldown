@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import NationFlag from '../components/NationFlag.vue';
+import MasteryBadge from '../components/MasteryBadge.vue';
+import TankTier from '../components/TankTier.vue';
+import { romanTier } from '../../shared/utils/vehicles';
 import { useWgAccount } from '../stores/wgAccount';
 import WnxValue from '../components/WnxValue.vue';
 import { uiEvent } from '../diagnostics';
-import { locale, tr } from '../i18n';
+import { locale } from '../i18n';
 import Icon from '../components/Icon.vue';
 import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
@@ -13,16 +17,19 @@ import type { ReplayTankStat, Tank, TankComparison } from '../../shared/types';
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { DAY } from '../../shared/utils/time';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
+import { useTankPresentation } from '../stores/tankPresentation';
+import { useTankThumbnails } from '../composables/useTankThumbnails';
 import { useTanksStore } from '../stores/tanks';
-import { TANK_TYPE_LABELS, masteryLabel, tankTypeIcon } from '../utils/tankDisplay';
+import { TANK_TYPE_LABELS, tankTypeIcon } from '../utils/tankDisplay';
 import { wnxDescription } from '../utils/format';
 import {
   comparableDamage, compareValues, formatMetric, metricNames, MIN_DAMAGE_DROP, MIN_DAMAGE_DROP_PERCENT,
-  MIN_PRACTICE_BATTLES, nationName, nations, practiceDrop, searchKey, tankHistory, tankMetrics,
+  MIN_PRACTICE_BATTLES, nationName, practiceDrop, searchKey, tankHistory, tankMetrics,
   tankPeriodLabel, tankPeriods, tankWindow, vehicleNames, type TankPeriod,
 } from '../utils/tankMetrics';
 
 const store = useTanksStore();
+const models = useTankPresentation();
 const wg = useWgAccount();
 const owned = ref(false);
 watch(() => wg.garage, garage => { if (!garage) owned.value = false; });
@@ -39,6 +46,11 @@ const period = ref<TankPeriod>(30);
 const dropsOnly = computed(() => mode.value === 'Damage drops');
 const periods = computed(() => tankPeriods.filter(days => days || !dropsOnly.value));
 const recent = shallowRef<ReplayTankStat[]>([]);
+const guideTanks = computed(() => {
+  const keys = new Map(store.tankList.map(t => [t.tankId, t.imageKey]));
+  for (const t of recent.value) if (t.tankId && !keys.get(t.tankId)) keys.set(t.tankId, t.tankKey);
+  return fieldVehicles.map(t => ({ ...t, imageKey: keys.get(t.tankId) }));
+});
 const comparisons = shallowRef<TankComparison[]>([]);
 const localLoading = ref(false);
 const localError = ref('');
@@ -117,8 +129,12 @@ onMounted(() => {
 
 function rowFor(data: Tank | ReplayTankStat, tank?: Tank, drop?: ReturnType<typeof practiceDrop>) {
   const key = 'tankKey' in data ? data.tankKey : '';
+  const tankId = tank?.tankId ?? data.tankId;
+  const model = models.vehicle(key, tankId);
+  const type = tank?.type && tank.type !== 'unknown' ? tank.type : model?.type;
   return {
-    key, tank, wnxRated: 'wnxRated' in data ? data.wnxRated : undefined, wnxFallback: data.wnxFallback, tankId: tank?.tankId ?? data.tankId, id: key || String(data.tankId),
+    type, tier: tank?.tier || models.tier(key, tankId), nation: tank?.nation || model?.key.split('-')[0],
+    key, tank, wnxRated: 'wnxRated' in data ? data.wnxRated : undefined, wnxFallback: data.wnxFallback, tankId, id: key || String(data.tankId),
     values: {
       name: tank?.name ?? ('tankName' in data ? data.tankName : data.name),
       ...tankMetrics(data), ...drop,
@@ -137,24 +153,24 @@ const rows = computed(() => dropsOnly.value
   ? candidates.value.filter(r => r.values.damageDelta != null) : candidates.value);
 const matches = (r: Row) => (!owned.value || !wg.garage || wg.garage.has(r.tankId ?? 0))
   && (!search.value || searchKey(r.values.name).includes(searchKey(search.value)))
-  && (!tier.value || r.tank?.tier === tier.value) && (!nation.value || r.tank?.nation === nation.value);
-const matchesType = (r: Row) => !type.value || (r.tank?.type || 'unknown') === type.value;
+  && (!tier.value || r.tier === tier.value) && (!nation.value || r.nation === nation.value);
+const matchesType = (r: Row) => !type.value || (r.type || 'unknown') === type.value;
 const coverage = computed(() => {
   const eligible = new Set(comparisons.value.filter(comparableDamage).map(c => c.key));
   const selected = candidates.value.filter(r => matches(r) && matchesType(r));
   return { total: selected.length, compared: selected.filter(r => eligible.has(r.key)).length };
 });
 
-const tiers = computed(() => Array.from(new Set(candidates.value.map(r => r.tank?.tier ?? 0)))
+const tiers = computed(() => Array.from(new Set(candidates.value.map(r => r.tier ?? 0)))
   .filter(t => t > 0).sort((a, b) => a - b));
-const countries = computed(() => Array.from(new Set(candidates.value.map(r => r.tank?.nation ?? '')))
+const countries = computed(() => Array.from(new Set(candidates.value.map(r => r.nation ?? '')))
   .filter(Boolean).sort((a, b) => vehicleNames.compare(nationName(a), nationName(b))));
 const classRows = computed(() => candidates.value.filter(matches));
 const classes = computed(() => {
   const totals = new Map(['', ...Object.keys(TANK_TYPE_LABELS)].map(key => [key, 0]));
-  for (const { tank, values } of classRows.value) {
+  for (const { type, values } of classRows.value) {
     totals.set('', totals.get('')! + values.battles);
-    const key = tank?.type || 'unknown';
+    const key = type || 'unknown';
     totals.set(key, (totals.get(key) ?? 0) + values.battles);
   }
   return Array.from(totals, ([key, count]) => ({
@@ -175,6 +191,9 @@ const pageSize = 50;
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)));
 const start = computed(() => (page.value - 1) * pageSize);
 const visible = computed(() => filtered.value.slice(start.value, start.value + pageSize));
+const imageKey = (row: Row) => row.key || row.tank?.imageKey || models.vehicle(undefined, row.tankId)?.key || '';
+const thumbnails = useTankThumbnails(() => visible.value.map(imageKey));
+const showModels = computed(() => visible.value.some(row => thumbnails.value[imageKey(row)]));
 const scroller = ref<HTMLElement | null>(null);
 watch(pageCount, max => { if (page.value > max) page.value = max; });
 watch([mode, period, owned, search, tier, type, nation, sortBy, ascending], () => {
@@ -217,7 +236,6 @@ function value(row: Row, key: Column) {
   if (typeof v !== 'number') return v ?? '—';
   switch (key) {
     case 'name': return row.values.name;
-    case 'bestMastery': return tr(masteryLabel(v)) || '—';
     case 'damageDelta': case 'assistDelta': return formatMetric('avgDamage', v, true);
     case 'survivalDelta': return formatMetric('survivalRate', v, true);
     case 'earlierDamage': case 'earlierBattles': return v.toLocaleString(locale.value);
@@ -243,9 +261,9 @@ function rating(row: Row, key: Column) {
         </div>
       </div>
       <div class="tools">
-        <TankPicker compact class="guide-picker" :model-value="null" :tanks="fieldVehicles" label="Equipment and crew"
+        <TankPicker compact class="guide-picker" :model-value="null" :tanks="guideTanks" label="Equipment and crew"
           @update:model-value="tank => openGuide('setup', tank)" />
-        <TankPicker compact class="field-picker" :model-value="null" :tanks="fieldVehicles" label="Field modifications"
+        <TankPicker compact class="field-picker" :model-value="null" :tanks="guideTanks" label="Field modifications"
           @update:model-value="tank => openGuide('fm', tank)" />
         <button class="btn" :disabled="busy" @click="refresh">{{ busy ? $t('Loading…') : $t('Refresh') }}</button>
         <RouterLink class="btn primary" to="/compare">{{ $t('Compare WG careers') }}</RouterLink>
@@ -287,13 +305,14 @@ function rating(row: Row, key: Column) {
       </select>
       <select v-model="tier" class="field" :aria-label="$t('Tier')">
         <option value="">{{ $t('All tiers') }}</option>
-        <option v-if="tier && !tiers.includes(tier)" :value="tier">{{ $t('Tier') }} {{ tier }}</option>
-        <option v-for="t of tiers" :key="t" :value="t">{{ $t('Tier') }} {{ t }}</option>
+        <option v-if="tier && !tiers.includes(tier)" :value="tier">{{ $t('Tier') }} {{ romanTier(tier) }}</option>
+        <option v-for="t of tiers" :key="t" :value="t">{{ $t('Tier') }} {{ romanTier(t) }}</option>
       </select>
-      <select v-model="nation" class="field" :aria-label="$t('Nation')">
+      <select v-model="nation" class="field illustrated nation-picker" :aria-label="$t('Nation')">
+        <button type="button"><NationFlag v-if="nation" :nation="nation" label /><template v-else>{{ $t('All nations') }}</template></button>
         <option value="">{{ $t('All nations') }}</option>
-        <option v-if="nation && !countries.includes(nation)" :value="nation">{{ $t(nationName(nation)) }}</option>
-        <option v-for="code of countries" :key="code" :value="code">{{ $t(nationName(code)) }}</option>
+        <option v-if="nation && !countries.includes(nation)" :value="nation"><NationFlag :nation="nation" label /></option>
+        <option v-for="code of countries" :key="code" :value="code"><NationFlag :nation="code" label /></option>
       </select>
       <button v-if="hasFilters && (filtered.length || dropsOnly)" class="action" @click="resetFilters">{{ $t('Clear filters') }}</button>
       <button v-if="mode === 'Recent' && filtered.length" class="action sort-mastery" @click="sort('bestMastery')">
@@ -333,18 +352,22 @@ function rating(row: Row, key: Column) {
           <tr v-for="row of visible" :key="row.id">
             <td v-for="key of columns[mode]" :key="key" :class="{ mastery: key === 'bestMastery' }">
               <RouterLink v-if="key === 'name'" class="vehicle" :to="details(row)">
-                <template v-if="row.tank">
-                  <img v-if="tankTypeIcon(row.tank.type)" :src="tankTypeIcon(row.tank.type, row.tank.isPremium)" :alt="$t(TANK_TYPE_LABELS[row.tank.type])" />
-                  <small :title="$t(nationName(row.tank.nation))">{{ nations[row.tank.nation] ?? '—' }}</small>
-                  <span class="tier" :aria-label="$t('Tier ') + row.tank.tier">{{ row.tank.tier || '—' }}</span>
-                </template>
+                <span v-if="showModels" class="model">
+                  <img v-if="thumbnails[imageKey(row)]" :src="thumbnails[imageKey(row)]" alt="" @error="delete thumbnails[imageKey(row)]" />
+                  <TankProfile v-else-if="row.type" :type="row.type" />
+                </span>
+                <img v-if="row.type && tankTypeIcon(row.type)" :src="tankTypeIcon(row.type, row.tank?.isPremium)" :alt="$t(TANK_TYPE_LABELS[row.type])" />
+                <NationFlag :nation="row.nation" :image-key="row.key" />
+                <TankTier :tier="row.tier" class="tier" />
                 <span class="tank-name">
                   {{ row.values.name }}
-                  <span v-if="mode === 'Recent'" class="compact-mastery" :class="{ 'text-gold': row.values.bestMastery === 4 }">
-                    <span class="sr-only">{{ $t('Best mastery') }} </span>{{ value(row, 'bestMastery') }}
-                  </span>
                 </span>
+                <MasteryBadge v-if="mode === 'Recent'" class="compact-mastery" :rank="row.values.bestMastery" best />
               </RouterLink>
+              <template v-else-if="key === 'bestMastery'">
+                <MasteryBadge v-if="row.values.bestMastery" :rank="row.values.bestMastery" :size="30" best />
+                <span v-else>—</span>
+              </template>
               <template v-else-if="key === 'wnx'">
                 <WnxValue :value="row.values.wnx" :fallback="row.wnxFallback" />
                 <small v-if="row.wnxRated != null && row.wnxRated < row.values.battles" class="block dim">{{ row.wnxRated }}/{{ row.values.battles }}</small>
@@ -358,7 +381,6 @@ function rating(row: Row, key: Column) {
               <span v-else :class="{
                 rating: rating(row, key), positive: key === 'netCredits' && Number(row.values[key]) > 0,
                 negative: key === 'damageDelta' || (key === 'netCredits' && Number(row.values[key]) < 0),
-                'text-gold': key === 'bestMastery' && row.values[key] === 4,
               }" :style="{ '--rating': rating(row, key) }">{{ value(row, key) }}</span>
             </td>
             <td class="actions">
@@ -454,9 +476,11 @@ function rating(row: Row, key: Column) {
 .caret.up { transform: rotate(180deg); }
 .vehicle { display: flex; align-items: center; gap: .5rem; min-height: 42px; font-weight: 700; }
 .vehicle:hover { color: var(--gold); text-decoration: underline; text-underline-offset: .2em; }
-.vehicle small { font-size: .75rem; width: 2.2rem; color: var(--muted); }
+.nation-picker { min-width: 165px; }
 .vehicle img { width: 23px; height: 23px; object-fit: contain; }
-.tier { width: 1.6rem; color: var(--muted); }
+.model { width: 64px; height: 40px; color: var(--bar); display: grid; place-items: center; }
+.vehicle .model img { width: 100%; height: 100%; }
+.tier { width: 1.65rem; text-align: center; }
 .actions { width: 3rem; }
 .actions a { min-width: 42px; vertical-align: middle; }
 .damage { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; }
@@ -471,8 +495,7 @@ tr:hover .damage-meter i { background: var(--gold); }
 }
 @media (max-width: 1190px) {
   .mastery { display: none; }
-  .compact-mastery { display: block; font-size: .75rem; white-space: nowrap; }
-  .compact-mastery:not(.text-gold) { color: var(--muted); font-weight: 500; }
+  .compact-mastery { display: inline-grid; }
   .sort-mastery { display: inline-flex; padding-inline: 5px; }
   .tank-name { max-width: 128px; white-space: normal; overflow-wrap: anywhere; }
   .data-table th button { white-space: normal; }

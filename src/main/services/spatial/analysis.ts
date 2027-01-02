@@ -2,6 +2,7 @@ import type { BattleMap, FiringPosition, MapPoint, RecordingEvents, VehicleHealt
 import { allyGap, continuous, enemyGap } from '../../../shared/utils/replay-positions';
 import type { Opponents, RecordingTeam, RecordingTeams } from '../replay-evidence';
 import { incomingHits, recordedTank, zeroDamageHits } from './incoming';
+import { checkCrossfire } from './crossfire';
 import { recordedAmmo, shotEffects, type ImpactDetails } from './shot-effects';
 import { attachOutcomes, type ShotEndpoint } from './shot-outcomes';
 import type { Elevation, MapFiles } from './map-files';
@@ -304,6 +305,7 @@ export function analyseRecording(recording: Recording, match: Match | undefined,
   const hasTrack = ({ samples }: { samples: VehiclePoint[] }) => samples.length >= 2 || samples[0]?.minimapUntil != null;
   const trackEnd = match ? Infinity : until;
   const contacts = teamPositions(recording, 6, teams?.enemies, map, trackEnd)?.filter(hasTrack);
+  if (match && !olderMap && contacts) checkCrossfire(contacts, samples, map);
   const allies = teamPositions(recording, 7, teams?.allies, map, trackEnd);
   const base: BattleMap = { status: 'ready', size, background, zoomBackground, route, contacts, shots: [], incoming, shotsVerified: false, olderMap };
   if (garage || !match) base.partial = true;
@@ -325,6 +327,10 @@ export function analyseRecording(recording: Recording, match: Match | undefined,
     if (Math.abs(p[0] - time) > .35 || Math.hypot(p[1] - x, p[3] - z) > 10) return base;
     const next = tracers[i + 1]?.[0] ?? Infinity;
     const windowEnd = Math.min(next, time + 4, until + 1);
+    // The last tracer at this timestamp owns the tick. Its order relative
+    // to the HP change is unknown, even when both shells have known targets.
+    const lostAtFire = match && knownHp && next > time
+      ? hp.reduce((sum, [t, before, after]) => t === time ? sum + before - after : sum, 0) : 0;
     const losses = match && knownHp && windowEnd > time ? hp.filter(([t, before, after]) =>
       before > after && t > time && t <= windowEnd && t < next) : undefined;
     const lost = losses?.reduce((sum, [, before, after]) => sum + before - after, 0);
@@ -339,6 +345,8 @@ export function analyseRecording(recording: Recording, match: Match | undefined,
     }
     const ridge = elevation && match?.directFire && !olderMap ? ridgeAt(elevation, p, tracer) : undefined;
     shots.push({ ...point(p), time, bearing: Math.atan2(vx, vz) * 180 / Math.PI, lost, ridge,
+      ...lostAtFire > 0 && { lostAtFire },
+      firstLossDelay: losses?.length ? losses[0][0] - time : undefined,
       lossDelay: lastLoss == null ? undefined : lastLoss - time,
       moved: end >= movementEnd - .35 && end >= time + .5 ? far : undefined });
   }

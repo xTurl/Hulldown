@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankTier from './TankTier.vue';
 import { mapLabel, tr } from '../i18n';
 import { battleStatus } from '../utils/battleStatus';
 import { useScanStore } from '../stores/scan';
@@ -6,6 +7,7 @@ import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview } from '../../shared/types';
 import { clock, number, signed } from '../utils/format';
 import { chartDestination } from './trend-values';
+import TankThumbnail from './TankThumbnail.vue';
 const scan = useScanStore();
 const props = defineProps<{ review: SessionReview; highlight: number | null; evidence: number[] }>();
 const emit = defineEmits<{ open: [b: BattleRecord]; focus: [id: number | null] }>();
@@ -128,8 +130,13 @@ function hover(id: number, event: MouseEvent) {
           <span>{{ $t('Battle {0}', active.ordinal) }} · {{ clock.format(active.b.playedAt) }}</span>
           <b :class="active.b.result">{{ $t(battleStatus(active.b, scan.lastScan || Date.now())) }}</b>
         </div>
-        <h4>{{ active.b.tankName }}</h4>
-        <div class="dim">{{ mapLabel(active.b.mapName) }}</div>
+        <div class="identity">
+          <div>
+            <h4><TankTier :image-key="active.b.tankKey" :tank-id="active.b.tankId" :tier="active.b.tankTier" /> {{ active.b.tankName }}</h4>
+            <div class="dim">{{ mapLabel(active.b.mapName) }}</div>
+          </div>
+          <TankThumbnail :image-key="active.b.tankKey" :type="active.b.tankType" />
+        </div>
         <div class="score">
           <span class="metric-label">{{ metric === 'damage' ? $t('Damage') : $t('Assist') }}</span>
           <strong>{{ active.value == null ? '—' : (active.b.statsEstimated ? '≈ ' : '') + number(active.value) }}</strong>
@@ -185,7 +192,10 @@ function hover(id: number, event: MouseEvent) {
   overflow-wrap: anywhere;
 }
 .preview .spread { gap: 4px 8px; }
+.identity { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.identity .thumbnail { width: 34%; height: 56px; margin-top: 10px; }
 .preview .metric-label { font-size: 11px; }
+.preview .tank-tier { font-size: .8em; }
 .preview h4 {
   font: 800 clamp(26px, 2.2vw, 36px)/1.1 var(--display);
   margin: 12px 0 3px;
@@ -335,6 +345,8 @@ small {
     align-items: center;
   }
   .preview h4 { margin: 4px 0; }
+  .identity, .identity > div { display: contents; }
+  .identity .thumbnail { display: none; }
   .score { grid-area: 1/2/3/3; margin: 0; padding: 0; border-top: 0; }
 }
 @media (max-width: 540px) {

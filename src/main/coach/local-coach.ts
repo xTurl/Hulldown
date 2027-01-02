@@ -20,7 +20,9 @@ const wins = (rows: Report[]) => rows.filter(b => b.result === 'win').length;
 const noDamage = (b: Report) => !b.damage && !b.assist;
 const lowAccuracy = (b: Report) => b.hits * 2 < b.shots;
 const lowPenetration = (b: Report) => b.pens * 2 < b.hits;
-const gun = (b: Report) => directFire({ tankType: b.tankType ?? getVehicle(b.tankId ?? resolveTankId(b.tankKey, b.tankName))?.type });
+const vehicleType = (b: Report) => b.tankType ?? getVehicle(b.tankId ?? resolveTankId(b.tankKey, b.tankName))?.type;
+const gun = (b: Report) => directFire({ tankType: vehicleType(b) });
+const scout = (b: Report) => vehicleType(b) === 'lightTank';
 
 // The result block doesn't tell us where the player went, what type of
 // shell was fired or what caused a loss. Keep advice separate from facts.
@@ -122,7 +124,7 @@ export function getLocalBattleDebrief(accountId: number, arenaId: string, region
   const b = getBattleByArenaId(accountId, arenaId, region);
   if (!b) throw new Error('Battle not found');
   if (!hasBattleCoach(b)) throw new Error('A complete battle result is needed for a debrief.');
-  const previous = getPreviousReports(accountId, b.tankKey, b.playedAt, 30, undefined, region)
+  const previous = getPreviousReports(accountId, b.tankKey, b.playedAt, 30, b.battleType, region)
     .filter(hasBattleCoach).filter(row => row.battleType === b.battleType && row.playedAt >= b.playedAt - 90 * DAY);
   const wentWell: string[] = [];
   const issues = observations(text, [b], true);
@@ -130,10 +132,13 @@ export function getLocalBattleDebrief(accountId: number, arenaId: string, region
   const tips = issues.map(issue => issue.fix);
   let comparison: string | undefined;
   if (previous.length >= 5) {
-    const averageDamage = average(previous, 'damage');
-    const delta = b.damage - averageDamage;
-    comparison = text('{0} damage vs your previous {1} games in this tank ({2} average).',
-      text.signed(delta), previous.length, text.integer(averageDamage));
+    const light = scout(b);
+    const mean = Math.round(previous.reduce((sum, row) => sum + row.damage + (light ? row.assist : 0), 0) / previous.length);
+    const delta = b.damage + (light ? b.assist : 0) - mean;
+    comparison = text(light
+      ? '{0} combined damage and assistance vs your previous {1} games in this tank ({2} average).'
+      : '{0} damage vs your previous {1} games in this tank ({2} average).',
+    text.signed(delta), previous.length, text.integer(mean));
     if (delta) (delta > 0 ? wentWell : wentWrong).push(comparison);
   }
   if (b.droppedCapture) wentWell.push(text('Reset {0}.', count(language, b.droppedCapture, 'capture point')));
@@ -162,8 +167,9 @@ export function getLocalTankTips(accountId: number, tankId: number, region?: str
   const strengths: string[] = [];
   const weaknesses = issues.map(issue => issue.evidence);
   const tips = issues.map(issue => issue.fix);
-  const top = best(rows);
-  if (top.damage) strengths.push(
+  const light = scout(rows[0]);
+  const top = light && rows.some(b => b.assist) ? rows.reduce((a, b) => b.assist > a.assist ? b : a) : best(rows);
+  if (top.damage && !(light && top.assist)) strengths.push(
     text('Best damage on {0} with {1} dealt and {2} assisted.', text.mapName(top.mapName), text.integer(top.damage), text.integer(top.assist))
   );
   else if (top.assist) strengths.push(text('Highest assistance · {0} on {1}.', text.integer(top.assist), text.mapName(top.mapName)));
@@ -181,12 +187,14 @@ export function getLocalTankTips(accountId: number, tankId: number, region?: str
   }
   if (rows.length >= 10) {
     const size = Math.floor(rows.length / 2);
-    const recent = average(rows.slice(0, size), 'damage');
-    const before = average(rows.slice(size, 2 * size), 'damage');
-    if (rows.every(b => b.battleType === rows[0].battleType && b.tankKey === rows[0].tankKey) &&
-        change(rows.slice(0, size), rows.slice(size, 2 * size), 'damage').direction !== 'steady') (recent > before ? strengths : weaknesses).push(
-      text('{0} average damage over your last {1} games ({2}) vs the previous {3} ({4}).', text.signed(recent - before), size, text.integer(recent), size, text.integer(before))
-    );
+    const trend = change(rows.slice(0, size), rows.slice(size, 2 * size), light ? 'combined' : 'damage');
+    if (rows.every(b => b.battleType === rows[0].battleType && b.tankKey === rows[0].tankKey) && trend.direction !== 'steady') {
+      const recent = Math.round(trend.now), before = Math.round(trend.before);
+      (recent > before ? strengths : weaknesses).push(text(light
+        ? '{0} average damage and assistance combined over your last {1} games ({2}) vs the previous {3} ({4}).'
+        : '{0} average damage over your last {1} games ({2}) vs the previous {3} ({4}).',
+      text.signed(recent - before), size, text.integer(recent), size, text.integer(before)));
+    }
   }
   const shooting = shootingRates(rows);
   const lesson = tankLesson(text, rows, getReplayEvidence(accountId, rows, region));
@@ -220,14 +228,19 @@ export function getLocalWeeklyReport(accountId: number, now = new Date(), region
   const changes = [...groupBy(current, 'tankKey')].flatMap(([key, games]) => {
     const previous = prior.get(key);
     if (!previous || previous.length < 5 || games.length < 5) return [];
-    if (change(games, previous, 'damage').direction === 'steady') return [];
-    const recent = average(games, 'damage');
-    const before = average(previous, 'damage');
+    const light = scout(games[0]);
+    const trend = change(games, previous, light ? 'combined' : 'damage');
+    if (trend.direction === 'steady') return [];
+    const recent = Math.round(trend.now);
+    const before = Math.round(trend.before);
     const delta = recent - before;
     const call = {
-      tankName: games[0].tankName,
-      delta: text('{0} dmg', text.signed(delta)),
-      reason: text('{0} · {1} average damage in {2} battles vs {3} in {4} the previous week.', text(games[0].battleType || 'Random'), text.integer(recent), games.length, text.integer(before), previous.length),
+      tankKey: games[0].tankKey, tankName: games[0].tankName,
+      delta: text(light ? '{0} combined' : '{0} dmg', text.signed(delta)),
+      reason: text(light
+        ? '{0} · {1} average damage and assistance combined in {2} battles vs {3} in {4} the previous week.'
+        : '{0} · {1} average damage in {2} battles vs {3} in {4} the previous week.',
+      text(games[0].battleType || 'Random'), text.integer(recent), games.length, text.integer(before), previous.length),
     };
     return [{ delta, call }];
   }).sort((a, b) => b.delta - a.delta);
@@ -244,7 +257,7 @@ export function getLocalWeeklyReport(accountId: number, now = new Date(), region
   const issues = observations(text, current);
   const top = best(current);
   const highlightBattle = top.damage || top.assist ? {
-    arenaId: top.arenaId, tankName: top.tankName, mapName: top.mapName,
+    arenaId: top.arenaId, tankKey: top.tankKey, tankName: top.tankName, mapName: top.mapName,
     result: top.result, damage: top.damage, frags: top.kills,
   } : null;
   return {

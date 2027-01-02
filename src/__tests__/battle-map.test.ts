@@ -58,6 +58,19 @@ describe('post-battle map', () => {
     expect(analyse(input)!.shots[0].lost).toBeUndefined();
     expect(analyse(recording(), { damageReceived: 470 })!.shots[0].lost).toBeUndefined();
   });
+  it('separates simultaneous damage from the first and last losses after firing', () => {
+    const data = recording();
+    data[3] = [[3, 800, 700], [3, 700, 500], [3.25, 500, 400], [5, 400, 350]];
+    expect(analyse(data)!.shots).toMatchObject([
+      { lost: 0 }, { lostAtFire: 300, lost: 150, firstLossDelay: .25, lossDelay: 2 },
+    ]);
+    expect(analyse(data, { damageReceived: 449 })!.shots[1].lostAtFire).toBeUndefined();
+    data[3] = [[3, 800, 350]];
+    expect(analyse(data)!.shots[1]).toMatchObject({ lostAtFire: 450, lost: 0 });
+    data[1][0] = data[1][1];
+    data[2] = [];
+    expect(analyse(data)!.shots.map(s => s.lostAtFire)).toEqual([undefined, 450]);
+  });
   it('omits terrain for another build, unsupported guns or incompatible elevations', () => {
     expect(analyseRecording(recording(), match, files, true)!.shots[0].ridge).toBeUndefined();
     expect(analyse(recording(), { directFire: false })!.shots[0].ridge).toBeUndefined();
@@ -103,7 +116,7 @@ describe('post-battle map', () => {
     Object.assign(crest, { bearing: -175, lost: 0 });
     hit.bearing = 170;
     expect(positionContext(map, 1).comparison).toEqual({ index: 0, metres: 8 });
-    for (const patch of [{ lost: undefined }, { bearing: 10 }, { ridge: undefined }, { x: .9 }]) {
+    for (const patch of [{ lost: undefined }, { lostAtFire: 50 }, { bearing: 10 }, { ridge: undefined }, { x: .9 }]) {
       const changed = { ...map, shots: [{ ...crest, ...patch }, hit] };
       expect(positionContext(changed, 1).comparison).toBeUndefined();
     }

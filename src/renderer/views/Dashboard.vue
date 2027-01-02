@@ -1,20 +1,25 @@
 <script setup lang="ts">
+import TankLabel from '../components/TankLabel.vue';
+import TankSelect from '../components/TankSelect.vue';
+import TankThumbnail from '../components/TankThumbnail.vue';
+import TankTier from '../components/TankTier.vue';
+import MasteryBadge from '../components/MasteryBadge.vue';
 import { mapLabel, language, tr } from '../i18n';
-import { computed, ref, shallowRef, watch, onDeactivated, onBeforeUnmount, nextTick } from 'vue';
+import { computed, defineAsyncComponent, ref, shallowRef, watch, onDeactivated, onBeforeUnmount, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { dayOptions } from '../../shared/utils/periods';
 import type { BattleRecord, SessionPeriod, SessionReview, SessionSort, SessionQuery } from '../../shared/types';
-import { clock, date, number } from '../utils/format';
+import { clock, date, fixed, number, signed } from '../utils/format';
 import { useBattleSelection } from '../composables/useBattleSelection';
 import { uiEvent } from '../diagnostics';
 import { useGoal } from '../composables/useGoal';
 import { criterion, recommendation } from '../utils/drill';
 import { useScanStore } from '../stores/scan';
 import { useConfigStore } from '../stores/config';
+import { usePlayerStore } from '../stores/player';
 import { useToastStore } from '../stores/toast';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { hasBattleCoach, isCoachBattle, battleCoachHint, battleStatus, battleTimes } from '../utils/battleStatus';
-import { masteryLabel } from '../utils/tankDisplay';
 import SessionDetails from '../components/SessionDetails.vue';
 import SessionCard from '../components/SessionCard.vue';
 import RecentBattles from '../components/RecentBattles.vue';
@@ -25,6 +30,9 @@ import NextBattle from '../components/NextBattle.vue';
 import PanelDialog from '../components/PanelDialog.vue';
 import Icon from '../components/Icon.vue';
 
+const SessionTanks = defineAsyncComponent(() => import('../components/SessionTanks.vue'));
+const strip = ref<InstanceType<typeof SessionTanks>>();
+let restoreTankFocus: string | undefined;
 const periods = [
   ['last', 'Last session'],
   ...dayOptions,
@@ -34,8 +42,13 @@ const periods = [
 const route = useRoute(),
   router = useRouter(),
   scan = useScanStore(),
+  player = usePlayerStore(),
   config = useConfigStore(),
   toast = useToastStore();
+const account = computed(() => {
+  const info = player.playerInfo;
+  return info && info.accountId === config.config?.accountId && info.region === config.config.region ? info : undefined;
+});
 const review = shallowRef<SessionReview | null>(null);
 const loading = ref(false),
   error = ref('');
@@ -87,6 +100,7 @@ const filters = ref<SessionQuery>({ period: 'last' });
 const sort = ref<SessionSort>('playedAt'),
   ascending = ref(false);
 const library = computed(() => filters.value.period === 'library');
+const session = computed(() => filters.value.period === 'last' || filters.value.sessionStart != null);
 const libraryNote = 'Includes battles with unknown modes. Ratings require a known Random Battle and expected values.';
 const otherModes = ref(false);
 const stats = computed(() => (filters.value.reportsOnly ? review.value?.reports : review.value?.combined));
@@ -154,6 +168,8 @@ async function load(offset = 0, anchorId?: number, jump = false) {
     await nextTick();
     if (id !== generation) return;
     if (jump) log.value?.jump();
+    if (restoreTankFocus && document.activeElement === document.body) strip.value?.focusTank(restoreTankFocus);
+    restoreTankFocus = undefined;
     if (restoreSampleFocus && document.activeElement === document.body)
       sample.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
     restoreSampleFocus = false;
@@ -200,6 +216,10 @@ function choosePeriod(period: SessionPeriod, reset = false) {
 }
 function tank(key: string) {
   void router.push({ path: '/', query: { ...route.query, tank: key || undefined } });
+}
+function toggleTank(key: string) {
+  restoreTankFocus = key;
+  tank(filters.value.tankKey === key ? '' : key);
 }
 function reports() {
   restoreSampleFocus = true;
@@ -268,26 +288,52 @@ onDeactivated(() => {
     </nav>
     <header class="page-head" :class="{ cover: summary }">
       <div class="tools">
-        <h2>{{ library ? $t('Replay library') : filters.sessionStart ? $t('Saved session') : $t('Session review') }}</h2>
+        <h2>{{ library ? $t('Replay library') : filters.sessionStart ? $t('Saved session') : session ? $t('Session review') : $t('Battle overview') }}</h2>
         <p
           class="note"
           :title="
-            filters.period === 'last' || filters.sessionStart
+            session
               ? $t('A new session starts after a gap of over 30 minutes between Random Battle starts.')
               : $t('Battle times for the selected filters, including the final battle’s duration.')
           "
         >
           <Icon v-if="timing" name="calendar" /> {{ timing }}
+          <strong v-if="review?.count && !library">· {{ number(review.count) }} {{ $noun(review.count, 'battle') }}</strong>
         </p>
         <button v-if="!library && review?.total && stats" class="action" @click="info = 'details'">
           {{ $t('Details') }} <Icon name="chev" class="w-3" />
         </button>
+      </div>
+      <div v-if="!library && account && (account.wtr != null || account.personalRating != null)" class="account">
+        <span>{{ $t('Account') }}</span>
+        <span v-if="account.wtr != null" :title="$t('World of Tanks Rating for this account')">WTR <b>{{ number(account.wtr) }}</b></span>
+        <span v-if="account.personalRating != null" :title="$t('Personal Rating for this account')">PR <b>{{ number(account.personalRating) }}</b></span>
       </div>
       <SessionCard v-if="summary && review" :review="review" :filters="filters" />
       <p v-if="summary && review?.lastChange && latest" class="note change">
         {{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
       </p>
     </header>
+    <template v-if="!library && !error && review">
+      <div v-if="stats?.battles" class="totals">
+        <span v-if="review.count > 1">{{ $t('Frags / battle') }} <b>{{ fixed(stats.avgFrags, 2) }}</b></span>
+        <template v-if="review.reports.battles">
+          <span v-if="review.reports.battles < review.count" class="coverage">
+            {{ number(review.reports.battles) }} {{ $noun(review.reports.battles, 'full report') }}
+          </span>
+          <span :title="$t('Tanks with Marks of Excellence on the gun in full reports')">
+            <Icon name="marks" /> MoE <b>{{ review.markedTanks }} {{ $noun(review.markedTanks, 'tank') }}</b>
+          </span>
+          <span><Icon name="xp" /> {{ $t('XP') }} <b>{{ number(review.totalXp) }}</b></span>
+          <span>
+            <Icon name="coins" /> {{ $t('Net credits') }}
+            <b :class="{ positive: stats.totalNetCredits > 0, negative: stats.totalNetCredits < 0 }">{{ signed(stats.totalNetCredits) }}</b>
+          </span>
+        </template>
+      </div>
+      <SessionTanks v-if="review.sessionTanks?.length" ref="strip" :tanks="review.sessionTanks" :selected="filters.tankKey"
+        :aria-label="session ? $t('Session tanks') : $t('Tanks in this period')" @select="toggleTank" />
+    </template>
     <div class="tools sample">
       <div class="tools filters">
         <select
@@ -301,21 +347,8 @@ onDeactivated(() => {
           </option>
           <option v-for="[key, label] of periods" :key="key" :value="key">{{ $t(label) }}</option>
         </select>
-        <select
-          class="field"
-          :aria-label="$t('Tank')"
-          :value="filters.tankKey ?? ''"
-          @change="tank(($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">{{ $t('All tanks') }}</option>
-          <option
-            v-if="filters.tankKey && !review?.tanks.some((t) => t.key === filters.tankKey)"
-            :value="filters.tankKey"
-          >
-            {{ filters.tankKey }}
-          </option>
-          <option v-for="t of review?.tanks" :key="t.key" :value="t.key">{{ t.name }}</option>
-        </select>
+        <TankSelect :aria-label="$t('Tank')" :model-value="filters.tankKey ?? ''" :all-label="$t('All tanks')"
+          empty-value="" :tanks="review?.tanks ?? []" @update:model-value="tank(String($event ?? ''))" />
       </div>
       <template v-if="!error && !library && review?.total">
         <div v-if="review.total > 1 || filters.reportsOnly" ref="sample" class="tabs segmented" role="group" :aria-label="$t('Results to include')">
@@ -369,19 +402,20 @@ onDeactivated(() => {
       </div>
       <button v-if="run && !library" class="tools drill" @click="training = true">
         <Icon name="pin" /> {{ run.finished ? $t('Completed') : $t('Active drill') }} · {{ run.battles.length }}/5
-        <b>{{ run.goal.name }} · {{ criterion(run.goal) }}</b><Icon name="chev" class="ml-auto" />
+        <b><TankLabel :image-key="run.goal.key" :name="run.goal.name" /> · {{ criterion(run.goal) }}</b><Icon name="chev" class="ml-auto" />
       </button>
       <p v-if="!review.count" class="blank">
         {{ $t('No full reports here yet. Select All to see counters and pending results.') }}
       </p>
       <section v-else-if="single" class="single cover" :aria-label="$t('Battle log')">
         <div class="tools">
-          <h3 class="section-title">{{ single.tankName }} · {{ mapLabel(single.mapName) }}</h3>
+          <TankThumbnail :image-key="single.tankKey" :tank-id="single.tankId" :type="single.tankType" />
+          <h3 class="section-title"><TankTier :tier="single.tankTier" :image-key="single.tankKey" :tank-id="single.tankId" /> {{ single.tankName }} · {{ mapLabel(single.mapName) }}</h3>
           <b class="uppercase" :class="single.result">{{ $t(battleStatus(single, scan.lastScan || Date.now())) }}</b>
         </div>
         <div class="tools note my-2">
           <span>{{ clock.format(single.playedAt) }}</span>
-          <span v-if="single.markOfMastery" class="text-gold">{{ $t(masteryLabel(single.markOfMastery)) }}</span>
+          <MasteryBadge :rank="single.markOfMastery" />
           <span v-if="single.source === 'report'">{{ $t('Garage') }}</span>
           <span v-else-if="single.source === 'replay'">{{ $t('Replay') }}</span>
           <span v-if="battleTimes(single) !== '—'">{{ $t('Alive / Battle') }} · {{ battleTimes(single) }}</span>
@@ -537,13 +571,36 @@ onDeactivated(() => {
 .page-head .action {
   color: var(--gold);
 }
+.account, .totals, .totals span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.account {
+  gap: 12px;
+  border-radius: 6px;
+  background: var(--card);
+  padding: 5px 12px;
+}
+.account b { margin-left: 3px; font-size: 16px; }
+.account b, .totals b:not(.positive,.negative) { color: var(--fg); }
+.cover .account {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+}
+.totals { gap: 4px 22px; flex-wrap: wrap; margin-top: 9px; }
+.totals svg { width: 16px; height: 16px; }
+.coverage { border-left: 1px solid var(--control); padding-left: 16px; }
 .cover {
   display: grid;
   align-content: center;
   grid-template-columns: minmax(0, 1fr);
-  gap: clamp(14px, 2.2vh, 26px);
-  padding: clamp(18px, 2.65vh, 32px) 36% clamp(20px, 3vh, 36px) clamp(22px, 2.25vw, 40px);
-  min-height: clamp(166px, 13.5vw, 224px);
+  gap: clamp(10px, 1.4vh, 18px);
+  padding: clamp(14px, 1.9vh, 24px) 34% clamp(16px, 2vh, 26px) clamp(20px, 2vw, 36px);
   background: var(--card);
   border-radius: var(--radius);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -582,6 +639,7 @@ onDeactivated(() => {
 }
 .single { display: block; }
 .single h3 { font-size: clamp(28px, 3vw, 50px); }
+.single .tank-tier { font-size: .8em; }
 .single .note { gap: 12px; }
 .coach-recovery, .library-note {
   display: flex;
@@ -620,6 +678,9 @@ select {
   max-width: 180px;
   padding-inline-start: 12px;
 }
+@media (width > 1150px) {
+  .filters .tank-select { max-width: 218px; }
+}
 .empty {
   padding: clamp(28px, 6vh, 60px) 24px;
   color: #e0e4eb;
@@ -640,7 +701,12 @@ select {
   .coach-rule span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   .training { padding-inline: 9px; }
 }
+@media (901px <= width <= 1150px) {
+  .page-head.cover > .tools { margin-inline-end: -54px; }
+}
 @media (max-width: 900px) {
+  .cover .account { position: static; justify-self: start; padding: 0; }
+  .totals { gap: 4px 14px; }
   .filters .field { max-width: 145px; }
   .training svg:last-child { display: none; }
   .cover {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BattleRecord, SessionReview } from '../shared/types';
 import type { Goal, DrillRun } from '../shared/types/drill';
 import {
-  recommendation,
+  recommendation, starterDrill,
   criterion,
   completion,
   verdict,
@@ -32,6 +32,14 @@ const opener: Goal = {
   target: 120,
 };
 describe('Local drills', () => {
+  it('uses assistance for a scout starter drill and requires sufficient full reports', () => {
+    const sample = { battles: 6, avgDamage: 1200, avgAssist: 1900 };
+    expect(starterDrill(opener, 9, sample, 'lightTank')).toMatchObject({ kind: 'assist', target: 1900 });
+    expect(starterDrill(opener, 9, sample, 'heavyTank')).toMatchObject({ kind: 'damage', target: 1200 });
+    expect(starterDrill(opener, 10, sample, 'lightTank')).toBeNull();
+    expect(starterDrill(opener, 9, { ...sample, avgAssist: 0 }, 'lightTank')).toBeNull();
+  });
+
   it('does not invent a goal when the selection has no findings', () => {
     expect(recommendation({ insights: [] } as unknown as SessionReview)).toBeNull();
   });

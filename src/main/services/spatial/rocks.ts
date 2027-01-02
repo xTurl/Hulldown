@@ -3,14 +3,14 @@ import type { Position } from './analysis';
 import type { Elevation } from './map-files';
 
 type Vec = [number, number, number];
-interface Model { path: string; bounds: number[]; transforms: number[][] }
+interface Model { path: string; bounds: number[]; transforms: number[][]; rock: boolean }
 interface Core { centre: Vec; radius: number }
 const floats = (data: Buffer, offset: number, count: number) =>
   Array.from({ length: count }, (_, i) => data.readFloatLE(offset + i * 4));
 
 // See docs/replay-evidence.md for supported scene and collision formats.
 // Only join a placed instance to its collision resource by the exact model path.
-export function rockModels(space: Buffer) {
+export function coverModels(space: Buffer) {
   const count = space.readUInt32LE(20);
   if (space.toString('ascii', 0, 4) !== 'BWTB' || space.readUInt32LE(4) !== 1 || count > 64) return [];
   function section(tag: string, version: number) {
@@ -35,13 +35,16 @@ export function rockModels(space: Buffer) {
   const strings = section('BWST', 2);
   const [table] = vectors(strings, [12]);
   const start = table.length + 12;
-  const paths = new Map<number, string>();
+  const paths = new Map<number, { path: string; rock: boolean }>();
   for (let i = 0; i < table.length; i += 12) {
     const at = start + table.readUInt32LE(i + 4), size = table.readUInt32LE(i + 8);
     if (size > 240 || strings[at + size] !== 0) continue;
     const path = strings.toString('utf8', at, at + size);
-    if (/^content\/Environment\/[\w-]+\/normal\/lod0\/(?:[\w-]+_)?(?:rocks?|cliff|stones)(?:_[\w-]+)?\.primitives$/i.test(path))
-      paths.set(table.readUInt32LE(i), path.replace(/\.primitives$/i, '.havok'));
+    const rock = /^content\/Environment\/[\w-]+\/normal\/lod0\/(?:[\w-]+_)?(?:rocks?|cliff|stones)(?:_[\w-]+)?\.primitives$/i.test(path);
+    const structure = /^content\/(?:Buildings|MilitaryEnvironment|Mill?itaryInstallations)\/[\w-]+\/normal\/lod0\/[\w-]+\.primitives$/i;
+    const ice = /^content\/Environment\/[\w-]*ice[\w-]*\/normal\/lod0\/[\w-]+\.primitives$/i;
+    if (rock || structure.test(path) || ice.test(path))
+      paths.set(table.readUInt32LE(i), { path: path.replace(/\.primitives$/i, '.havok'), rock });
   }
   const [, , records] = vectors(section('BSMO', 3), [8, 4, 36]);
   const [matrices, , , refs] = vectors(section('BSMI', 3), [64, 8, 4, 8]);
@@ -50,15 +53,61 @@ export function rockModels(space: Buffer) {
   for (let i = 0; i < refs.length; i += 8) {
     const row = refs.readUInt32LE(i) * 36;
     if (refs.readUInt32LE(i + 4) !== 1 || row + 36 > records.length) continue;
-    const path = paths.get(records.readUInt32LE(row + 24));
-    if (!path) continue;
+    const resource = paths.get(records.readUInt32LE(row + 24));
+    if (!resource) continue;
     const m = floats(matrices, i * 8, 16);
     if (!m.every(Number.isFinite) || m[3] || m[7] || m[11] || m[15] !== 1) continue;
-    const model = models.get(row) ?? { path, bounds: floats(records, row, 6), transforms: [] as number[][] };
+    const model = models.get(row) ?? { ...resource, bounds: floats(records, row, 6), transforms: [] as number[][] };
     model.transforms.push(m);
     models.set(row, model);
   }
   return [...models.values()];
+}
+
+// Use the central ellipsoid of each placed model as a conservative veto.
+// The corners of a rotated cliff's world bounding box can span an open road.
+// This approximation cannot establish a collision or a destructible's state.
+export function coverTest(models: Model[]) {
+  const shapes: { centre: Vec; axes: Vec[]; radius: number }[] = [];
+  for (const { bounds, transforms, path } of models) {
+    // Cliff and ice models taper near the edges. Leave the outer fifth
+    // out of the test to avoid closing open lanes beside these formations.
+    const fraction = path.startsWith('content/Environment/') ? .8 : 1;
+    const half = bounds.slice(0, 3).map((v, i) => (bounds[i + 3] - v) / 2);
+    if (!half.every(v => Number.isFinite(v) && v > 0)) continue;
+    for (const m of transforms) {
+      const centre: Vec = [m[12], m[13], m[14]];
+      const axes: Vec[] = [];
+      let radius = 0;
+      for (let i = 0; i < 3; i++) {
+        const [x, y, z] = m.slice(4 * i, 4 * i + 3);
+        const length = Math.hypot(x, y, z);
+        if (length < .01 || length > 100) break;
+        radius = Math.max(radius, length * half[i]);
+        const scale = 1 / (length * length * half[i] * fraction);
+        axes.push([x * scale, y * scale, z * scale]);
+        for (let j = 0; j < 3; j++) centre[j] += (bounds[i] + half[i]) * m[4 * i + j];
+      }
+      if (axes.length === 3) shapes.push({ centre, axes, radius });
+    }
+  }
+  // An empty or unsupported scene cannot establish a clear path.
+  return (from: Vec, to: Vec) => !shapes.length ? undefined : shapes.some(({ centre, axes, radius }) => {
+    for (let i = 0; i < 3; i++) {
+      if (centre[i] < Math.min(from[i], to[i]) - radius || centre[i] > Math.max(from[i], to[i]) + radius) return false;
+    }
+    // Project the segment into unit-sphere coordinates and find its closest point.
+    let a = 0, b = 0, c = 0;
+    for (const [x, y, z] of axes) {
+      const offset = (from[0] - centre[0]) * x + (from[1] - centre[1]) * y + (from[2] - centre[2]) * z;
+      const delta = (to[0] - from[0]) * x + (to[1] - from[1]) * y + (to[2] - from[2]) * z;
+      a += delta * delta;
+      b += delta * offset;
+      c += offset * offset;
+    }
+    const t = a ? Math.max(0, Math.min(1, -b / a)) : 0;
+    return (a * t + 2 * b) * t + c <= 1;
+  });
 }
 
 // Accept only known Havok 2020.2 type dictionaries. Indices correspond to

@@ -50,6 +50,7 @@ For partial responses, `missing` counts null entries, `invalid` counts unusable 
 | `wg-tanks-partial` | Ratings cover the usable vehicles. This reading does not replace the saved garage or add a point to the progress chart. Sync again for a complete reading. |
 | `wg-tanks-invalid` | The account's list was missing, contained a foreign account or had no usable entries. An actual empty list is valid. |
 | `wg-profile-invalid` | Check the account and region if `missing=true`. When available, `property` names the first invalid field. The log omits its value. |
+| `wg-wtr-invalid` | WG did not return a valid WTR for the configured player. Other public statistics can still load. |
 
 ### Rating tables, news and updates
 
@@ -61,6 +62,8 @@ The **Latest readings** line shows the latest result for each source, including 
 | `tomato-table`, `xvm-table` | The app saved the validated entries. A partial response can replace a table only if the existing vehicles remain covered. |
 | `tomato-fallback`, `xvm-fallback` | The refresh failed or the app rejected the table. The previous revision keeps its original date. WNX also has a bundled copy. |
 | `news-partial`, `news-invalid` | The app skipped unusable articles or rejected the feed. A failed refresh keeps the previous articles on screen. |
+| `update-download`, `update-verified` | Windows download cancelled, failed or verified. Check the release manifest, signature and package if retries fail. |
+| `update-install`, `update-installed` | Local package verification or Squirrel installation failed, or the update completed before restart. Confirm the new version on the next launch. |
 | `update-assets-partial`, `update-assets-invalid` | GitHub supplied incomplete build information. If no suitable download remains, the banner links to the release page. |
 
 ### Missing garage results
@@ -120,11 +123,13 @@ The browser allows three minutes for consent. Its slow-operation timer allows ex
 | `wg-revocation-active` | WG still returned private data for the player during the check. End the application session on the WG site. |
 | `wg-removal-failed` | Local session removal failed. This event can accompany any remote outcome. |
 
+The `update:control` request accepts only download, cancel or install. The main process sends `update:progress` to the application window with a phase and byte counters. Progress notifications do not create IPC trace entries. Never log the signed asset URL, staging path, manifest or Squirrel output.
+
 Register new channels through the shared `handle` function. Maintain the [IPC policy](../src/main/services/diagnostic-policy.ts) and [allowed screens and events](../src/shared/diagnostics.ts). Record only predefined codes, counts and flags. Keep call arguments, result objects, error messages and form contents out of the log.
 
 The `/economy` screen uses the existing `replays:economy` data channel. Validate the period and vehicle filters in the main process. The configured profile supplies the account and region. The `economy:goals` data channel validates the requested action and checks that the owner matches the active profile. Its response includes a 30-day vehicle summary and the date of the latest full replay if it confirms the Premium credit bonus. The `economy:history` data channel accepts only the active owner and a read, enable or erase action. A successful private sync in the main process can append a reading after opt-in. The renderer cannot send amounts for this history. Keep vehicle data, bonus dates, reading times, goal names, amounts, balances and filter values out of the log.
 
-The battle:icons data channel accepts only a vehicle key and reads local game packages. The two guide icon channels take no arguments. `tanks:field-icons` belongs to `data`. Keep `tanks:setup-icons` under `network` because it can request missing equipment and perk icons from WG. Keep installation paths and image data out of diagnostics.
+Three `data` channels read local game packages. `battle:icons` accepts a single vehicle key. `tanks:thumbnails` accepts a batch of 1 to 50 vehicle keys and returns only matching 160 by 100 PNG thumbnails. `tanks:presentation` takes no arguments and returns vehicle identifiers, tiers, classes, nation flags and mastery badges from the configured installation. The two guide icon channels take no arguments. `tanks:field-icons` belongs to `data`. Keep `tanks:setup-icons` under `network` because it can request missing equipment and perk icons from WG. Keep installation paths and image data out of diagnostics.
 
 Run the diagnostic tests after [setting up the project](development.md#getting-started).
 

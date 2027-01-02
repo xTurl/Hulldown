@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { romanTier } from '../../../shared/utils/vehicles';
 import { computed } from 'vue';
 import type { EconomyBand } from '../../../shared/types/economy';
 import { number, signed } from '../../utils/format';
@@ -8,7 +9,7 @@ const props = defineProps<{ bands: EconomyBand[]; group: 'distribution' | 'tiers
 const count = computed(() => props.group === 'distribution');
 const maximum = computed(() => Math.max(1, ...props.bands.map(b => count.value ? b.battles : Math.abs(b.average))));
 function range(n: number) {
-  if (props.group === 'tiers') return n ? String(n) : '?';
+  if (props.group === 'tiers') return n ? romanTier(n) : '?';
   if (count.value && n === -100000) return '< ' + number(-75000);
   if (n === (count.value ? 100000 : 5000)) return '≥ ' + number(n);
   return number(n) + ' … ' + number(n + (count.value ? 24999 : 999));

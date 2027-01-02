@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
 import { mapLabel } from '../i18n';
 import { computed, watch } from 'vue';
 import { isReport } from '../../shared/utils/training';
@@ -29,7 +30,7 @@ watch(ready, () => {
     <div class="coach-availability space-y-4">
       <div v-if="battle" aria-live="polite">
         <h4 class="font-bold">
-          {{ battle.tankName }} · {{ mapLabel(battle.mapName) }} · {{ date.format(battle.playedAt) }} {{ clock.format(battle.playedAt) }}
+          <TankLabel :image-key="battle.tankKey" :tank-id="battle.tankId" :tier="battle.tankTier" :name="battle.tankName" /> · {{ mapLabel(battle.mapName) }} · {{ date.format(battle.playedAt) }} {{ clock.format(battle.playedAt) }}
         </h4>
         <p v-if="ready">{{ $t('The full report is here. Coach can now review this battle.') }}</p>
         <p v-else>{{ $t(battleCoachHint(battle, scan.lastScan || Date.now())) }}</p>

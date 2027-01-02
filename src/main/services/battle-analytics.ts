@@ -32,7 +32,7 @@ export function getRecentBattlesByTank(accountId: number, limit: number, region?
   return getDb().prepare(`
     WITH recent AS (
       SELECT * FROM battles
-      WHERE account_id = ? AND ${REGION_MATCH} AND result != 'incomplete' AND bonus_type = 1
+      WHERE account_id = ? AND ${REGION_MATCH} AND result != 'incomplete' AND bonus_type = 1 AND vehicle_count = 1
       ORDER BY played_at DESC, id DESC LIMIT ?
     )
     SELECT tank_key as tankKey, MAX(tank_id) as tankId, MIN(tank_id) IS NOT MAX(tank_id) AS ambiguous,
@@ -103,6 +103,7 @@ export function getReplayTankStats(
            ROUND(AVG(damage), 0) as avgDamage,
            ROUND(AVG(kills), 2) as avgKills,
            ROUND(AVG(assist), 0) as avgAssist,
+           ROUND(AVG(spotted), 2) as avgSpots,
            ROUND(AVG(damage_blocked), 0) as avgBlocked,
            SUM(net_credits) as netCredits,
            MAX(mark_of_mastery) as bestMastery, ${STUN_SAMPLE}

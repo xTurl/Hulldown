@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TankSelect from './TankSelect.vue';
 import { COACH_PERIODS, coachLabels, coachPeriod } from '../../shared/utils/periods';
 import { locale, language, noun, tr } from '../i18n';
 import { computed, ref, shallowRef, watch } from 'vue';
@@ -80,6 +81,11 @@ const preview = computed(() => result.value && plan.value && inputs.value && pla
 const scale = computed(
   () => Math.max(target.value, result.value?.projected ?? 0, plan.value?.current ?? 0) * 1.08,
 );
+const tankOptions = computed(() => data.value?.tanks.map(t => ({
+  key: t.key, name: t.name, disabled: !canSimulate(t, mode.value),
+  note: !t.totals.battles ? tr('No reports') : !canSimulate(t, mode.value) ? tr('No match')
+    : wnx.value ? (t.wnxTotals ?? t.totals).battles : t.totals.battles,
+})) ?? []);
 const missing = computed(() => data.value?.tanks.filter((t) => t.totals.battles && !canSimulate(t, mode.value)));
 const owner = computed(() => [config.config?.accountId, config.config?.region].join('/'));
 
@@ -213,8 +219,8 @@ function train() {
     title: 'Find another angle',
     instruction: 'When your lane goes quiet, look for a second angle with cover before moving.',
     scenario: language.value === 'pl'
-      ? `${tr(coachLabels[period.value])} · ${tr(scope)} · ${model.rated} ocenionych · ${number(model.current)} ${mode.value}. ` +
-        `Cel ${number(target.value)} ${mode.value} po ${model.rated + model.next} bitwach zakłada średnio ${number(goal.damage)} uszkodzeń. ` +
+      ? `${tr(coachLabels[period.value])} · ${tr(scope)} · ${tr('Rated battles · {0}', model.rated)} · ${number(model.current)} ${mode.value}. ` +
+        `Cel ${number(target.value)} ${mode.value} po ${model.rated + model.next} ${model.rated + model.next === 1 ? 'bitwie' : 'bitwach'} zakłada średnio ${number(goal.damage)} uszkodzeń. ` +
         `${model.next ? 'Kolejne bitwy' : 'Wcześniejsze bitwy'} (${model.n}) · zniszczenia ${a.kills}, wykrycia ${a.spotted}, ` +
         `${extra}. Zaliczenie treningu nie gwarantuje tej średniej ani oceny.`
       : `${coachLabels[period.value]} · ${scope} · ${model.rated} rated · ${number(model.current)} ${mode.value}. Reaching ${number(target.value)} ${mode.value} over ${count(model.rated + model.next, 'battle')} ` +
@@ -237,13 +243,8 @@ function train() {
           </option>
         </select>
         <template v-if="plan && data">
-          <select v-model="key" :aria-label="$t('Tank to change')" class="field vehicle">
-            <option v-for="t of data.tanks" :key="t.key" :value="t.key" :disabled="!canSimulate(t, mode)">
-              {{ t.name }} ·
-              {{ !t.totals.battles ? $t('No reports') : !canSimulate(t, mode) ? $t('No match')
-                : wnx ? (t.wnxTotals ?? t.totals).battles : t.totals.battles }}
-            </option>
-          </select>
+          <TankSelect :model-value="key" :tanks="tankOptions" :aria-label="$t('Tank to change')" class="vehicle"
+            @update:model-value="key = String($event)" />
           <select v-model="all" :aria-label="$t('Rating scope')" class="field">
             <option :value="false">{{ $t('This tank only') }}</option>
             <option :value="true">{{ $t('All rated tanks') }}</option>
@@ -330,7 +331,7 @@ function train() {
                 <i class="target" :style="{ left: (target / scale) * 100 + '%' }" />
               </div>
               <div class="spread note">
-                <span>{{ plan.rated }} {{ $t('rated') }} {{ next ? '+ ' + next + $t(' new') : $t('· revised') }}</span>
+                <span>{{ $t('Rated battles · {0}', plan.rated) }} {{ next ? '+ ' + next + $t(' new') : $t('· revised') }}</span>
                 <b class="text-gold">{{
                   result.projected >= target
                     ? $t('Target met in simulation')
@@ -451,7 +452,7 @@ function train() {
       <div class="sources note">
         <span
           >{{ count(plan.total, 'Random Battle') }} · {{ count(plan.full, 'full report') }} ·
-          {{ plan.rated }} {{ $t('rated') }} <span v-if="plan.full < plan.total">
+          {{ $t('Rated battles · {0}', plan.rated) }} <span v-if="plan.full < plan.total">
             {{ $t('· Counters and pending results excluded') }}</span
           ></span
         >

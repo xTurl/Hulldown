@@ -39,6 +39,27 @@ afterEach(() => {
 });
 
 describe('local coach', () => {
+  it('judges light tanks by damage plus assistance in battle, tank and weekly comparisons', () => {
+    const high = battle({ tankType: 'lightTank', damage: 832, assist: 7715, playedAt: start });
+    const low = battle({ tankType: 'lightTank', damage: 1605, assist: 3346, playedAt: previous });
+    const baseline = Array(5).fill(low), current = Array(5).fill(high);
+    vi.mocked(repo.getPreviousReports).mockReturnValue(baseline);
+    vi.mocked(repo.getBattleByArenaId).mockReturnValue(high);
+    const report = getLocalBattleDebrief(7, '42');
+    expect(report.wentWell).toContain(report.comparison);
+    expect(report.comparison).toContain('combined damage and assistance');
+    vi.mocked(repo.getPreviousReports).mockReturnValue(current);
+    vi.mocked(repo.getBattleByArenaId).mockReturnValue(low);
+    const reverse = getLocalBattleDebrief(7, '42');
+    expect(reverse.wentWrong).toContain(reverse.comparison);
+    vi.mocked(repo.getPreviousReports).mockReturnValue([...current, ...baseline]);
+    expect(getLocalTankTips(7, 77)?.strengths[0]).toContain('Highest assistance');
+    vi.mocked(repo.getBattlesInWindow).mockReturnValue([...current, ...baseline]);
+    const weekly = getLocalWeeklyReport(7, now)?.focusTanks[0];
+    expect(weekly?.tankKey).toBe(high.tankKey);
+    expect(weekly?.reason).toContain('assistance');
+  });
+
   it('shows a garage comparison without inventing a position, and acts on verified shooting totals', () => {
     vi.mocked(repo.getPreviousReports).mockReturnValue(Array(5).fill(battle({ damage: 1900 })));
     vi.mocked(repo.getBattleByArenaId).mockReturnValue(battle({ source: 'report', shots: 7, hits: 6, pens: 6 }));
@@ -206,7 +227,7 @@ describe('local coach', () => {
     vi.mocked(repo.getPreviousReports).mockReturnValue(Array(5).fill(battle({ damage: 1900 })));
     const debrief = getLocalBattleDebrief(7, '42');
     expect(repo.getBattleByArenaId).toHaveBeenCalledWith(7, '42', undefined);
-    expect(repo.getPreviousReports).toHaveBeenCalledWith(7, 'P1', today, 30, undefined, undefined);
+    expect(repo.getPreviousReports).toHaveBeenCalledWith(7, 'P1', today, 30, 'Standard', undefined);
     expect(debrief.wentWrong.join(' ')).toContain('-400 damage');
     expect(debrief.wentWrong.join(' ')).toContain('1 of 7');
     expect(debrief.tips[0]).toContain('penetration marker');

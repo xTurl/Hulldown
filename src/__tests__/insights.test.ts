@@ -19,6 +19,16 @@ function run(rows: Sample[], prior = games(12, {}, first - DAY), session = true)
 }
 
 describe('evidence and recommendation strength', () => {
+  it('does not prescribe a damage drill for a scout whose additional assistance offset the drop', () => {
+    const prior = games(10, { tankType: 'lightTank' }, first - DAY);
+    const current = games(6, { tankType: 'lightTank', damage: 1200, assist: 1900 });
+    const findings = run(current, prior, false);
+    expect(findings.find(f => f.kind === 'damage')).toMatchObject({
+      canTrain: false, title: 'More assistance offset lower damage',
+    });
+    expect(findings.some(f => f.kind === 'assist' && f.canTrain)).toBe(true);
+  });
+
   it('selects the timeline after filtering tank and mode, independently of the session chart limit', () => {
     const assisting = games(9, { assist: 719 });
     const other = games(27, { tankKey: 'other', battleType: 'Encounter' }, first + 2 * DAY);

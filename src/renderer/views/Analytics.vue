@@ -10,7 +10,7 @@ import type { ReplayMapStat, SessionSummary, ProgressSnapshot } from '../../shar
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { dayOptions } from '../../shared/utils/periods';
 import { DAY, MINUTE } from '../../shared/utils/time';
-import { fixed, wnxDescription, clock, date, number, signed } from '../utils/format';
+import { wn8Label, fixed, wnxDescription, clock, date, number, signed } from '../utils/format';
 import TrendBars, { type TrendBar } from '../components/TrendBars.vue';
 import CareerTrend from '../components/CareerTrend.vue';
 import Icon from '../components/Icon.vue';
@@ -109,6 +109,7 @@ const sessionBars = computed<TrendBar[]>(() =>
       const value = s.battles ? (s[sessionMetric.value] ?? null) : null;
       const amount = value == null ? null : Math.round(value * 10) / 10;
       const label = sessionMetric.value === 'wnx' ? wnxCaption(amount, s.wnxEstimated, s.wnxFallback)
+        : sessionMetric.value === 'wn8' && amount != null ? wn8Label(amount, s.wn8Estimated)
         : amount == null ? tr('No data') : number(amount) + (sessionMetric.value === 'winRate' ? '%' : '');
       return {
         id: String(s.startedAt),
@@ -151,6 +152,7 @@ const filteredMaps = computed(() =>
         mapLabel(a.mapName).localeCompare(mapLabel(b.mapName), locale.value),
     ),
 );
+const smallMaps = computed(() => filteredMaps.value.filter(m => m.battles < 10).length);
 const mapMax = computed(() => barScale(sort.value, filteredMaps.value.map((m) => m[sort.value] ?? 0)));
 const mapValue = (m: ReplayMapStat, key: MapSort) =>
   key === 'winRate' ? fixed(m.winRate, 1) + '%' : number(m[key]!);
@@ -224,7 +226,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       <div v-if="recent?.battles" class="tools note mb-3">
         <b class="text-fg">{{ $t('Local replays') }} · {{ number(recent.battles) }} {{ $noun(recent.battles, 'battle') }}</b>
         <strong v-if="recent.wn8 != null" class="rating" :style="{ '--rating': getWn8Color(recent.wn8) }">
-          {{ number(recent.wn8) }} WN8 <template v-if="recent.rated !== recent.battles">· {{ ratedBattles(recent.rated, recent.battles) }}</template>
+          {{ wn8Label(recent.wn8, recent.wn8Estimated) }} WN8 <template v-if="recent.rated !== recent.battles">· {{ ratedBattles(recent.rated, recent.battles) }}</template>
         </strong>
         <strong><WnxValue :value="recent.wnx" :fallback="recent.wnxFallback" :estimated="recent.wnxEstimated" /> WNX
           <template v-if="recent.wnxRated !== recent.battles">· {{ ratedBattles(recent.wnxRated, recent.battles) }}</template>
@@ -259,7 +261,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       </div>
       <p class="note mb-2">
         {{ $t('Select a bar or row to review all starts. Stripes mark missing reports. Credits use full reports only.') }}
-        <template v-if="sessions.some(s => s.wnxEstimated)"> ≈ {{ $t('This WNX includes results estimated from counters.') }}</template>
+        <template v-if="sessions.some(s => s.wn8Estimated || s.wnxEstimated)"> ≈ {{ $t('Rating includes results estimated from counters.') }}</template>
         <template v-if="sessions.some(s => s.wnxFallback)"> * {{ $t('Tomato.gg fallback') }}</template>
       </p>
       <div class="overflow-x-auto">
@@ -308,7 +310,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
               <td>{{ s.battles ? number(s.avgDamage) : '—' }}</td>
               <td :title="ratedBattles(s.rated, s.total)">
                 <span v-if="s.wn8 != null" class="rating" :style="{ '--rating': getWn8Color(s.wn8) }">{{
-                  number(s.wn8)
+                  wn8Label(s.wn8, s.wn8Estimated)
                 }}</span
                 ><span v-else>—</span>
                 <small v-if="s.rated !== s.battles" class="block dim">{{ ratedBattles(s.rated, s.total) }}</small>
@@ -349,6 +351,10 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
             ? $t('Win rate bars use a fixed scale from 0 to 100%.')
             : $t('Bars compare “{0}” with the highest visible value.', $t(mapColumns[sort])) }}
           {{ $t('Select a map to review its battles.') }}
+          <span v-if="smallMaps" class="block">
+            {{ $t('Maps with fewer than 10 reports · {0} of {1}.', smallMaps, filteredMaps.length) }}
+            {{ $t('With fewer than 10 battles, changing one loss to a win shifts the win rate by over 10 percentage points.') }}
+          </span>
         </p>
         <div class="overflow-x-auto">
           <table class="data-table linked">
@@ -362,7 +368,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
                   :aria-sort="sort === key ? (ascending ? 'ascending' : 'descending') : 'none'"
                 >
                   <button @click="sortBy(key)">
-                    {{ $t(label) }}{{ sort === key ? (ascending ? ' ↑' : ' ↓') : '' }}
+                    {{ $t(label) }} <Icon v-if="sort === key" name="down" class="size-4" :class="{ 'rotate-180': ascending }" />
                   </button>
                 </th>
                 <th />

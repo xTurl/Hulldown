@@ -1,5 +1,5 @@
 import type { BattleMap, MapPoint, TimedPoint, VehicleContact, VehicleHealth, VehiclePoint } from '../types/battle-map';
-import { sectorOf } from './firing-position';
+import { facesPlayer, sectorOf } from './firing-position';
 
 function atOrBefore(samples: { time: number }[], time: number) {
   let lo = 0, hi = samples.length;
@@ -132,15 +132,16 @@ export function contactsAt({ contacts, size }: BattleMap, time: number) {
   });
 }
 
-// Sectors to check, not lines of sight. Ignore close vehicles where even a
-// small difference in sampling times can swing the bearing considerably.
+// A direct-fire check belongs to one detailed sighting and one player position.
+// Never carry it around a corner while the enemy marker is still visible.
 export function separatedContacts(player: MapPoint, contacts: ReturnType<typeof contactsAt>, size: number) {
-  const distant = contacts.filter(p => Math.hypot(p.x - player.x, p.y - player.y) * size >= 40);
+  const threats = contacts.filter(p => p.minimapUntil == null && p.crossfireAt &&
+    Math.hypot(p.crossfireAt.x - player.x, p.crossfireAt.y - player.y) * size <= 3 && facesPlayer(p, player, size));
   const angle = (p: MapPoint) => Math.atan2(p.y - player.y, p.x - player.x);
   let largest = Math.PI / 3;
   let pair: [string, string] | undefined;
-  for (const [i, a] of distant.entries()) {
-    for (const b of distant.slice(i + 1)) {
+  for (const [i, a] of threats.entries()) {
+    for (const b of threats.slice(i + 1)) {
       const diff = Math.abs(angle(a) - angle(b));
       const delta = Math.min(diff, 2 * Math.PI - diff);
       if (delta >= largest && a.sector !== b.sector) {

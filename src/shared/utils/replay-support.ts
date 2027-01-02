@@ -28,13 +28,19 @@ export interface SupportReview {
 
 export interface SupportChange extends SupportReview {
   advanced: boolean;
+  returning: boolean;
   ally: string;
   fallback?: string;
 }
 
 interface Frame extends TacticalFrame { isolated: boolean }
 type Ally = Frame['group']['vehicles'][number];
-type Decision = { time: number; maneuver?: Maneuver };
+export interface Decision {
+  time: number;
+  maneuver?: Maneuver;
+  alone: boolean;
+  exchange?: { dealt: number; lost: number };
+}
 type SupportDecision = Decision & { support: SupportChange };
 type FlankDecision = Decision & { flank: FlankChange };
 
@@ -46,12 +52,16 @@ function formationAt(map: BattleMap, part: BattleMap['route'][number], time: num
   return { time, player, group, isolated };
 }
 
+export const decisionSeconds = 15;
+
 // A recent sighting can rule out a direction without establishing a live threat.
-export function maneuverAt({ player, group, enemies, recent }: TacticalFrame, size: number): Maneuver | undefined {
+export function maneuverAt({ player, group, enemies, recent, time }: TacticalFrame, { size, allies }: BattleMap): Maneuver | undefined {
   const risks = [...enemies, ...recent];
   const candidates = group.vehicles.filter(v => v.distance! >= Math.max(60, size * .08) && v.distance! <= 300 && v.sector !== sectorOf(player))
     .sort((a, b) => a.distance! - b.distance!);
   for (const ally of candidates) {
+    const track = allies?.[ally.index];
+    if (!track || Math.min(track.destroyedAt ?? Infinity, track.inactiveAt ?? Infinity) <= time + decisionSeconds) continue;
     const blocked = risks.some(enemy => {
       if (enemy.sector === ally.sector || distance(enemy, ally) * size <= supportRadius) return true;
       const dot = (enemy.x - player.x) * (ally.x - player.x) + (enemy.y - player.y) * (ally.y - player.y);
@@ -59,6 +69,26 @@ export function maneuverAt({ player, group, enemies, recent }: TacticalFrame, si
     });
     if (!blocked) return { x: ally.x, y: ally.y, sector: ally.sector, letter: ally.letter, metres: Math.round(ally.distance!) };
   }
+}
+
+// Count only verified damage from shots fired in the window. It may be
+// incomplete, so only use it when it already exceeds all recorded HP losses.
+function favorableExchange(map: BattleMap, time: number) {
+  const end = time + decisionSeconds;
+  if (!map.events || map.partial || !map.health || !map.shotsVerified ||
+      !map.route.some(part => part[0].time <= time && part.at(-1)!.time >= end)) return;
+  const lost = map.events.losses.reduce((sum, h) => h.time >= time && h.time <= end ? sum + h.lost : sum, 0);
+  if (!lost) return;
+  const dealt = map.events.shots.reduce((sum, s) => s.time >= time && s.time <= end ? sum + (s.target?.dealt ?? 0) : sum, 0);
+  if (dealt > lost) return { dealt, lost };
+}
+
+function decisionAt(map: BattleMap, frame: TacticalFrame, returning = false): Decision {
+  const { time, group } = frame;
+  const alone = group.alive === 0;
+  const exchange = favorableExchange(map, time);
+  const maneuver = alone || exchange || returning ? undefined : maneuverAt(frame, map);
+  return { time, alone, exchange, maneuver };
 }
 
 // Compare how much each vehicle widened the gap. Average the two orders
@@ -145,18 +175,24 @@ function supportDecisions(map: BattleMap, frames: Frame[], part: BattleMap['rout
     const retreat = losses.some(l => l.cause === 'retreat');
     let decision: typeof decisions[number] | undefined;
     for (let j = start; j <= Math.min(i, start + 30); j++) {
+      // Keep the 150 m count literal. Confirm a wider gap at the decision
+      // or over the next six seconds, including threats seen later in the drive.
+      if (!frames.slice(j, Math.min(i, j + 6) + 1).some(f => !f.group.alive || (f.group.nearest?.distance ?? 0) >= supportRadius + 30)) continue;
       const { player, time, enemies } = frames[j];
       const threat = enemies.filter(e => distance(player, e) * map.size <= 250)
         .sort((a, b) => distance(player, a) - distance(player, b))[0]?.sector;
       if (j !== start && !threat) continue;
-      const hit = map.incoming.find(h => h.time >= time + 3 && h.time <= time + 15 &&
+      const hit = map.incoming.find(h => h.time >= time + 3 && h.time <= time + decisionSeconds &&
         h.time < frames[i].time + 1 && h.time <= part.at(-1)!.time && formationAt(map, part, h.time).isolated);
       const score = hit ? 3 : threat ? 2 : advanced || retreat ? 1 : 0;
       if (score) {
-        const maneuver = maneuverAt(frames[j], map.size);
-        decision = { time, score, maneuver, support: {
+        const spawn = map.route[0][0];
+        const prior = frames[Math.max(before, j - 10)].player;
+        const returning = (distance(prior, spawn) - distance(player, spawn)) * map.size >= 25;
+        const context = decisionAt(map, frames[j], returning);
+        decision = { ...context, score, support: {
           together: earlier.time, count: earlier.group.nearby, changedAt: frames[start].time, remaining: 0,
-          losses, ally: earlier.group.nearest!.name, advanced, threat, hit, fallback: maneuver?.sector,
+          losses, ally: earlier.group.nearest!.name, advanced, returning, threat, hit, fallback: context.maneuver?.sector,
         } };
       }
       if (threat || hit) break;
@@ -205,7 +241,7 @@ export function tacticalDecisions(map: BattleMap, axis: FlankAxis, tracks = enem
     }
     for (const change of flankChanges(frames, axis)) {
       const frame = frames[change.time - frames[0].time];
-      flanks.push({ ...change, maneuver: maneuverAt(frame, map.size) });
+      flanks.push({ ...change, ...decisionAt(map, frame) });
     }
   }
   const support = local.sort((a, b) => b.score - a.score)[0];

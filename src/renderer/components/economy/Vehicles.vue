@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { romanTier } from '../../../shared/utils/vehicles';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { EconomyQuery, EconomyTank } from '../../../shared/types/economy';
 import { tankTypeIcon, TANK_TYPE_LABELS } from '../../utils/tankDisplay';
 import { number } from '../../utils/format';
 import Icon from '../Icon.vue';
+import TankThumbnail from '../TankThumbnail.vue';
+import TankTier from '../TankTier.vue';
 import WnxValue from '../WnxValue.vue';
 import { color, formatted, minimumRankingBattles, netMetrics, rankVehicles, value, vehicleMetrics, type Metric } from './metrics';
 
@@ -100,15 +103,19 @@ function revealHeader(event: FocusEvent) {
         </tr>
         <tr v-for="t in group.rows" :key="t.key">
           <td>
-            <select v-if="t.reportGroups" class="field group-picker" :aria-label="t.name" @change="openGroup">
-              <option value="">{{ t.tier ?? '—' }} {{ t.name }}</option>
-              <option v-for="(part, i) of t.reportGroups" :key="part.key" :value="part.key">
-                {{ $t('Report group {0}', i + 1) }} · {{ number(part.battles) }} {{ $noun(part.battles, 'battle') }}
-              </option>
-            </select>
+            <div v-if="t.reportGroups" class="group">
+              <TankThumbnail :image-key="t.key" :type="t.type" />
+              <select class="field group-picker" :aria-label="t.name" @change="openGroup">
+                <option value="">{{ romanTier(t.tier) }} {{ t.name }}</option>
+                <option v-for="(part, i) of t.reportGroups" :key="part.key" :value="part.key">
+                  {{ $t('Report group {0}', i + 1) }} · {{ number(part.battles) }} {{ $noun(part.battles, 'battle') }}
+                </option>
+              </select>
+            </div>
             <router-link v-else :to="battleLink(t.key)">
+              <TankThumbnail :image-key="t.key" :type="t.type" />
               <img v-if="tankTypeIcon(t.type, t.premium)" :src="tankTypeIcon(t.type, t.premium)" width="24" height="24" :alt="$t(TANK_TYPE_LABELS[t.type!])" />
-              <span class="dim">{{ t.tier ?? '—' }}</span>{{ t.name }}<Icon name="chev" />
+              <TankTier :tier="t.tier" :image-key="t.key" :tank-id="t.tankId" />{{ t.name }}<Icon name="chev" />
             </router-link>
             <div v-if="group.ranked" class="compare" :style="{ width: 90 * Math.abs(value(t, sorting) ?? 0) / max + '%' }"
               :class="netMetrics.includes(sorting) ? color(value(t, sorting)) : ''" />
@@ -131,7 +138,7 @@ function revealHeader(event: FocusEvent) {
 <style scoped>
 summary { cursor: pointer; color: var(--gold); padding-left: 0 }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 12px }
-label, a { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer }
+label, a, .group { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer }
 input { accent-color: var(--gold) }
 a { font-weight: 700 }
 a:hover { color: var(--gold) }

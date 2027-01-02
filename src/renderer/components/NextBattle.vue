@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import TankLabel from './TankLabel.vue';
+import TankTier from './TankTier.vue';
 import Icon from './Icon.vue';
+import TankThumbnail from './TankThumbnail.vue';
 import { earlyExit } from '../../shared/utils/training';
 import { computed, ref, onDeactivated } from 'vue';
 import type { BattleRecord, SessionReview } from '../../shared/types';
@@ -114,7 +117,7 @@ onDeactivated(() => {
     </section>
     <section v-else-if="drill" class="lesson">
       <h3 class="metric-label truncate" :title="drill.goal.name">
-        {{ trainable ? $t('Next battle') : $t('Observation') }} · {{ drill.goal.name }}
+        {{ trainable ? $t('Next battle') : $t('Observation') }} · <TankLabel :image-key="drill.goal.key" :name="drill.goal.name" />
       </h3>
       <h4 class="display">{{ $t(title) }}</h4>
       <p v-if="!monitor || !trainable" class="dim" :class="{ explanation: trainable }">{{ $t(drill.reason) }}</p>
@@ -151,8 +154,10 @@ onDeactivated(() => {
       <h3 class="section-title">{{ $t('Damage per tank') }}</h3>
       <p class="note my-1">{{ $t('Full reports / prior average (up to 30)') }}</p>
       <button class="tank" v-for="t in recent" :key="t.key" @click="$emit('select', t.key)">
-        <span class="truncate">{{ t.name }}</span
-        ><small class="dim">×{{ t.recent.battles }}</small>
+        <TankThumbnail :image-key="t.key" />
+        <TankTier :image-key="t.key" :tier="review.tanks.find(tank => tank.key === t.key)?.tier" />
+        <span class="truncate" :title="t.name">{{ t.name }}</span>
+        <small class="dim">×{{ t.recent.battles }}</small>
         <b class="ml-auto"
           >{{ number(t.recent.avgDamage) }}
           <span class="dim">/ {{ t.baseline.battles ? number(t.baseline.avgDamage) : '—' }}</span></b

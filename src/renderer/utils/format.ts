@@ -28,6 +28,9 @@ export function parseLabAverage(text: string) {
   return /^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(value) ? Number(value.replace(',', '.')) : NaN;
 }
 export const number = (n: number) => n.toLocaleString(locale.value);
+export function wn8Label(value?: number | null, estimated = false) {
+  return value == null ? '—' : (estimated ? '≈' : '') + number(value);
+}
 export const signed = (n: number) => n.toLocaleString(locale.value, { signDisplay: 'exceptZero' });
 export const clock = dateFormatter({ hour: '2-digit', minute: '2-digit' });
 export const date = dateFormatter({ day: 'numeric', month: 'short', year: 'numeric' });

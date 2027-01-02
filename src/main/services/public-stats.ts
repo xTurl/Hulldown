@@ -26,7 +26,7 @@ export async function readPlayerInfo(config: AppConfig, force: boolean) {
   const verify = wgData.beginWgRead(config.accountId, config.region);
   const cached = cacheService.getPlayerInfo();
   const player = cached?.data;
-  if (!force && cached && player?.accountId === config.accountId && Date.now() - cached.updatedAt < HOUR) {
+  if (!force && cached && player?.accountId === config.accountId && player.region === config.region && Date.now() - cached.updatedAt < HOUR) {
     diag('network','player-cache','ok',{ageSec:Math.floor((Date.now()-cached.updatedAt)/1000)});
     await Promise.all([prepareReplayRatings(config), refreshWnx()]);
     verify();
@@ -38,12 +38,12 @@ export async function readPlayerInfo(config: AppConfig, force: boolean) {
       wnxFallback: previous?.wnxFallback, wnxUpdatedAt: wnxUpdatedAt() };
   }
 
-  // Fetch all three data sources in parallel.
   // The account and vehicle endpoints advance independently. A fresh account
   // request must not be paired with the previous hour's vehicle cache.
-  const [playerInfo, { tankStats, fetchedAt, partial }] = await Promise.all([
+  const [playerInfo, { tankStats, fetchedAt, partial }, wtr] = await Promise.all([
     wgService.getPlayerInfo(config.accountId, wgData.WG_API_KEY, config.region),
     ratedTankData(config, force, true),
+    wgService.getPlayerWtr(config.accountId, wgData.WG_API_KEY, config.region).catch(() => undefined),
   ]);
   verify();
   const stats = playerInfo.statistics.all;
@@ -51,6 +51,8 @@ export async function readPlayerInfo(config: AppConfig, force: boolean) {
   const wn8 = overall.wn8;
   const result: PlayerInfo = {
     accountId: playerInfo.account_id,
+    region: config.region,
+    wtr, personalRating: playerInfo.global_rating,
     username: playerInfo.nickname,
     createdAt: playerInfo.created_at,
     lastBattle: playerInfo.last_battle_time,

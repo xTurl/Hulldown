@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import NationFlag from '../components/NationFlag.vue';
+import { romanTier } from '../../shared/utils/vehicles';
 import { computed, onMounted, watch } from 'vue';
 import { uiEvent } from '../diagnostics';
 import { useRoute, useRouter } from 'vue-router';
 import type { Tank } from '../../shared/types';
 import TankPicker from '../components/TankPicker.vue';
+import TankThumbnail from '../components/TankThumbnail.vue';
 import TankMetrics from '../components/TankMetrics.vue';
 import { useTanksStore } from '../stores/tanks';
 import { TANK_TYPE_LABELS, tankTypeIcon } from '../utils/tankDisplay';
@@ -74,10 +77,11 @@ onMounted(() => {
         <p v-if="!suggestions.length">{{ $t('Play another tank to compare your results.') }}</p>
         <div class="suggestion-list">
           <button v-for="tank of suggestions" :key="tank.tankId" @click="select(tank)">
+            <TankThumbnail :image-key="tank.imageKey" :tank-id="tank.tankId" :type="tank.type" />
             <img v-if="tankTypeIcon(tank.type)" :src="tankTypeIcon(tank.type, tank.isPremium)" alt="" />
             <span>
               <strong>{{ tank.name }}</strong>
-              <small>{{ $t('Tier') }} {{ tank.tier || '—' }} · {{ $t(TANK_TYPE_LABELS[tank.type] ?? tank.type) }}</small>
+              <small><NationFlag :nation="tank.nation" /> {{ romanTier(tank.tier) }} · {{ $t(TANK_TYPE_LABELS[tank.type] ?? tank.type) }}</small>
             </span>
             <span class="sample">
               <strong v-if="tank.hasExpectedValues" class="rating" :style="{ '--rating': getWn8Color(tank.wn8) }">{{ formatMetric('wn8', tank.wn8) }}</strong>
@@ -100,9 +104,11 @@ onMounted(() => {
 .suggestions { border-top: 1px solid var(--line); padding-top: 1rem; }
 h3 { font: 800 1.4rem var(--display); text-transform: uppercase; margin-bottom: .6rem; }
 .suggestion-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; }
-.suggestion-list button { display: flex; align-items: center; gap: .75rem; text-align: left; padding: 1rem .75rem; border-bottom: 1px solid var(--line); }
+.suggestion-list button { display: flex; align-items: center; gap: .5rem; text-align: left; padding: .8rem .5rem; border-bottom: 1px solid var(--line); }
 .suggestion-list button:hover { background: var(--sub); color: var(--gold); }
-.suggestion-list img { width: 30px; height: 30px; object-fit: contain; }
+.suggestion-list img { width: 22px; height: 22px; flex: none; object-fit: contain; }
+.suggestion-list .thumbnail { width: 72px; height: 45px; }
+.suggestion-list strong { overflow-wrap: anywhere; }
 .sample { margin-left: auto; }
 .sample, .sample + span { text-align: right; min-width: 3.75rem; }
 small { display: block; color: var(--muted); font-size: .82rem; }
@@ -110,4 +116,5 @@ small { display: block; color: var(--muted); font-size: .82rem; }
   .pickers { gap: .5rem; }
   .suggestion-list { grid-template-columns: 1fr; }
 }
+@media (max-width: 420px) { .suggestion-list .thumbnail { display: none; } }
 </style>

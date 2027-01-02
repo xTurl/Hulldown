@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import TankThumbnail from './TankThumbnail.vue';
+import TankTier from './TankTier.vue';
+import TankLabel from './TankLabel.vue';
 import { computed, onDeactivated, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWgAccount } from '../stores/wgAccount';
@@ -71,7 +74,8 @@ const states = { ACTIVE: 'Active', INACTIVE: 'Available in game', USED: 'Used' }
       <button v-if="best" @click="report(best)">
         <span>
           <span class="metric-label">{{ $t('Highest average profit per battle') }} · {{ $t('30 days') }}</span>
-          <strong>{{ best.name }} <b class="positive">{{ $t('{0} net per battle', signed(Math.round(best.net / best.battles))) }}</b></strong>
+          <strong><TankLabel :image-key="best.key" :tank-id="best.tankId" :name="best.name" />
+            <b class="positive">{{ $t('{0} net per battle', signed(Math.round(best.net / best.battles))) }}</b></strong>
           <span class="note">{{ number(best.battles) }} {{ $noun(best.battles, 'battle') }} · {{ $t('Minimum 5 full Random Battle reports') }}</span>
         </span>
         <Icon name="chev" />
@@ -113,7 +117,10 @@ const states = { ACTIVE: 'Active', INACTIVE: 'Available in game', USED: 'Used' }
           <ul class="garage">
             <li v-for="tank in results" :key="tank.key">
               <button class="garage-row" @click="report(tank)">
-                <strong>{{ tank.name }}</strong>
+                <strong class="vehicle">
+              <TankThumbnail :image-key="tank.key" :tank-id="tank.tankId" />
+              <TankTier :image-key="tank.key" :tank-id="tank.tankId" /> {{ tank.name }}
+            </strong>
                 <span class="note count">{{ number(tank.battles) }} <span class="unit">{{ $noun(tank.battles, 'battle') }}</span></span>
                 <span class="note"><span class="sr-only">{{ $t('Avg. per battle') }} </span>{{ signed(Math.round(tank.net / tank.battles)) }}</span>
                 <b :class="color(tank.net)"><span class="sr-only">{{ $t('30-day total') }} </span>{{ signed(tank.net) }}</b>
@@ -125,7 +132,9 @@ const states = { ACTIVE: 'Active', INACTIVE: 'Available in game', USED: 'Used' }
         <template v-if="withoutReports?.length">
           <p class="metric-label mt-4">{{ $t('No full reports in the last 30 days') }}</p>
           <ul class="garage">
-            <li v-for="tank in withoutReports" :key="tank.id"><span>{{ tank.name }}</span></li>
+            <li v-for="tank in withoutReports" :key="tank.id">
+              <strong class="vehicle"><TankThumbnail :tank-id="tank.id" /><TankTier :tank-id="tank.id" /> {{ tank.name }}</strong>
+            </li>
           </ul>
         </template>
       </template>
@@ -133,7 +142,10 @@ const states = { ACTIVE: 'Active', INACTIVE: 'Available in game', USED: 'Used' }
         <section v-if="bonus && goals.reservePicks.length" class="reserve-picks">
           <h4 class="eyebrow">{{ $t('Vehicles for a credit reserve') }}</h4>
           <button v-for="tank in goals.reservePicks" :key="tank.key" class="action" @click="report(tank)">
-            <strong>{{ tank.name }}</strong>
+            <strong class="vehicle">
+              <TankThumbnail :image-key="tank.key" :tank-id="tank.tankId" />
+              <TankTier :image-key="tank.key" :tank-id="tank.tankId" /> {{ tank.name }}
+            </strong>
             <span class="note">{{ number(tank.timed) }} {{ $noun(tank.timed, 'battle') }}</span>
             <b class="positive">{{ $t('{0} net per hour', signed(tank.hourly)) }}</b>
             <Icon name="chev" />
@@ -181,7 +193,8 @@ const states = { ACTIVE: 'Active', INACTIVE: 'Available in game', USED: 'Used' }
 .session-plan b { display: inline-block; margin-inline-start: 6px }
 .session-plan svg, .garage svg { color: var(--gold); flex-shrink: 0 }
 .garage li { border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
-.garage li > span { display: block; padding-block: 7px; color: var(--muted) }
+.vehicle { display: flex; gap: 6px; align-items: center; min-height: 42px; }
+@media (max-width: 510px) { .garage-row .thumbnail { display: none; } }
 .garage-row, .garage button.garage-row {
   display: grid; grid-template-columns: minmax(0, 1fr) 44px 120px 112px 16px;
   align-items: center; gap: 8px; width: 100%; text-align: right; font-variant-numeric: tabular-nums;

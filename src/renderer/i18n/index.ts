@@ -51,6 +51,7 @@ const forms = {
   'rated battle': ['ocenioną bitwę', 'ocenione bitwy', 'ocenionych bitew'],
   'Random Battle': ['bitwa losowa', 'bitwy losowe', 'bitew losowych'],
   battle: ['bitwa', 'bitwy', 'bitew'],
+  tank: ['czołg', 'czołgi', 'czołgów'],
   report: ['raport', 'raporty', 'raportów'],
   attempt: ['próba', 'próby', 'prób'],
   session: ['sesja', 'sesje', 'sesji'],

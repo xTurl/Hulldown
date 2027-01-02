@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convexCores, nearbyRock, rockCores, rockModels } from '../main/services/spatial/rocks';
+import { convexCores, nearbyRock, rockCores, coverModels, coverTest } from '../main/services/spatial/rocks';
 import type { Position } from '../main/services/spatial/analysis';
 
 function words(...values: number[]) {
@@ -40,17 +40,27 @@ function scene(name = 'Test_Rock_01', active = 1) {
 
 describe('local rock references', () => {
   it('joins the instance, collider and path without treating other models as rocks', () => {
-    const rock = rockModels(scene());
+    const rock = coverModels(scene());
     expect(rock).toHaveLength(1);
     expect(rock[0].path).toBe('content/Environment/Test/normal/lod0/Test_Rock_01.havok');
     expect(rock[0].transforms[0].slice(12)).toEqual([20, 1, -50, 1]);
-    expect(rockModels(scene('Test_Rocket_01'))).toEqual([]);
-    expect(rockModels(scene('Test_Rock_01', 0))).toEqual([]);
+    expect(coverModels(scene('Test_Rocket_01'))).toEqual([]);
+    expect(coverModels(scene('Test_Rock_01', 0))).toEqual([]);
     const newer = scene();
     newer.writeUInt32LE(9, 28);
-    expect(() => rockModels(newer)).toThrow();
-    expect(() => rockModels(scene().subarray(0, 130))).toThrow();
+    expect(() => coverModels(newer)).toThrow();
+    expect(() => coverModels(scene().subarray(0, 130))).toThrow();
     expect(() => rockCores(Buffer.alloc(10), bounds)).toThrow();
+  });
+  it('checks only the segment between vehicles against placed, rotated and scaled cover', () => {
+    expect(coverTest([])([0, 1, -48], [30, 1, -48])).toBeUndefined();
+    const models = coverModels(scene());
+    models[0].transforms = [[0, 0, 3, 0, 0, 1, 0, 0, -1, 0, 0, 0, 20, 1, -50, 1]];
+    const blocked = coverTest(models);
+    expect(blocked([0, 1, -48], [30, 1, -48])).toBe(true);
+    expect(blocked([0, 1, -50], [10, 1, -50])).toBe(false);
+    expect(blocked([0, 3, -50], [30, 3, -50])).toBe(false);
+    expect(blocked([22, 1, -60], [22, 1, -40])).toBe(false);
   });
   it('requires matching bounds and a point inside the hull, even for a recognised vector layout', () => {
     const vertices = [-1, 1].flatMap(x => [-1, 1].flatMap(y => [-1, 1].flatMap(z => [x, y, z])));
