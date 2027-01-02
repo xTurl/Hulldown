@@ -1,11 +1,24 @@
 [extend]
 useDefault = true
 
-# Two vehicle identifiers in replay test fixtures trigger generic-api-key.
-[[allowlists]]
+# Keep exceptions on this rule. Global path allowlists skip whole files in directory scans.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
 condition = "AND"
-paths = ['''^src/__tests__/(abandoned-backfill|session-review)\.test\.ts$''']
-regexes = ['''^uk-(GB158_Executor|GB123_GSOR_1006_v7)$''']
+paths = ['''^src/__tests__/abandoned-backfill\.test\.ts$''']
+regexes = ['''^uk-GB158_Executor$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^src/__tests__/field-icons\.test\.ts$''']
+regexes = ['''^poland-Pl01_Test$''']
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^src/__tests__/session-review\.test\.ts$''']
+regexes = ['''^usa-A168_XM_57$''', '''^uk-GB123_GSOR_1006_v7$''']
 
 [[rules]]
 id = "wargaming-app-id"

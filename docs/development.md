@@ -217,7 +217,7 @@ In the source repository, restrict the `production` environment to selected **ta
 
 After both builds pass, open **Actions**, select **Build & Release** for the intended tag and choose **Review deployments**. Inspect the commit, workflow changes and tested artifacts before approving `production`. Reject unexpected runs. Without approval the publish job cannot start.
 
-The [credential check](../.github/workflows/secret-scan.yml) scans the current tree and its history with Gitleaks, including a WG-specific rule. Only two exact test vehicle names and the historical first-commit finding have exceptions. The release waits for this check before it runs the makers. The publish job creates [GitHub attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) for the three packages and `SHA256SUMS`. Verify downloads against the [source repository and tag](../SECURITY.md#verify-a-download).
+The [credential check](../.github/workflows/secret-scan.yml) scans the current tree and its history with Gitleaks, including a WG-specific rule. Exceptions cover four exact vehicle identifiers in specific test files and the historical first-commit finding. The release waits for this check before it runs the makers. The publish job creates [GitHub attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) for the three packages and `SHA256SUMS`. Verify downloads against the [source repository and tag](../SECURITY.md#verify-a-download).
 
 ### Optional Windows Authenticode signing
 
