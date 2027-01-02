@@ -4,13 +4,15 @@ Hulldown is a free, [open-source](LICENSE) desktop companion for **World of Tank
 
 **[Download for Windows or Linux](https://github.com/xTurl/Hulldown-releases/releases/latest)** · [Try the demo](https://hulldown.app/#session) · [Player guide](docs/player-guide.md) · [Changelog](CHANGELOG.md)
 
-![Session review with 12 battles, 2,146 WN8 and 2,458 WNX. The Economy tab sits between Trends and Coach.](docs/images/session.png)
+![Session review with four tank cards, 12 battles, 2,146 WN8, 2,458 WNX and a coaching tip above the damage chart.](docs/images/session.png)
 
-*Sample session in [Hulldown 1.17.1](CHANGELOG.md#v1171). The Leopard 1 dealt 4,420 damage on Redshire. The white mark on the last bar shows its 30-battle average of 2,716.*
+*In this sample session, the Leopard 1 won all three of its battles. On Redshire it dealt 4,420 damage, well above the white line marking its previous 30-battle average of 2,716.*
 
 ## Installing and updating
 
-Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). [Verify the download](SECURITY.md#verify-a-download) before running it. The Windows installer for 1.17.1 is unsigned. Starting with 1.17.2, the release notes say whether the installer is signed. On Windows, builds with in-app updates offer **Update now** when a signed package is available. If you see **Download** instead, close Hulldown before running the new installer.
+Choose your download on [hulldown.app](https://hulldown.app/#download) or from the [latest GitHub release](https://github.com/xTurl/Hulldown-releases/releases/latest). Check the release notes for Windows installer signing status and [verify the download](SECURITY.md#verify-a-download) before running it.
+
+On supported Windows installations, choose **Update now** to download a signed update in Hulldown. After verification, choose **Restart and install**. If you see **Download** or **View release**, close Hulldown before running the new installer.
 
 - **Windows 10 or 11 (x64)** — Run `Hulldown-Setup.exe`. Install over the previous version to keep your history.
 - **Linux x64 · AppImage (recommended)** — Download `hulldown-linux-x64-<version>.AppImage`. In the file properties, allow it to run as a program and double-click it. To update, replace the file and give the new one execute permission.
@@ -24,7 +26,13 @@ Both Linux packages use the same local settings and battle history. [Linux updat
 2. Open Hulldown, choose English or Polish and confirm your replay folder, player and region.
 3. Finish a Random Battle and open **Session**. Switch between **Damage** and **Assist** to compare each result with up to 30 earlier battles in that tank. Select a bar to open the report.
 
-Session statistics cover Random Battles. Open **All battles** to find Frontline replays, including combined results for battles with multiple vehicles. Hulldown skips a replay when it recognizes an unsupported mode such as Steel Hunter.
+Select a tank card to filter your Random Battles. Select it again to see all tanks. The cards and filters stay in place even when a tank has only one battle. Hulldown reads the models, flags and mastery badges from your local game files when available.
+
+Hover over WN8 or WNX to see if the score includes estimates from tank counters. Choose **Full reports** to exclude estimates and pending results. The [account ratings](docs/player-guide.md#ratings-and-coverage) at the top stay the same as you filter.
+
+Before queueing again, check the latest full report in **Session** or **Monitor**. Open **[What should I play?](docs/player-guide.md#choosing-a-tank)** for suggestions based on your last 30 days of reports.
+
+Open **All battles** to find Frontline replays, including combined results for battles with multiple vehicles. Hulldown skips a replay when it recognizes an unsupported mode such as Steel Hunter.
 
 [How to read a session](docs/player-guide.md#read-a-session) · [Missing battle results](docs/player-guide.md#missing-results) · [Windows startup problems](docs/windows-recovery.md#if-hulldown-will-not-open)
 
@@ -36,7 +44,9 @@ In **Statistics**, open **Recorded events** to see your shots alongside incoming
 
 *At 3:41 on Redshire, the STB-1 was just 96 m away. By 4:09 the Leopard 1 had no allies within 150 m. Thirteen seconds later, it lost 465 HP to a shot from an IS-7.*
 
-Zoom in up to 8× and open **Legend and layers** to follow your route, check firing directions or see how long ago an enemy was spotted. You can still [review recorded events](docs/player-guide.md#review-a-battle) when the map is unavailable.
+Zoom in up to 8× and open **Legend and layers** to follow your route, check firing directions or see how long ago an enemy was spotted. You can still [review recorded events](docs/player-guide.md#recorded-events) when the map is unavailable.
+
+Expand **Why this advice?** to see which facts support a suggestion and what Coach thinks you could try. Use **Notes** to save the replay time and sector or mark a favourite. Choose **Flag questionable advice** and save the note to revisit it in the [Battle notebook](docs/player-guide.md#battle-notebook). In reports opened from the log, **J** and **K** move to the next and previous battle in the selected order.
 
 ## Economy and credit goals
 
@@ -56,7 +66,8 @@ After an [optional WG sign-in](docs/player-guide.md#optional-wargaming-connectio
 
 - **[Try a five-battle drill](docs/player-guide.md#following-a-drill)** based on your recent openings or shooting. Track each attempt in Monitor and review the results in Coach.
 - **[Explore WN8 and WNX](docs/wn8-lab.md)** by changing past results or planning your next 5, 10 or 20 battles. See how much damage you would need to reach a target.
-- **[Compare tanks and trends](docs/player-guide.md#tanks-and-trends)** across sessions and maps. Open the battles behind a change in performance.
+- **[Compare two sessions](docs/player-guide.md#tanks-and-trends)** in Trends and check how many battles contributed to each rating.
+- **[Compare positions](docs/player-guide.md#comparing-positions)** on a map across up to 30 reports. Check where you first lost HP or moved away from support, then open a battle for context.
 - **[Plan equipment and crew training](docs/player-guide.md#equipment-and-crew)** offline for 702 Tier VI–X vehicles, including tanks you have never played. Compare two setups and check battle averages from Tomato.gg where available.
 - **[Preview field modifications](docs/player-guide.md#field-modifications)** to weigh bonuses against penalties without changing your tank in the game.
 - Open the player menu for **Guides & mechanics** and official World of Tanks **News**.
@@ -64,6 +75,8 @@ After an [optional WG sign-in](docs/player-guide.md#optional-wargaming-connectio
 ## Privacy and local analysis
 
 Your `.wotreplay` files stay on your computer. Hulldown stores battle history in a local SQLite database. Coach uses local rules to [analyze full single-vehicle Random Battle reports](docs/battle-analysis.md) and [suggest a drill](docs/insights.md).
+
+The Battle notebook stores notes, favourites and flags locally for each account and region. Flagging advice saves it for your own review. No report is sent.
 
 Public statistics, local reports and manual credit goals work without signing in. To connect your account, open **Preferences** in **Settings**, select **Connect Wargaming account** and review the permissions before continuing in your browser.
 

@@ -11,6 +11,8 @@ Electron + Vue desktop app for World of Tanks. Replays feed local SQLite history
 
 ## Project rules
 
+- Keep [README.md](README.md) and the affected pages in [docs/](docs/README.md) current in the same change as the behavior, requirements or instructions they describe. Do this continuously, including between releases.
+- Whenever the UI changes, update the README walkthrough and [recapture every affected screenshot](docs/development.md#documentation-and-screenshots) in the README and docs from the current UI with fictional data. Verify captions, alt text and links. Review all screenshots before every release, including patches.
 - Always write repository documentation, security policies, release notes, comments, scripts, CLI output and other maintainer-facing text in English, even when chatting in Polish. Preserve intentional localization, language tests, sample data and proper names.
 - Keep the renderer sandboxed with Node integration off. Never expose legacy keys to the renderer or accept new ones.
 - Keep IPC handlers, Zod validators, preload, `src/shared/types/global.d.ts` and the [diagnostic policy](docs/diagnostics.md#developer-checks) in sync.

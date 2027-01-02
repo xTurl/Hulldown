@@ -88,15 +88,21 @@ Open the player menu to compare **Battles used** for WN8 and WNX with **Battles 
 
 Public stats sync checks for newer values after 24 hours or on manual refresh. If a download fails, the last valid table remains available. New career points include separate coverage for WN8 and WNX. Older career points have no WNX. Session ratings are recalculated from available results.
 
-Open **Lab** beside a score or go to **Coach → WN8 / WNX lab**. The lab uses full reports with matching reference values and shows their date and coverage. Try **Change past** to add 300 average damage. In **Next 5**, set a target and check the damage required with the other assumptions held fixed. WNX also lets you adjust average assistance. See [lab calculations and limits](wn8-lab.md).
+Open **Lab** beside a score or choose **WN8 / WNX lab** in **Coach**. The lab uses full reports with matching reference values and shows their date and coverage. Try **Change past** to add 300 average damage. In **Next 5**, set a target and check the damage required with the other assumptions held fixed. WNX also lets you adjust average assistance. See [lab calculations and limits](wn8-lab.md).
 
 ## Review a battle
 
 Select a battle in the log to open its own page. **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. For light tanks, the battle comparison and the vehicle and weekly trends use damage plus assistance. The optional starter drill uses average assistance. Switch tabs without losing your selected shot. Use **Back** or press Esc to return to the list. Incomplete battles and estimates still show the available details.
 
-Expand **Why this advice?** to see the recorded facts, the coach's observations and any hypothesis about a different decision. **Flag questionable advice** copies the advice into a local note for the example battle. Select **Save** to keep it. Flags have no effect on coaching or scores.
+Expand **Why this advice?** to see the recorded facts, the coach's observations and any hypothesis about a different decision.
+
+### Battle notebook
+
+**Flag questionable advice** copies the advice into a local note for the example battle. Select **Save** to keep it. Flags stay private and have no effect on coaching or scores.
 
 Open **Notes** to mark a favourite or write a private note. When a replay position is available, **Insert position** adds the selected time and sector. The **Battle notebook** in Session lists saved battles and can show only favourites or flagged advice. The notebook stays in local profile storage, separated by account and region. Clearing that storage removes the notes.
+
+### Recorded events
 
 In **Statistics**, look for **Recorded events**. The two columns list **My shots** and **Hits and HP losses**, each in time order. Select a column heading to filter by outcome, including ricochets and hits for zero HP. The two columns stack when space is limited. Hover over a shot or focus it with the keyboard to highlight the opponent in the table when the recording matches the report. For a confirmed direct hit, the shot row shows the tank you hit and how much HP it lost. Zero means the recorded impact caused no immediate HP loss. The other column includes HP losses from all causes, with the responsible tank when known.
 
@@ -104,7 +110,7 @@ In **Statistics**, look for **Recorded events**. The two columns list **My shots
 
 **Hits and HP losses** also lists direct enemy hits for **0 HP**, with the attacking tank and the time the shell reached you. Friendly shots and hits on your wreck are excluded. On the timeline, a blue marker indicates a hit that cost no HP.
 
-WoT can count more shells in a rapid burst than the replay records as timed events. The list shows both counts when they differ. **Deflection → stopped by armor** describes two contacts from one shell. **Penetration unconfirmed** means the recording cannot establish whether the shell penetrated. A damage value alone cannot establish penetration either.
+WoT can count more shells in a rapid burst than the replay records as timed events. The list shows both counts when they differ. A **Deflection** followed by **stopped by armor** describes two contacts from one shell. **Penetration unconfirmed** means the recording cannot establish whether the shell penetrated. A damage value alone cannot establish penetration either.
 
 The game installation supplies local effect and shell icons, vehicle silhouettes and mastery badges. Both columns show the recorded shell type beside the time. Hover over **AP**, **APCR**, **HEAT** or **HE** for its full name. Your shot can show a shell type even when the target is unknown. A blank space means the type could not be verified or the HP loss had another cause, such as fire or ramming. Shell types also appear when reviewing the event on the map or timeline.
 
@@ -145,7 +151,7 @@ The magnifying glass returns a zoomed timeline to the full map. From the full ma
 
 ## Following a drill
 
-Open **Coach → Review** for the last session, seven days or thirty days. Use **Explore** to compare findings and **Why this drill?** to see how Coach chose one. A short sample may yield only an observation. See the [rules for selecting evidence](insights.md).
+In **Coach**, open **Review** for the last session, seven days or thirty days. Use **Explore** to compare findings and **Why this drill?** to see how Coach chose one. A short sample may yield only an observation. See the [rules for selecting evidence](insights.md).
 
 1. **Check the examples.** Use **See why** to inspect the battles behind a suggestion or **Review battle** to open a single example. Choose **Try 5 battles** to preview a drill. From the lab, **Train for 5 battles** saves your assumptions with the drill.
 2. **Check the starting point.** Confirm the tank, Random Battle format and scoring rule. The comparison uses up to 30 matching full reports in the last session. If the tank and format were absent, it uses recent history. This starting point stays fixed.
@@ -153,7 +159,7 @@ Open **Coach → Review** for the last session, seven days or thirty days. Use *
 4. **Follow each attempt.** Session and Monitor show the next five matching full reports in battle order. Select a mark to inspect a battle. Surviving or lasting at least two minutes meets an opening target. A destroyed tank with no reliable timer stays unscored. Unscored full reports occupy a slot. Estimates and pending rows do not.
 5. **Review the result.** Late or corrected results can change an unfinished set. The fifth full report saves a snapshot on this device for the current player and region. Four successes pass the drill. Check the change in damage and assistance before repeating. Passing alone cannot establish lasting improvement or guarantee the average or rating you modeled.
 
-**Coach → Drill history** keeps completed sets. A mark opens the latest report even if the saved score predates a correction. Repeat the goal, raise an eligible numeric threshold after passing or choose another focus. Dismissing a finished drill or starting another session removes it from the live display and keeps its history.
+Find completed sets in **Drill history** under **Coach**. A mark opens the latest report even if the saved score predates a correction. Repeat the goal, raise an eligible numeric threshold after passing or choose another focus. Dismissing a finished drill or starting another session removes it from the live display and keeps its history.
 
 An unfinished drill carries over between sessions. If you have attempts, **End drill** or replacing the goal asks for confirmation. Ending it keeps the individual reports and drops the unfinished set. Existing pins migrate on first use.
 
@@ -161,6 +167,7 @@ An unfinished drill carries over between sessions. If you have attempts, **End d
 
 - **Tanks** lets you compare the Wargaming (WG) career statistics of two vehicles or follow local results for 7, 30 or 60 days or all time. **Damage drops** flags a decline of at least 150 average damage and 20% against up to 30 earlier battles. Each sample needs at least five full reports.
 - **Trends** covers sessions, maps and career progress. Select a session or map to view the underlying battles.
+- In **Trends**, expand **Compare two sessions** and choose A and B. The last column subtracts B from A. **Swap** reverses the comparison. Check full reports, results and starts before comparing the numbers. Counts in parentheses show how many results contributed to each rating. Net credits use full reports only.
 - **News** brings together official WoT news and patch updates.
 
 ### Choosing a tank
@@ -273,9 +280,9 @@ The local reader supports the tested WoT EU 2.4.2.2 Random Battle garage report 
 
 Replay files and analyses stay on your computer. The app contacts WG for public account and vehicle data, icons and game news, XVM and Tomato.gg for rating values, and GitHub for updates. Coaching runs locally without prompts, AI credentials or usage checks.
 
-**Settings → About → Data sources and credits** links to Wargaming, XVM and Tomato.gg and explains what each provides.
+In **Settings**, open **About**. **Data sources and credits** links to Wargaming, XVM and Tomato.gg and explains what each provides.
 
-Under **Settings → Data & privacy**, you can clear downloaded WG statistics for the active account or rescan all files without erasing battle history. Clearing the cache preserves historical progress, archived advice, both rating tables and local results. A rescan cannot reconstruct files already removed from both the library and disk.
+In **Settings**, open **Data & privacy** to clear downloaded WG statistics for the active account or rescan all files without erasing battle history. Clearing the cache preserves historical progress, archived advice, both rating tables and local results. A rescan cannot reconstruct files already removed from both the library and disk.
 
 **Upgrading from an older release.** The shared AI service has shut down. Old installations with a personal Claude key may still contact Anthropic directly. Avoid opening Coach in those versions if a key is saved. Install a release with local coaching and remove the old credential in **Data & privacy**. You can still read archived reports. Archived tank advice appears only when the player and region are known.
 
@@ -292,6 +299,7 @@ On Windows, paste `%APPDATA%\hulldown` into File Explorer. On Linux, open `~/.co
 | `config.json` | Replay folder, player, region and settings. Older profiles and their backups may contain a Claude API key. |
 | `app-state.json` | The last version you acknowledged in **What's new**. |
 | `cache.db` | Battle history, progress, saved drills, archived reports and downloaded statistics. Deleting this file can permanently erase history. |
+| `Local Storage/` | Battle notebook entries, favourites, flagged advice and battle log preferences. A backup of `cache.db` alone omits these. |
 | `diagnostics.jsonl`, `diagnostics-state.json` | Recent events, startup status and logging preferences. For support, [preview and save a diagnostic report](diagnostics.md#save-a-report). |
 
 To back up your history, close Hulldown and copy the whole profile folder to a private location. Keep a separate copy of the original `.wotreplay` files if you want to revisit the [battle timeline](#battle-timeline).

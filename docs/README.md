@@ -8,11 +8,14 @@
 |---|---|
 | Set up a replay folder or switch accounts | [Player guide](player-guide.md#setup) |
 | Understand the chart, ratings and battle log | [Read a session](player-guide.md#read-a-session) |
+| Pick a tank for credits, ratings, practice or gun marks | [What should I play?](player-guide.md#choosing-a-tank) |
 | Compare vehicles, sessions and maps | [Tanks and trends](player-guide.md#tanks-and-trends) |
+| Compare openings and first HP losses on one map | [Comparing positions](player-guide.md#comparing-positions) |
 | Compare net credits per hour and battle costs | [Economy](player-guide.md#economy) |
 | Estimate how many battles I need to buy a tank | [Credit goals and Monitor](player-guide.md#credit-goals) |
 | Check my WG wallet, garage and personal reserves | [Optional Wargaming connection](player-guide.md#optional-wargaming-connection) |
 | Inspect my route, shots and incoming hits | [Review a battle](player-guide.md#review-a-battle) |
+| Save a favourite, a replay position or questionable advice | [Battle notebook](player-guide.md#battle-notebook) |
 | Follow a tank, check HP or replay a decision | [Battle timeline](player-guide.md#battle-timeline) |
 | Understand why Coach suggested falling back | [How Hulldown analyzes a battle](battle-analysis.md) |
 | Choose a goal and track five attempts | [Follow a drill](player-guide.md#following-a-drill) |
@@ -39,6 +42,7 @@
 ## Development
 
 - [Build from source](development.md#getting-started) and [run tests](development.md#tests).
+- [Keep the README, guides and screenshots current](development.md#documentation-and-screenshots).
 - Explore the [architecture](development.md#architecture), [data flows](development.md#data-flows) and [SQLite migrations](development.md#database-migrations).
 - [Translate interface text](development.md#translations) or [rebuild the replay reader](../scripts/replay-reader/README.md).
 - [Package the app](development.md#packaging), [check installer dependencies](development.md#installer-dependencies) and [prepare a release](development.md#releases).

@@ -116,6 +116,29 @@ Use `$t` in Vue templates and [`tr`](../src/renderer/i18n/index.ts) in renderer 
 
 Run `npm test -- language release-notes` to check language switching and translated release notes.
 
+### Documentation and screenshots
+
+Update the [README](../README.md) and the affected [guides](README.md) alongside each change to features, labels, requirements, data handling or setup. Keep the README focused on what a player can do and link to the detailed steps. Check examples and links even when the layout stays the same.
+
+Whenever the UI changes, compare it with every screenshot showing the affected view or shared controls. Refresh those images in the same change, including for patch releases. Use the current English UI with fictional data. Keep tank models and the nation flags behind the session cards. Check framing, numbers, captions and alt text. Never capture a personal profile, real replays or account balances.
+
+The [capture script](../scripts/capture-readme.mjs) builds the renderer in memory. It uses the fictional session and Redshire scenario from a trusted checkout of `hulldown-site` next to this repository (or set `HULLDOWN_SITE`). Set `WOT_DIR` to the game directory containing `res/packages` for the map and vehicle art. The browser serves only the local renderer bundle.
+
+For a local comparison, use Playwright Core with its matching Chromium. If needed, install them outside the project. Set `CHROME_PATH` to use an existing Chromium executable.
+
+```sh
+tools=$(mktemp -d)
+npm install --prefix "$tools" playwright-core@1.62.1
+"$tools/node_modules/.bin/playwright-core" install chromium
+export NODE_PATH="$tools/node_modules"
+export WOT_DIR="/path/to/World of Tanks"
+npm run docs:screenshots -- --check
+```
+
+The comparison reports byte differences without writing files. Browser, font and game versions can affect rendering. Preview with `SCREENSHOT_DIR="$tools/preview" npm run docs:screenshots`. Inspect the results, then copy the affected PNGs into [docs/images](images/) or run `npm run docs:screenshots` to replace all three. If the fixtures are unavailable, capture the same views manually with a fictional account.
+
+Run `npm run check:release-docs` for local links, headings, README image references and alt text. CI runs this check without game files. Review the content and screenshots locally.
+
 ## Tests
 
 Run checks from the repository root. During development, pass one or more filename filters to Vitest. For example, `npm test -- drill-history` runs the drill history tests. The [CI workflow](../.github/workflows/ci.yml) runs the full set of checks on pushes and pull requests to `main`.
@@ -226,6 +249,8 @@ For a local Windows build, install a trusted code-signing certificate with a pri
 For hosted tag builds with an exportable certificate, configure the repository variable `WINDOWS_SIGNING_THUMBPRINT` and secrets `WINDOWS_SIGNING_PFX` (base64 of the password-protected PFX) and `WINDOWS_SIGNING_PASSWORD`. The workflow imports the certificate on the disposable Windows runner and removes the temporary file. Only the import step receives those two secrets. The build checks the installer signature and the install tests check the installed executable against the expected thumbprint. With all three settings absent the build remains unsigned. Partial configurations fail. Never commit signing material. Hardware-backed keys require a compatible signing provider.
 
 ### Prepare a version tag
+
+Before every tag, including patches, [review the README, guides and screenshots](#documentation-and-screenshots) against the changes since the previous release. Refresh any outdated view and check its caption before tagging.
 
 1. Move completed items from `## Unreleased` into a new `## vX.Y.Z` section in the [changelog](../CHANGELOG.md).
 2. Add the newest entry at the top of [`RELEASE_NOTES`](../src/shared/release-notes.ts). Use `X.Y.Z` without the `v`, a short title and two to five highlights for players. Keep technical details in the changelog.

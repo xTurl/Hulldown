@@ -27,6 +27,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check:release-docs": "node scripts/check-release-docs.mjs",
+    "docs:screenshots": "node scripts/capture-readme.mjs",
     "release": "release-it",
     "release:patch": "release-it patch",
     "release:minor": "release-it minor",
