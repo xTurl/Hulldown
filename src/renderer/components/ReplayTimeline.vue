@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdviceBasis from './AdviceBasis.vue';
 import TankLabel from './TankLabel.vue';
 import { computed, onBeforeUnmount, ref, shallowRef, toRef, watch } from 'vue';
 import type { BattleMap, MapPoint } from '../../shared/types/battle-map';
@@ -152,7 +153,7 @@ function showEvent(kind: 'hit' | RecordedEventKind, index: number) {
   zoom.value = false;
   slider.value?.focus({ preventScroll: true });
 }
-defineExpose({ showEvent });
+defineExpose({ showEvent, pause, location: computed(() => position.value ? timeLabel.value + ' · ' + sectorOf(position.value) : undefined) });
 function goToStart() {
   jump(start);
   slider.value?.focus({ preventScroll: true });
@@ -456,6 +457,9 @@ const advice = computed(() => {
           <p v-if="shot?.lost" class="negative font-bold">{{ $t('You lost {0} HP shortly after firing.', number(shot.lost)) }}</p>
           <p v-else-if="shot?.lost === 0 && !shot.lostAtFire" class="positive">{{ $t('You took no damage immediately after this shot.') }}</p>
           <p>{{ advice }}</p>
+          <AdviceBasis v-if="advice && current && !map.recordingOnly" replay
+            :fact="clock(current.time) + ' · ' + title"
+            :hypothesis="!zeroHit && !loss && (reversal || change || shot || origin || current.move) ? advice : undefined" />
           <div v-if="layers.direction && current?.maneuver" class="direction">
             <button class="action chosen" :aria-pressed="!!maneuver" @click="toggleManeuver">
               <Icon name="next" />{{ $t('Manoeuvre towards {0}', current.maneuver.sector) }} · {{ current.maneuver.metres }} m

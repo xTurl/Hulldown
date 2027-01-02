@@ -2,7 +2,7 @@ import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } f
 import type { WgCommand, WgConnection } from './wg-account';
 import type { HistoryAction, CreditHistory, CreditAction, CreditOverview, EconomyQuery, EconomyReport } from './economy';
 import type { Language } from '../i18n';
-import type { BattleIcons, BattleMapResult } from './battle-map';
+import type { BattleIcons, BattleMapResult, MapHistory } from './battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from './drill';
 import type { Wn8LabData, Wn8Period } from './wn8-lab';
 import type { SetupIcons, FieldIcons } from './tank-setup';
@@ -53,13 +53,14 @@ declare global {
       getBattles(limit?: number, offset?: number): Promise<BattleRecord[]>;
       getBattlesCount(): Promise<number>;
       getRecentStats(limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wn8Estimated: boolean; wnxEstimated: boolean; battles: number }>;
+      getMapHistory(map: string, days: number): Promise<MapHistory>;
       getMapStats(sinceMs?: number): Promise<ReplayMapStat[]>;
       getTankRecentStats(sinceMs?: number): Promise<ReplayTankStat[]>;
       wgAccount(owner: string, command: WgCommand, language: 'en' | 'pl'): Promise<WgConnection>;
       creditHistory(owner: string, action: HistoryAction): Promise<CreditHistory>;
       creditGoals(owner: string, action: CreditAction): Promise<CreditOverview>;
       getEconomy(query: EconomyQuery): Promise<EconomyReport>;
-      getSessions(limit?: number): Promise<SessionSummary[]>;
+      getSessions(limit?: number, before?: number): Promise<SessionSummary[]>;
       selectFolder(): Promise<string | null>;
       openExternal(url: string): Promise<void>;
       controlUpdate(action: UpdateAction): Promise<boolean>;

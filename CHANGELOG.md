@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.18.0
+
+### Review a session and choose your next tank
+
+- Select a tank card to filter the session. Select it again to see all tanks. The cards and filters stay in place when you switch between a single battle and several results. The log remembers your period, vehicle, full-report filter and sort order for each account and region.
+- Use **What should I play?** to find tanks for earning credits, WN8, practice, consistency or gun marks. Suggestions use at least five full Random Battle reports per tank from the last 30 days. Gun marks show recorded counts, without estimating progress towards the next mark.
+- Compare two sessions in **Trends** and check how many results contributed to each rating. **Session** and **Monitor** show a short review of the latest full report and a suggestion for the next battle. Monitor also has a compact view.
+- Check for changes in early destructions, penetration, damage and HP trades within the same session, vehicle and mode. Light tank comparisons include assistance alongside damage.
+
+### Check the evidence behind coaching advice
+
+- Expand **Why this advice?** to see recorded facts, observations and suggestions to try. Flag questionable advice, save favourite battles and add notes with a replay time and map sector. The **Battle notebook** stays in your local profile, separate for each account and region.
+- In **Trends**, open **Maps** and choose **Positions**. Compare opening routes, first HP losses, loss of support and confirmed damaging shots across up to 30 recent reports on a map. Filter by battle mode, spawn side, vehicle class and result.
+- Replay analysis checks terrain and obstacles for possible crossfire. Loss-of-support markers use the position where support changed. Press **J** or **K** in a report to follow the battle log in the selected order.
+
+### Vehicles, ratings and updates
+
+- Vehicle selectors and battle reports use models, nation flags, tiers and mastery badges from your local game files when available. The session shows account WTR and Personal Rating separately from filtered results.
+- See which WN8 and WNX results include estimates, how many battles each rating covers and when WNX uses fallback values. Session XP, net credits and gun marks come from full reports.
+- Supported Windows installations can download and verify signed update packages in Hulldown. Choose **Restart and install** when ready. Manual downloads remain available on Windows and Linux.
+
 ## v1.17.2
 
 ### Safer links and verifiable downloads

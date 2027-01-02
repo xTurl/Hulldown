@@ -2,7 +2,7 @@ import type { DiagnosticCommand, DiagnosticStatus, UiCode, Outcome, UiFields } f
 import type { WgCommand, WgConnection } from '../shared/types/wg-account';
 import type { HistoryAction, CreditHistory, CreditAction, CreditOverview, EconomyQuery, EconomyReport } from '../shared/types/economy';
 import type { Language } from '../shared/i18n';
-import type { BattleIcons, BattleMapResult } from '../shared/types/battle-map';
+import type { BattleIcons, BattleMapResult, MapHistory } from '../shared/types/battle-map';
 import type { Goal, Reference, DrillAction, DrillRun } from '../shared/types/drill';
 import type { Wn8LabData, Wn8Period } from '../shared/types/wn8-lab';
 import type { SetupIcons, FieldIcons } from '../shared/types/tank-setup';
@@ -96,12 +96,13 @@ contextBridge.exposeInMainWorld('api', {
   getBattles: (limit?: number, offset?: number): Promise<BattleRecord[]> => invoke('replays:list', limit, offset),
   getBattlesCount: (): Promise<number> => invoke('replays:count'),
   getRecentStats: (limit?: number): Promise<{ wn8: number | null; wnx: number | null; rated: number; wnxRated: number; wnxFallback: number; wn8Estimated: boolean; wnxEstimated: boolean; battles: number }> => invoke('replays:recent-stats', limit),
+  getMapHistory: (map: string, days: number): Promise<MapHistory> => invoke('replays:map-history', map, days),
   getMapStats: (sinceMs?: number): Promise<ReplayMapStat[]> => invoke('replays:map-stats', sinceMs),
   getTankRecentStats: (sinceMs?: number): Promise<ReplayTankStat[]> => invoke('replays:tank-stats', sinceMs),
   creditHistory: (owner: string, action: HistoryAction): Promise<CreditHistory> => invoke('economy:history', owner, action),
   creditGoals: (owner: string, action: CreditAction): Promise<CreditOverview> => invoke('economy:goals', owner, action),
   getEconomy: (query: EconomyQuery): Promise<EconomyReport> => invoke('replays:economy', query),
-  getSessions: (limit?: number): Promise<SessionSummary[]> => invoke('replays:sessions', limit),
+  getSessions: (limit?: number, before?: number): Promise<SessionSummary[]> => invoke('replays:sessions', limit, before),
   selectFolder: (): Promise<string | null> => invoke('dialog:openFolder'),
   openExternal: (url: string): Promise<void> => invoke('shell:openExternal', url),
   checkForUpdates: (): Promise<UpdateInfo | null> => invoke('update:check'),

@@ -10,6 +10,17 @@ export type { ReleaseNote };
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '1.18.0',
+    title: 'Review your battles and choose your next tank',
+    highlights: [
+      'Select a tank card to filter your results. The cards stay in place as you switch tanks. Use J and K to move between reports.',
+      'Open What should I play? for suggestions based on your recent earnings, WN8, practice needs, consistency or gun marks.',
+      'In Trends, compare two sessions or open Maps and select Positions to see where you fired, lost HP or lost support.',
+      'Expand Why this advice? to check the evidence. Save favourite battles, positions and questionable advice in your private battle notebook.',
+      'Session and Monitor show a short review of your latest full report and a tip for the next battle.',
+    ],
+  },
+  {
     version: '1.17.2',
     title: 'Safer links and downloads',
     highlights: [

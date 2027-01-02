@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import Icon from './Icon.vue';
-defineProps<{ title: string; focusAction?: boolean }>();
+defineProps<{ title: string; focusAction?: boolean; wide?: boolean }>();
 defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 onMounted(() => dialog.value?.showModal());
 onBeforeUnmount(() => dialog.value?.close());
 </script>
 <template>
-  <dialog ref="dialog" :class="{ 'has-actions': $slots.actions }" :aria-label="title" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
+  <dialog ref="dialog" :class="{ 'has-actions': $slots.actions, wide }" :aria-label="title" @cancel.prevent="$emit('close')" @click.self="$emit('close')">
     <article>
       <header>
         <h3 class="section-title">{{ title }}</h3>
@@ -30,6 +30,7 @@ dialog {
   box-shadow: 0 20px 70px #0005;
   color: var(--fg);
 }
+dialog.wide { width: min(1050px, 94vw); }
 dialog::backdrop {
   background: #080a0fb8;
   backdrop-filter: blur(5px);

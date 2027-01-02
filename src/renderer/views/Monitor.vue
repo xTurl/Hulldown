@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SessionForm from '../components/SessionForm.vue';
+import BattleBrief from '../components/BattleBrief.vue';
 import TankThumbnail from '../components/TankThumbnail.vue';
 import TankTier from '../components/TankTier.vue';
 import MasteryBadge from '../components/MasteryBadge.vue';
@@ -31,6 +33,11 @@ const activeReserves = computed(() => reserves.value?.filter(r => r.state === 'A
 const latest = computed(() => review.value?.rows[0]);
 const message = ref('');
 const { openBattle } = useBattleStore();
+const compact = ref(localStorage.getItem('hd-compact-monitor') === '1');
+function toggleCompact() {
+  compact.value = !compact.value;
+  localStorage.setItem('hd-compact-monitor', compact.value ? '1' : '0');
+}
 const details = ref(false);
 const previous = ref(false);
 const changed = ref(false);
@@ -83,9 +90,11 @@ useBattlesInvalidation(load);
           <span v-if="review?.lastChange" class="dim"
             >{{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}</span
           >
+          <button class="btn" :aria-pressed="compact" @click="toggleCompact">{{ $t('Compact view') }}</button>
           <button class="btn" @click="details = true">{{ $t('Details') }}</button>
         </div>
       </header>
+      <template v-if="!compact">
       <div v-if="wg.data && (activeReserves.length || credits.pinned)" class="wallet note">
         <router-link class="action" to="/economy?tab=overview">{{ $t('WG wallet') }} · {{ clock.format(wg.data.syncedAt) }}</router-link>
         <div v-if="activeReserves.length" class="reserves">
@@ -108,10 +117,18 @@ useBattlesInvalidation(load);
         :title="$t('Credit goals')" aria-live="polite">
         <CreditProgress compact :name="credits.pinned.name" :balance="credits.plan.balance" :target="credits.pinned.target" />
       </router-link>
+      </template>
       <div v-if="message" class="error-line spread" role="alert">{{ $t(message) }} <button class="btn" @click="load">{{ $t('Retry') }}</button></div>
       <template v-if="review && latest">
         <SessionCard :review="review" monitor />
-        <div class="layout">
+        <SessionForm v-if="review.form?.length" :signals="review.form" />
+      <BattleBrief :review="review" />
+        <p v-if="compact" class="tools">
+          <button class="action" @click="openBattle(latest)">{{ clock.format(latest.playedAt) }} · {{ latest.tankName }} · {{ mapLabel(latest.mapName) }}</button>
+          {{ $t(battleStatus(latest, scan.lastScan || Date.now())) }}
+          <b v-if="latest.result !== 'incomplete'">{{ latest.statsEstimated ? '≈' : '' }}{{ $t('{0} damage · {1} assisted', number(latest.damage), number(latest.assist)) }}</b>
+        </p>
+        <div v-else class="layout">
           <BattleSpotlight
             :single="review.count === 1"
             :battle="latest"

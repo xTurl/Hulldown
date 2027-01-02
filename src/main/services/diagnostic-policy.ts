@@ -46,6 +46,7 @@ export const policy = {
   'replays:list': 'data',
   'replays:count': 'data',
   'replays:recent-stats': 'data',
+  'replays:map-history': 'data',
   'replays:map-stats': 'data',
   'replays:tank-stats': 'data',
   'economy:history': 'data',

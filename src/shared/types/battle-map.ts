@@ -106,3 +106,26 @@ export type BattleMapResult = BattleMap | { status: 'events'; events: RecordingE
 
 export type BattleIcons = Partial<Record<ShellType | 'contour' | 'ricochet' | 'blocked' | 'critical' |
   'trackDamaged' | 'markOfMastery1' | 'markOfMastery2' | 'markOfMastery3' | 'markOfMastery4', string>>;
+
+export interface MapVisit {
+  id: number;
+  playedAt: number;
+  type: string;
+  tank: string;
+  mode: string;
+  result: 'win' | 'loss' | 'draw';
+  side: 1 | 2;
+  older: boolean;
+  start: MapPoint;
+  route: MapPoint[][];
+  opening?: TimedPoint;
+  loss?: TimedPoint & { lost: number };
+  support?: TimedPoint;
+  shots: (TimedPoint & { dealt: number })[];
+}
+
+export interface MapHistory {
+  checked: number;
+  visits: MapVisit[];
+  background?: Uint8Array;
+}

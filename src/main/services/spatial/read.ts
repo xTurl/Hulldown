@@ -6,7 +6,7 @@ import { battleTypeLabel, PENDING_PREFIX, replayDate, regionFromServer } from '.
 import { recordingTeams, recordingOpponents, startingTeams, type RecordingTeam, type RecordingTeams } from '../replay-evidence';
 import { analyseRecording, matchesGarage, recordingEvents, type Match, type Recording } from './analysis';
 import { recordedTank } from './incoming';
-import { withMap } from './map-files';
+import { historyField, withMap, type MapFiles } from './map-files';
 
 export interface MapRequest {
   dir: string;
@@ -113,7 +113,8 @@ function teamIds(wasm: Reader, team: RecordingTeam | undefined, count: number) {
   return ids;
 }
 
-export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): BattleMapResult {
+export interface HistoryField { name?: string; data?: MapFiles; side?: 1 | 2 }
+export function readBattleMap(request: MapRequest, reader: WebAssembly.Module, history?: HistoryField): BattleMapResult {
   const replay = source(request);
   if (!replay) return { status: 'missing' };
   const { file, id, map, version, build } = replay;
@@ -149,6 +150,14 @@ export function readBattleMap(request: MapRequest, reader: WebAssembly.Module): 
   } catch { /* No terrain conclusions across unknown builds. */ }
   let failure: 'map-missing' | 'unsupported' = 'unsupported';
   try {
+    if (history) {
+      if (!match || !teams?.side || (history.name && history.name !== map)) return { status: 'unsupported' };
+      history.data ??= historyField(request.dir, map);
+      history.name = map;
+      history.side = teams.side;
+      const result = analyseRecording(recording, match, history.data, olderMap, replay.opponents, replay.unseen, teams, replay.garage);
+      return result ?? { status: 'unsupported' };
+    }
     const analysis = withMap(request.dir, map, data => {
       if (teams) teams.playerWheeled = data.vehicleWheeled?.(request.match.tankKey.replace(/^([a-z]+)-/, '$1:'));
       for (const team of [teams?.enemies, teams?.allies]) {

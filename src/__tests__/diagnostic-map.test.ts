@@ -6,7 +6,8 @@ const diag = vi.hoisted(() => vi.fn());
 const workers: EventEmitter[] = [];
 vi.mock('../main/services/diagnostics', () => ({ diag, battleLabel: () => 1 }));
 vi.mock('../main/services/repos/battles-repo', () => ({
-  getBattleByArenaId: () => ({
+  getBattleByArenaId: (_accountId: number, arenaId: string) => ({
+    arenaId,
     source: 'replay',
     bonusType: 1,
     result: 'win',

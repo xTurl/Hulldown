@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MapHistory from '../components/MapHistory.vue';
+import CompareSessions from '../components/CompareSessions.vue';
 import WnxValue from '../components/WnxValue.vue';
 import { mapLabel, locale, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
@@ -26,6 +28,7 @@ const days = ref(30);
 const sessionLimit = ref(30);
 const sessions = ref<SessionSummary[]>([]);
 const maps = ref<ReplayMapStat[]>([]);
+const historyMap = ref('');
 const progress = ref<ProgressSnapshot[]>([]);
 const recent = ref<Awaited<ReturnType<Window['api']['getRecentStats']>> | null>(null);
 const focus = ref<string>();
@@ -243,6 +246,7 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       <router-link v-else class="btn" to="/settings">{{ $t('Check replay folder') }}</router-link>
     </div>
     <section v-else-if="active === 'sessions'">
+      <CompareSessions :sessions="sessions" :limit="sessionLimit" />
       <div class="trend">
         <div class="spread">
           <h3 class="section-title">{{ $t('Results by session') }}</h3>
@@ -395,12 +399,13 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
                   </span>
                   <template v-else>{{ mapValue(m, key) }}</template>
                 </td>
-                <td><Icon name="chev" /></td>
+                <td><button class="action" @click.stop="historyMap = m.mapName">{{ $t('Positions') }}</button></td>
               </tr>
             </tbody>
           </table>
         </div>
       </template>
+      <MapHistory v-if="historyMap" :name="historyMap" :days="days" @close="historyMap = ''" />
     </section>
   </div>
 </template>

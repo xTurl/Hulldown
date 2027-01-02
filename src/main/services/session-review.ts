@@ -11,7 +11,8 @@ import { getDb } from './db';
 import { addTotals, emptyTotals, sumBattles, type Totals } from './battle-totals';
 import { gapsForTank } from './dossier';
 import { analyzeReports, type HistoryRow, type Sample } from '../coach/insights';
-import { getEvidence, getReviewPage } from './repos/battles-repo';
+import { sessionForm } from '../coach/session-form';
+import { getEvidence, getReplayEvidence, getReviewPage } from './repos/battles-repo';
 import {
   EARLY_DEATH, EXACT, LIBRARY_TANK, MULTI_VEHICLE_KEY, REGION_MATCH, matchWindow, reviewWindow, sessionWindows, VALID_LIFETIME, type ReviewWindow,
 } from './review-window';
@@ -254,10 +255,10 @@ function summarize(window: ReviewWindow, filter?: SessionQuery, history?: Review
 function sessionInsights(window: ReviewWindow, query: SessionQuery, history: ReviewHistory, total: number, language: Language) {
   const { where, params } = matchWindow(window, query.tankKey, true);
   const games = getDb().prepare(`
-    SELECT ${METRICS}, id, tank_id AS tankId, tank_key AS tankKey, tank_name AS tankName, map_name AS mapName,
+    SELECT ${METRICS}, id, source, tank_id AS tankId, tank_key AS tankKey, tank_name AS tankName, map_name AS mapName,
            result, spotted, dropped_capture AS droppedCapture, damage_blocked AS damageBlocked
     FROM battles WHERE ${where} ORDER BY played_at, id
-  `).all(...params) as (Sample & { tankId?: number })[];
+  `).all(...params) as (Sample & Pick<BattleRecord, 'source'> & { tankId?: number })[];
   for (const b of games) {
     const vehicle = getVehicle(b.tankId ?? resolveTankId(b.tankKey, b.tankName));
     b.tankType = vehicle?.type;
@@ -271,7 +272,11 @@ function sessionInsights(window: ReviewWindow, query: SessionQuery, history: Rev
   const previews = findings.map((f, index) => f.evidenceIds.slice(0, index === 0 ? 3 : 1));
   const unique = [...new Set(previews.flat())];
   const reports = new Map(getEvidence(window.accountId, unique, window.region).map(b => [b.id, enrichBattle(b)]));
-  return findings.map((f, index) => ({ ...f, evidence: previews[index].flatMap(id => reports.get(id) ?? []) }));
+  const insights = findings.map((f, index) => ({ ...f, evidence: previews[index].flatMap(id => reports.get(id) ?? []) }));
+  if ((query.period !== 'last' && !query.sessionStart) || query.mapName || games.length < 8) return { insights };
+  const subset = [...Map.groupBy(games, b => JSON.stringify([b.tankKey, b.battleType])).values()]
+    .flatMap(rows => rows.length < 8 ? [] : rows.slice(-24));
+  return { insights, form: sessionForm(games, history.sparseTanks, getReplayEvidence(window.accountId, subset, window.region)) };
 }
 
 // Subtract a single row from its tank's exact counters and re-evaluate the
@@ -338,7 +343,7 @@ export function getSessionReview(accountId: number, query: SessionQuery, now = n
   }).sort((a, b) => a.name.localeCompare(b.name));
   const reports = sessionFigures(perTank, summary.combined.totalNetCredits);
   // All-time and drill-progress queries retain their bounded SQL summaries.
-  const insights = !window.library && !query.fromMs && window.first > 0 && fullCount
+  const analysis = !window.library && !query.fromMs && window.first > 0 && fullCount
     ? sessionInsights(window, query, history, summary.total, language) : undefined;
   const count = query.reportsOnly ? fullCount : summary.total;
   if (query.sort === 'wn8' || query.sort === 'wnx') registerRatingSort(query.sort);
@@ -373,7 +378,7 @@ export function getSessionReview(accountId: number, query: SessionQuery, now = n
   const latest = chart.at(-1);
   const delta = query.period === 'last' && latest && fullCount >= 2 && fullCount === count
     ? lastChange(perTank, reports, latest) : undefined;
-  return { tanks, ...summary, reports, expectedAt, wnxUpdatedAt: wnxUpdatedAt(), insights, lastChange: delta, count, earlyDeaths, rows, offset, chart };
+  return { tanks, ...summary, reports, expectedAt, wnxUpdatedAt: wnxUpdatedAt(), ...analysis, lastChange: delta, count, earlyDeaths, rows, offset, chart };
 }
 
 export function getSessions(accountId: number, limit = 20, now = Date.now(), region?: string): SessionSummary[] {

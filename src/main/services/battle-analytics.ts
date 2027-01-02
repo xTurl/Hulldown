@@ -8,10 +8,11 @@ import type {
 } from '../../shared/types';
 import { getDb } from './db';
 import { DAY } from '../../shared/utils/time';
-import { analyticsStart, EXACT, REGION_MATCH, matchWindow } from './review-window';
+import { analyticsStart, EARLY_DEATH, VALID_LIFETIME, EXACT, REGION_MATCH, matchWindow } from './review-window';
 import { aggregateWnx } from '../../shared/utils/wnx';
 import { reportWnx, STUN_SAMPLE, type StunSample } from './wnx-reports';
-import { resolveTankId } from './wg-data';
+import { directFire } from '../coach/insights';
+import { getVehicle, resolveTankId } from './wg-data';
 import { aggregateRatings, type Wn8Expected } from '../../shared/utils/wn8';
 
 export interface RecentTankGroup extends StunSample {
@@ -106,18 +107,34 @@ export function getReplayTankStats(
            ROUND(AVG(spotted), 2) as avgSpots,
            ROUND(AVG(damage_blocked), 0) as avgBlocked,
            SUM(net_credits) as netCredits,
+           COUNT(*) FILTER (WHERE duration > 0) AS timed,
+           ROUND(3600.0 * SUM(net_credits) FILTER (WHERE duration > 0) / NULLIF(SUM(duration) FILTER (WHERE duration > 0), 0)) AS hourly,
+           AVG(1.0 * (damage + assist) * (damage + assist)) AS square,
+           COUNT(*) FILTER (WHERE ${EARLY_DEATH}) AS early, COUNT(*) FILTER (WHERE ${VALID_LIFETIME}) AS clocks,
+           COUNT(*) FILTER (WHERE damage = 0 AND assist = 0) AS zero,
+           COUNT(*) FILTER (WHERE shots >= hits AND hits >= 4 AND pens BETWEEN 0 AND hits) AS eligiblePen,
+           COUNT(*) FILTER (WHERE shots >= hits AND hits >= 4 AND pens >= 0 AND pens * 2 < hits) AS poorPen,
+           MAX(marks_on_gun) AS marks,
            MAX(mark_of_mastery) as bestMastery, ${STUN_SAMPLE}
     FROM battles WHERE ${where}
     GROUP BY tank_key ORDER BY battles DESC
-  `).all(...params) as (Omit<ReplayTankStat, 'wn8' | 'wnx' | 'hasExpectedValues'> & RecentTankGroup)[];
-  return rows.map(({ damage, kills, assist, spotted, dropped, ambiguous,
+  `).all(...params) as (Omit<ReplayTankStat, 'wn8' | 'wnx' | 'hasExpectedValues'> & RecentTankGroup &
+    Omit<NonNullable<ReplayTankStat['practice']>, 'variation' | 'combined'> & { square: number })[];
+  return rows.map(({ damage, kills, assist, spotted, dropped, ambiguous, square, hourly, timed, early, clocks, zero, marks, eligiblePen, poorPen,
     stunBattles, stunDamage, stunKills, stunSpots, stunAssistance, ...row }) => {
     const tankId = ambiguous ? undefined : row.tankId ?? resolveId(row.tankKey, row.tankName);
     const expected = tankId ? expectedFor(tankId) : undefined;
     const totals = { battles: row.battles, wins: row.wins, damage, kills, assist, spotted, dropped };
     const sample = reportWnx(tankId, { stunBattles, stunDamage, stunKills, stunSpots, stunAssistance });
     const { wn8, wnx, wnxRated } = aggregateRatings([{ totals, expected, ...sample }]);
-    return { ...row, tankId, wn8, wnx, wnxRated, wnxFallback: sample.wnxExpected?.fallback, hasExpectedValues: !!expected };
+    const combined = (damage + assist) / row.battles;
+    const vehicle = getVehicle(tankId);
+    const practice = {
+      tier: vehicle?.tier, hourly, timed, early, clocks, zero, marks, combined: Math.round(combined),
+      variation: combined ? Math.sqrt(Math.max(0, square - combined * combined)) / combined : null,
+      poorPen, eligiblePen: directFire({ tankType: vehicle?.type }) ? eligiblePen : 0,
+    };
+    return { ...row, practice, tankId, wn8, wnx, wnxRated, wnxFallback: sample.wnxExpected?.fallback, hasExpectedValues: !!expected };
   });
 }
 

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import TankChoice from '../components/TankChoice.vue';
+import NotebookList from '../components/NotebookList.vue';
+import SessionForm from '../components/SessionForm.vue';
+import BattleBrief from '../components/BattleBrief.vue';
 import TankLabel from '../components/TankLabel.vue';
 import TankSelect from '../components/TankSelect.vue';
 import TankThumbnail from '../components/TankThumbnail.vue';
@@ -50,10 +54,14 @@ const account = computed(() => {
   return info && info.accountId === config.config?.accountId && info.region === config.config.region ? info : undefined;
 });
 const review = shallowRef<SessionReview | null>(null);
+const reviewedTank = ref<string>();
 const loading = ref(false),
   error = ref('');
 const selected = useBattleSelection(review);
-const { openBattle } = useBattleStore();
+const battleStore = useBattleStore();
+function openBattle(battle: BattleRecord, view?: 'coach' | 'stats') {
+  battleStore.openBattle(battle, view, undefined, { ...filters.value, sort: sort.value, ascending: ascending.value, earlyOnly: earlyOnly.value });
+}
 const info = ref<'details' | 'coach'>();
 function explainCoach(battle?: BattleRecord) {
   selected.value = battle ?? null;
@@ -97,8 +105,30 @@ let restoreSampleFocus = false;
 const log = ref<InstanceType<typeof RecentBattles>>();
 const limit = 20;
 const filters = ref<SessionQuery>({ period: 'last' });
-const sort = ref<SessionSort>('playedAt'),
-  ascending = ref(false);
+const switchingTank = computed(() => loading.value && !!review.value && reviewedTank.value !== filters.value.tankKey);
+const prefsKey = 'hd-log:' + config.config?.region + ':' + config.config?.accountId;
+const sorts: SessionSort[] = ['playedAt', 'tankName', 'mapName', 'result', 'lifeTime', 'damage', 'assist', 'kills', 'wn8', 'wnx'];
+function preferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(prefsKey) || '{}');
+    return {
+      sort: sorts.find(k => k === saved?.sort) ?? 'playedAt',
+      ascending: saved?.ascending === true,
+      period: periods.find(([k]) => k === saved?.period)?.[0],
+      reports: saved?.reports === true,
+      tank: typeof saved?.tank === 'string' && saved.tank.length <= 256 ? saved.tank : undefined,
+    };
+  } catch { return { sort: 'playedAt' as const, ascending: false }; }
+}
+const initial = preferences();
+const sort = ref<SessionSort>(initial.sort), ascending = ref(initial.ascending);
+function remember() {
+  const { period, tankKey, day, sessionStart, fromMs, mapName, reportsOnly } = filters.value;
+  const before = preferences();
+  const scope = day || sessionStart || fromMs || mapName ? before : { period, reports: !!reportsOnly, tank: tankKey };
+  try { localStorage.setItem(prefsKey, JSON.stringify({ ...scope, sort: sort.value, ascending: ascending.value })); }
+  catch { /* Filters still work when storage is disabled. */ }
+}
 const library = computed(() => filters.value.period === 'library');
 const session = computed(() => filters.value.period === 'last' || filters.value.sessionStart != null);
 const libraryNote = 'Includes battles with unknown modes. Ratings require a known Random Battle and expected values.';
@@ -158,6 +188,7 @@ async function load(offset = 0, anchorId?: number, jump = false) {
       uiEvent('session-view', 'cancel', { version, full });
       return;
     }
+    reviewedTank.value = filters.value.tankKey;
     review.value = result;
     if (!result.count && !library.value && filters.value.period === 'last' && !narrowed.value) {
       void window.api.getBattlesCount().then(count => {
@@ -194,6 +225,7 @@ function refresh() {
 function changeSort(key: SessionSort) {
   ascending.value = key === sort.value ? !ascending.value : ['tankName', 'mapName', 'result'].includes(key);
   sort.value = key;
+  remember();
   log.value?.resetScroll();
   void load();
 }
@@ -215,7 +247,8 @@ function choosePeriod(period: SessionPeriod, reset = false) {
   });
 }
 function tank(key: string) {
-  void router.push({ path: '/', query: { ...route.query, tank: key || undefined } });
+  void router.push({ path: '/', query: { ...route.query, period: String(filters.value.period),
+    reports: filters.value.reportsOnly ? '1' : undefined, tank: key || undefined } });
 }
 function toggleTank(key: string) {
   restoreTankFocus = key;
@@ -226,7 +259,7 @@ function reports() {
   info.value = undefined;
   void router.push({
     path: '/',
-    query: { ...route.query, reports: filters.value.reportsOnly ? undefined : '1' },
+    query: { ...route.query, period: String(filters.value.period), tank: filters.value.tankKey, reports: filters.value.reportsOnly ? undefined : '1' },
   });
 }
 const activeFilters = computed(() => {
@@ -245,27 +278,38 @@ const { markSeen } = useBattlesInvalidation(refresh);
 let initialized = '';
 watch(
   () => route.fullPath,
-  () => {
+  (_, previous) => {
     if (route.path !== '/' || initialized === route.fullPath) return;
+    // A fresh start or a return through the main menu restores the last
+    // regular selection. Explicit links and Back within the log take priority.
+    const saved = !Object.keys(route.query).length && !previous?.startsWith('/?') ? preferences() : undefined;
     initialized = route.fullPath;
     // A changed route already loads the latest version on reactivation.
     markSeen();
     const q = route.query;
     const text = (k: string) => (typeof q[k] === 'string' && q[k] ? String(q[k]) : undefined);
-    const period = periods.find(([k]) => String(k) === q.period)?.[0] ?? 'last';
-    filters.value = {
+    const period = periods.find(([k]) => String(k) === q.period)?.[0] ?? saved?.period ?? 'last';
+    const next: SessionQuery = {
       period,
-      tankKey: text('tank'),
+      tankKey: text('tank') ?? saved?.tank,
       mapName: text('map'),
       day: text('day'),
       sessionStart: Number(q.session) || undefined,
       fromMs: Number(q.fromMs) || undefined,
-      reportsOnly: period !== 'library' && q.reports === '1',
+      reportsOnly: period !== 'library' && (q.reports === '1' || !!saved?.reports),
     };
+    // A tank selection only changes the results. Keep the strip, its keyboard
+    // focus and its horizontal page while the next selection is loading.
+    const current = filters.value;
+    const sameScope = current.period === next.period && current.day === next.day &&
+      current.sessionStart === next.sessionStart && current.fromMs === next.fromMs &&
+      current.mapName === next.mapName && current.reportsOnly === next.reportsOnly;
+    filters.value = next;
+    remember();
     earlyOnly.value = false;
     otherModes.value = false;
     highlight.value = null;
-    review.value = null;
+    if (!sameScope) review.value = null;
     info.value = undefined;
     training.value = false;
     selected.value = null;
@@ -286,8 +330,8 @@ onDeactivated(() => {
       <button class="btn" @click="training = true">{{ $t('Skip to training') }}</button>
       <button v-if="!single" class="btn" @click="log?.focusLog()">{{ $t('Skip to battle log') }}</button>
     </nav>
-    <header class="page-head" :class="{ cover: summary }">
-      <div class="tools">
+    <header class="page-head">
+      <div class="heading">
         <h2>{{ library ? $t('Replay library') : filters.sessionStart ? $t('Saved session') : session ? $t('Session review') : $t('Battle overview') }}</h2>
         <p
           class="note"
@@ -300,7 +344,11 @@ onDeactivated(() => {
           <Icon v-if="timing" name="calendar" /> {{ timing }}
           <strong v-if="review?.count && !library">· {{ number(review.count) }} {{ $noun(review.count, 'battle') }}</strong>
         </p>
-        <button v-if="!library && review?.total && stats" class="action" @click="info = 'details'">
+      </div>
+      <div class="tools">
+        <NotebookList />
+        <TankChoice />
+        <button v-if="!library && review?.total && stats" class="action" :disabled="switchingTank" @click="info = 'details'">
           {{ $t('Details') }} <Icon name="chev" class="w-3" />
         </button>
       </div>
@@ -309,31 +357,9 @@ onDeactivated(() => {
         <span v-if="account.wtr != null" :title="$t('World of Tanks Rating for this account')">WTR <b>{{ number(account.wtr) }}</b></span>
         <span v-if="account.personalRating != null" :title="$t('Personal Rating for this account')">PR <b>{{ number(account.personalRating) }}</b></span>
       </div>
-      <SessionCard v-if="summary && review" :review="review" :filters="filters" />
-      <p v-if="summary && review?.lastChange && latest" class="note change">
-        {{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
-      </p>
     </header>
-    <template v-if="!library && !error && review">
-      <div v-if="stats?.battles" class="totals">
-        <span v-if="review.count > 1">{{ $t('Frags / battle') }} <b>{{ fixed(stats.avgFrags, 2) }}</b></span>
-        <template v-if="review.reports.battles">
-          <span v-if="review.reports.battles < review.count" class="coverage">
-            {{ number(review.reports.battles) }} {{ $noun(review.reports.battles, 'full report') }}
-          </span>
-          <span :title="$t('Tanks with Marks of Excellence on the gun in full reports')">
-            <Icon name="marks" /> MoE <b>{{ review.markedTanks }} {{ $noun(review.markedTanks, 'tank') }}</b>
-          </span>
-          <span><Icon name="xp" /> {{ $t('XP') }} <b>{{ number(review.totalXp) }}</b></span>
-          <span>
-            <Icon name="coins" /> {{ $t('Net credits') }}
-            <b :class="{ positive: stats.totalNetCredits > 0, negative: stats.totalNetCredits < 0 }">{{ signed(stats.totalNetCredits) }}</b>
-          </span>
-        </template>
-      </div>
-      <SessionTanks v-if="review.sessionTanks?.length" ref="strip" :tanks="review.sessionTanks" :selected="filters.tankKey"
-        :aria-label="session ? $t('Session tanks') : $t('Tanks in this period')" @select="toggleTank" />
-    </template>
+    <SessionTanks v-if="!library && !error && review?.sessionTanks?.length" ref="strip" :tanks="review.sessionTanks" :selected="filters.tankKey"
+      :aria-label="session ? $t('Session tanks') : $t('Tanks in this period')" @select="toggleTank" />
     <div class="tools sample">
       <div class="tools filters">
         <select
@@ -368,13 +394,13 @@ onDeactivated(() => {
         <button class="action coach-rule" :title="$t('When does the coach work?')" aria-haspopup="dialog" @click="explainCoach()">
           <Icon name="info" /> <span>{{ $t('When does the coach work?') }}</span>
         </button>
-        <button v-if="!run" class="btn training ml-auto" @click="training = true">
+        <button v-if="!run" class="btn training ml-auto" :disabled="switchingTank" @click="training = true">
           <Icon name="coach" /> {{ $t('Tips and training') }} <Icon name="chev" />
         </button>
       </template>
     </div>
     <div v-if="activeFilters || filters.sessionStart" class="tools mb-2">
-      <router-link v-if="filters.sessionStart" class="action" to="/">{{ $t('Back to last session') }}</router-link>
+      <router-link v-if="filters.sessionStart" class="action" to="/?period=last">{{ $t('Back to last session') }}</router-link>
       <template v-if="activeFilters">
         <b>{{ $t(activeFilters) }}</b>
         <button class="action" @click="choosePeriod(filters.period, true)">{{ $t('Clear filters ×') }}</button>
@@ -384,7 +410,7 @@ onDeactivated(() => {
       {{ $t(error) }} <button class="btn" @click="refresh">{{ $t('Retry') }}</button>
     </div>
     <div v-else-if="!review" class="dim" role="status">{{ $t('Reading your battles…') }}</div>
-    <template v-else-if="review.count || (filters.reportsOnly && review.total)">
+    <div v-else-if="review.count || (filters.reportsOnly && review.total)" class="results" :inert="switchingTank">
       <p v-if="library && !showCoachRecovery" class="note library-note">
         {{ $t(libraryNote) }}
       </p>
@@ -400,13 +426,12 @@ onDeactivated(() => {
           <Icon name="scan" /> {{ scan.scanning ? $t('Scanning…') : $t('Retry scan') }}
         </button>
       </div>
-      <button v-if="run && !library" class="tools drill" @click="training = true">
-        <Icon name="pin" /> {{ run.finished ? $t('Completed') : $t('Active drill') }} · {{ run.battles.length }}/5
-        <b><TankLabel :image-key="run.goal.key" :name="run.goal.name" /> · {{ criterion(run.goal) }}</b><Icon name="chev" class="ml-auto" />
-      </button>
-      <p v-if="!review.count" class="blank">
-        {{ $t('No full reports here yet. Select All to see counters and pending results.') }}
-      </p>
+      <div v-if="summary" class="cover">
+        <SessionCard :review="review" :filters="filters" />
+        <p v-if="review.lastChange && latest" class="note change">
+          {{ $t('Change after') }} {{ mapLabel(latest.mapName) }} · {{ clock.format(latest.playedAt) }}
+        </p>
+      </div>
       <section v-else-if="single" class="single cover" :aria-label="$t('Battle log')">
         <div class="tools">
           <TankThumbnail :image-key="single.tankKey" :tank-id="single.tankId" :type="single.tankType" />
@@ -437,7 +462,32 @@ onDeactivated(() => {
           <router-link class="action" to="/?period=library">{{ $t('All battles') }} <Icon name="next" /></router-link>
         </div>
       </section>
-      <template v-else>
+      <div v-if="!library && stats?.battles && (review.count > 1 || review.reports.battles)" class="totals">
+        <span v-if="review.count > 1">{{ $t('Frags / battle') }} <b>{{ fixed(stats.avgFrags, 2) }}</b></span>
+        <template v-if="review.reports.battles">
+          <span v-if="review.reports.battles < review.count" class="coverage">
+            {{ number(review.reports.battles) }} {{ $noun(review.reports.battles, 'full report') }}
+          </span>
+          <span :title="$t('Tanks with Marks of Excellence on the gun in full reports')">
+            <Icon name="marks" /> MoE <b>{{ review.markedTanks }} {{ $noun(review.markedTanks, 'tank') }}</b>
+          </span>
+          <span><Icon name="xp" /> {{ $t('XP') }} <b>{{ number(review.totalXp) }}</b></span>
+          <span>
+            <Icon name="coins" /> {{ $t('Net credits') }}
+            <b :class="{ positive: stats.totalNetCredits > 0, negative: stats.totalNetCredits < 0 }">{{ signed(stats.totalNetCredits) }}</b>
+          </span>
+        </template>
+      </div>
+      <SessionForm v-if="review.form?.length" :signals="review.form" />
+      <BattleBrief v-if="filters.period === 'last' && !narrowed" :review="review" />
+      <button v-if="run && !library" class="tools drill" @click="training = true">
+        <Icon name="pin" /> {{ run.finished ? $t('Completed') : $t('Active drill') }} · {{ run.battles.length }}/5
+        <b><TankLabel :image-key="run.goal.key" :name="run.goal.name" /> · {{ criterion(run.goal) }}</b><Icon name="chev" class="ml-auto" />
+      </button>
+      <p v-if="!review.count" class="blank">
+        {{ $t('No full reports here yet. Select All to see counters and pending results.') }}
+      </p>
+      <template v-else-if="!single">
         <BattleChart
           v-if="!hidden && !library && review.chart.some((b) => b.result !== 'incomplete')"
           :review="review"
@@ -477,7 +527,7 @@ onDeactivated(() => {
       <p v-if="!library && stats?.battles && stats.wnxRated < stats.battles" class="note mt-2">
         {{ $t('WNX covers {0} of {1} results. The remaining battles lack complete data or matching tank values.', stats.wnxRated, stats.battles) }}
       </p>
-    </template>
+    </div>
     <section v-else-if="!scan.error" class="blank empty">
       <h3>{{ scan.scanning ? $t('Reading your replays…') : $t('No matching battles') }}</h3>
       <p>
@@ -490,7 +540,7 @@ onDeactivated(() => {
         }}
       </p>
       <div class="tools justify-center mt-4">
-        <button v-if="narrowed" class="btn primary" @click="router.push('/')">
+        <button v-if="narrowed" class="btn primary" @click="choosePeriod('last', true)">
           {{ $t('Last session') }}
         </button>
         <button v-else-if="otherModes" class="btn primary" @click="choosePeriod('library')">{{ $t('Browse all modes') }}</button>
@@ -563,10 +613,12 @@ onDeactivated(() => {
   margin-bottom: 0;
 }
 .page-head .tools { gap: 8px 18px; }
+.heading { display: grid; gap: 4px; flex: 1 0 min(100%, 360px); grid-template-columns: minmax(0, 1fr); }
 .page-head .note {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 20px;
 }
 .page-head .action {
   color: var(--gold);
@@ -586,17 +638,12 @@ onDeactivated(() => {
 }
 .account b { margin-left: 3px; font-size: 16px; }
 .account b, .totals b:not(.positive,.negative) { color: var(--fg); }
-.cover .account {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  background: color-mix(in srgb, var(--card) 92%, transparent);
-}
-.totals { gap: 4px 22px; flex-wrap: wrap; margin-top: 9px; }
+.totals { gap: 4px 22px; flex-wrap: wrap; margin-bottom: 12px; }
 .totals svg { width: 16px; height: 16px; }
 .coverage { border-left: 1px solid var(--control); padding-left: 16px; }
 .cover {
   display: grid;
+  margin-bottom: 10px;
   align-content: center;
   grid-template-columns: minmax(0, 1fr);
   gap: clamp(10px, 1.4vh, 18px);
@@ -617,15 +664,15 @@ onDeactivated(() => {
   mask-image: linear-gradient(90deg, transparent, #0004 27%, #000 48%);
   border-radius: inherit;
 }
-.cover h2 {
-  font-size: clamp(30px, 2.9vw, 46px);
-}
+.results[inert] { opacity: .5; }
 .cover .change { margin-top: -6px; }
 .sample {
   gap: 8px 16px;
+  align-items: flex-start;
   padding-block: clamp(12px, 1.8vh, 22px);
 }
 .filters { gap: 8px; }
+.sample > .note { min-height: 44px; display: inline-flex; align-items: center; }
 .sample .segmented { background: var(--card); }
 .sample .segmented [aria-pressed='true'] {
   color: var(--gold);
@@ -693,6 +740,7 @@ select {
   select { max-width: 165px; }
   .page-head .note { font-size: 12px; }
   .page-head .tools { gap: 6px 12px; }
+  .heading { flex-basis: min(100%, 300px); }
   .cover { padding-right: 32%; }
   .cover::before { width: 43%; }
 }
@@ -701,11 +749,7 @@ select {
   .coach-rule span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   .training { padding-inline: 9px; }
 }
-@media (901px <= width <= 1150px) {
-  .page-head.cover > .tools { margin-inline-end: -54px; }
-}
 @media (max-width: 900px) {
-  .cover .account { position: static; justify-self: start; padding: 0; }
   .totals { gap: 4px 14px; }
   .filters .field { max-width: 145px; }
   .training svg:last-child { display: none; }
@@ -729,14 +773,14 @@ select {
   .cover::before { width: 100%; height: 176px; mask-image: linear-gradient(90deg, transparent 8%, #0003 52%, black 80%), linear-gradient(black 25%, transparent 70%); }
   .cover .tools { max-width: 100%; }
   .cover > .tools:first-child { max-width: 75%; }
-  .cover h2 { font-size: 26px; }
+  .page-head h2 { font-size: 26px; }
   .sample .tabs { width: 100%; }
   .sample .tabs button { flex: 1 0 auto; }
   .filters .field { font-size: 12px; padding-left: 7px; }
 }
 @media (max-height: 800px) and (min-width: 901px) {
   .cover { padding-block: 10px 14px; gap: 8px; min-height: 132px; }
-  .cover h2 { font-size: 28px; }
+  .page-head h2 { font-size: 28px; }
   .sample { padding-block: 8px; }
 }
 </style>

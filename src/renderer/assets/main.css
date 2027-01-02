@@ -231,6 +231,11 @@ button:has(> svg[data-forward]) {
 .btn:not(.primary):hover {
   background-color: var(--gold-bg);
 }
+.btn[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: var(--gold-bg);
+}
 .btn.primary {
   color: var(--ink);
   background: var(--accent);

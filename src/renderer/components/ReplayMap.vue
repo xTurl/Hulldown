@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdviceBasis from './AdviceBasis.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { uiEvent } from '../diagnostics';
 import { useReplayCamera } from '../composables/useReplayCamera';
@@ -82,6 +83,7 @@ async function showEvent(inbound: boolean) {
   element?.scrollIntoView({ block: 'center' });
 }
 defineExpose({
+  location: computed(() => current.value ? replayTime(current.value.time) + ' · ' + sector.value : undefined),
   receiving,
   showingOpening: computed(() => !receiving.value && selected.value === 0),
   showOpening: () => showEvent(false),
@@ -131,6 +133,27 @@ function pick(event: MouseEvent) {
   const candidates = distances.flatMap((d, i) => d <= nearest + 3 ? [i] : []);
   active.value = candidates[(candidates.indexOf(active.value) + 1) % candidates.length];
 }
+const incomingTip = computed(() => {
+  const origin = source.value;
+  if (origin?.otherSector) return tr('You also took a hit from {0} near this spot in the previous 12 seconds. Before peeking again, cut off one of those two angles.', origin.otherSector);
+  if (origin?.angle == null || Math.abs(origin.angle) < 45) return;
+  return Math.abs(origin.angle) >= 135 ? tr('The hit came from behind relative to your shot. Check the opposite approach before peeking again.')
+    : origin.angle < 0 ? tr('The hit came from about {0}° to the left of your shot. Keep that side covered next time you peek.', Math.round(-origin.angle / 5) * 5)
+      : tr('The hit came from about {0}° to the right of your shot. Keep that side covered next time you peek.', Math.round(origin.angle / 5) * 5);
+});
+const firingTip = computed(() => {
+  const origin = incomingAfterShot.value, ctx = context.value, s = shot.value;
+  if (!s || !ctx) return;
+  if (origin?.angle != null && Math.abs(origin.angle) >= 45)
+    return tr('The shot that hit you came from a different direction. Before peeking again, check sector {0} as well.', origin.sector);
+  if (ctx.comparison) return tr('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', ctx.comparison.metres);
+  if (s.lost && ctx.repeatedLoss) return tr('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.');
+  if (s.lost || s.lostAtFire) return shotLossAdvice(s);
+  if (s.ridge) return tr('On a crest like this, ease forward just until you can fire, then reverse down the slope.');
+  if (ctx.count >= 3) return tr('If you get spotted here, change your angle before the next shot so the enemy has to aim again.');
+  if (s.ridge === null) return tr('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.');
+  return undefined;
+});
 </script>
 
 <template>
@@ -232,12 +255,10 @@ function pick(event: MouseEvent) {
         <p class="spread"><b>{{ hit.name ?? $t('Direct hit') }}</b><b class="negative">−{{ number(hit.lost) }} HP</b></p>
         <template v-if="source">
           <p>{{ $t('The shot came from {0}, about {1} m away.', source.sector, number(source.range)) }}</p>
-          <p v-if="source.otherSector" class="tip">{{ $t('You also took a hit from {0} near this spot in the previous 12 seconds. Before peeking again, cut off one of those two angles.', source.otherSector) }}</p>
-          <p v-else-if="source.angle != null && Math.abs(source.angle) >= 45" class="tip">
-            {{ Math.abs(source.angle) >= 135 ? $t('The hit came from behind relative to your shot. Check the opposite approach before peeking again.')
-              : source.angle < 0 ? $t('The hit came from about {0}° to the left of your shot. Keep that side covered next time you peek.', Math.round(-source.angle / 5) * 5)
-                : $t('The hit came from about {0}° to the right of your shot. Keep that side covered next time you peek.', Math.round(source.angle / 5) * 5) }}
-          </p>
+          <p v-if="incomingTip" class="tip">{{ incomingTip }}</p>
+          <AdviceBasis v-if="incomingTip" replay
+            :fact="replayTime(hit.time) + ' · ' + source.sector + ' · −' + number(hit.lost) + ' HP'"
+            :hypothesis="incomingTip" />
           <p v-if="source.rock">
             {{ source.rock.left ? $t('Facing the shooter, a rock was on your left. The marked point is about {0} m away.', source.rock.metres)
               : $t('Facing the shooter, a rock was on your right. The marked point is about {0} m away.', source.rock.metres) }}
@@ -275,17 +296,10 @@ function pick(event: MouseEvent) {
           <p v-if="context.count >= 3">{{ $t('In the last minute you fired {0} times within 15 m of this spot.', context.count) }}</p>
           <p v-if="shot.ridge">{{ $t('About {0} m ahead of the gun, the ground was {1} m higher than under your tank. That rise may have screened the lower hull in the direction you fired.', shot.ridge.distance, fixed(shot.ridge.height, 1)) }}</p>
           <p v-else-if="shot.ridge === null">{{ $t('The terrain profile shows no clear screen between 5 and 35 m ahead of the gun.') }}</p>
-          <p v-if="incomingAfterShot?.angle != null && Math.abs(incomingAfterShot.angle) >= 45" class="tip">
-            {{ $t('The shot that hit you came from a different direction. Before peeking again, check sector {0} as well.', incomingAfterShot.sector) }}
-          </p>
-          <template v-else-if="context.comparison">
-            <p class="tip">{{ $t('You fired in a similar direction {0} m away. A rise there may have screened your lower hull. If that spot is still safe, try firing from there.', context.comparison.metres) }}</p>
-          </template>
-          <p v-else-if="shot.lost && context.repeatedLoss" class="tip">{{ $t('You lost HP after more than one shot here. Next time, move to a different firing angle before peeking again.') }}</p>
-          <p v-else-if="shot.lost || shot.lostAtFire" class="tip">{{ shotLossAdvice(shot) }}</p>
-          <p v-else-if="shot.ridge" class="tip">{{ $t('On a crest like this, ease forward just until you can fire, then reverse down the slope.') }}</p>
-          <p v-else-if="context.count >= 3" class="tip">{{ $t('If you get spotted here, change your angle before the next shot so the enemy has to aim again.') }}</p>
-          <p v-else-if="shot.ridge === null" class="tip">{{ $t('Before firing, leave yourself a way out. If you have nowhere to pull back, change position first.') }}</p>
+          <p v-if="firingTip" class="tip">{{ firingTip }}</p>
+          <AdviceBasis v-if="firingTip" replay :fact="replayTime(shot.time) + ' · ' + sector"
+            :observation="context.count >= 3 ? $t('In the last minute you fired {0} times within 15 m of this spot.', context.count) : undefined"
+            :hypothesis="firingTip" />
           <button v-if="afterShot != null" class="action" @click="switchView(true, afterShot)">
             {{ reviewLabel }} <Icon name="next" />
           </button>

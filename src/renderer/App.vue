@@ -44,6 +44,8 @@ watch(
   () => route.fullPath,
   async (to, from) => {
     if (content.value && !from.startsWith('/battle/')) positions.set(from, content.value.scrollTop);
+    // Switching filters in the session should not scroll the active controls away.
+    if (route.path === '/' && from.split('?')[0] === '/') return;
     await nextTick();
     if (content.value) content.value.scrollTop = positions.get(to) ?? 0;
   },
@@ -160,7 +162,7 @@ function closeWhatsNew() {
             <Icon name="close" />
           </button>
         </div>
-        <main ref="content" class="flex-1 overflow-y-auto" :class="{ '[scrollbar-gutter:stable]': route.name === 'battle' }">
+        <main ref="content" class="flex-1 overflow-y-auto" :class="{ '[scrollbar-gutter:stable]': route.name === 'battle' || route.path === '/' }">
           <!-- Cache only the data-heavy list views. TankDetail (per-id data)
                and Settings (fresh form state) remount on each visit. -->
           <router-view v-slot="{ Component }">

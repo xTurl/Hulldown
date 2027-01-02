@@ -273,3 +273,15 @@ export function withMap<T>(replayDir: string, map: string, use: (data: MapFiles)
     });
   });
 }
+
+// A batch needs one overview and coordinate frame, without terrain, model or
+// zoom reconstruction. Never combine two internal arenas with the same label.
+export function historyField(dir: string, map: string): MapFiles {
+  if (!/^[0-9]{2,4}_[a-zA-Z0-9_]{1,64}$/.test(map)) throw Error('Invalid arena name');
+  const folder = path.resolve(dir, '..', 'res', 'packages');
+  const bounds = withPackage(folder, 'scripts', load => readBounds(load('scripts/arena_defs/' + map + '.xml')));
+  let background: Uint8Array | undefined;
+  try { background = withPackage(folder, map, load => minimap(load('spaces/' + map + '/mmap.dds'))); }
+  catch { /* The sector grid also works without a texture. */ }
+  return { bounds, background };
+}

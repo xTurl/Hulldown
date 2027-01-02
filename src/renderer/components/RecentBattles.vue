@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { identifies, useNotebook } from '../stores/notebook';
 import TankTier from './TankTier.vue';
 import MasteryBadge from './MasteryBadge.vue';
 import { mapLabel } from '../i18n';
@@ -13,6 +14,7 @@ import { wn8Label, clock, date, number, wnxDescription } from '../utils/format';
 import Icon from './Icon.vue';
 import TankThumbnail from './TankThumbnail.vue';
 
+const book = useNotebook();
 const scan = useScanStore();
 const props = defineProps<{
   review: SessionReview;
@@ -116,7 +118,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
         <Icon name="session" />{{ hidden ? $t('Show') : $t('Hide') }} {{ $t('chart') }}
       </button>
       <router-link v-if="!library" class="action" to="/?period=library">{{ $t('All battles') }} <Icon name="next" class="size-4" /></router-link>
-      <router-link v-else class="action" to="/">{{ $t('Last session') }} <Icon name="next" class="size-4" /></router-link>
+      <router-link v-else class="action" to="/?period=last">{{ $t('Last session') }} <Icon name="next" class="size-4" /></router-link>
     </div>
     <p class="note mb-2" v-if="earlyOnly">
       {{ $t('Only the log is filtered. Full reports with the tank destroyed before 2:00.') }}
@@ -151,6 +153,7 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
             @mousemove="($event.movementX || $event.movementY) && $emit('focus', b.id)"
           >
             <td class="dim" data-field="playedAt" :title="date.format(b.playedAt)">
+              <span v-if="book.entries.some(e => e.favorite && identifies(b, e))" class="text-gold" :title="$t('Favourite battle')">★</span>
               <small v-if="dates">{{ date.format(b.playedAt) }}</small>
               <span v-if="chartVisible && ordinals.has(b.id)" class="ordinal">{{ ordinals.get(b.id) }}</span
               >{{ clock.format(b.playedAt) }}

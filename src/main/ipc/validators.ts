@@ -59,6 +59,8 @@ export function assertConfig(data: unknown): AppConfig {
   };
 }
 
+export const sessionCursor = z.int().positive().optional();
+export const mapHistoryArgs = z.tuple([z.string().min(1).max(256), z.union([z.literal(0), z.literal(SESSION_DAYS)])]);
 export const sessionQuerySchema = z.object({
   period: z.union([z.enum(['last', 'all', 'library']), z.literal(SESSION_DAYS)]),
   day: z.iso.date().optional(),

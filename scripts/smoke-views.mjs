@@ -43,10 +43,19 @@ export async function checkViews(folder, mode, fromBaseline) {
     return rows.length === 1 && rows[0].innerText.includes('Mines')
       && [...rows[0].cells].some(cell => cell.innerText.replace(/\D/g, '') === '2345');
   };
+  if (mode === 'restart') {
+    // Both setup and upgrade leave the log in the replay library.
+    const period = 'select[aria-label="Period"]';
+    await wait('restored replay library and saved damage', () => find(period)?.value === 'library' && imported());
+    if (!fromBaseline) {
+      find(period).value = 'last';
+      find(period).dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
   if (fromBaseline) {
     // Schema 3 has no confirmed bonus type. With no replay, only the library
     // can show this battle. Never infer Random from the old gameplay label.
-    await click('section.empty button.primary');
+    if (mode !== 'restart') await click('section.empty button.primary');
     await wait('migrated history', imported);
     if (find(log + ' button.coach') || find('#whats-new-title')) throw new Error('Unexpected Coach or repeated release notes');
     await click(log + ' button.stats');
@@ -61,8 +70,13 @@ export async function checkViews(folder, mode, fromBaseline) {
   await wait('session tank, nation and damage without game images', () =>
     find(tankCard + ' .flag')?.title === 'USA' && !find(tankCard + ' .flag img')
       && find(tankCard + ' .averages')?.innerText.includes('2,345') && find(tankCard + ' .wnx-value'));
+  const originalCard = find(tankCard);
+  originalCard.focus({ preventScroll: true });
   await click(tankCard);
-  await wait('filter by session tank', () => find(tankCard)?.getAttribute('aria-pressed') === 'true');
+  await wait('filter by session tank', () => find(tankCard)?.getAttribute('aria-pressed') === 'true'
+    && find('main .page[aria-busy="false"]'));
+  if (find(tankCard) !== originalCard || document.activeElement !== originalCard)
+    throw new Error('Changing the tank filter replaced the card or lost keyboard focus');
   await click(tankCard);
   await wait('clear session tank filter', () => find(tankCard)?.getAttribute('aria-pressed') === 'false');
   const tankFilter = find('.filters select.tank-select');
@@ -305,11 +319,21 @@ export async function checkSessionScan(partial, fromBaseline) {
     find('dialog[open] button[aria-label="Close"]').click();
     await wait('coach reason closed', () => !find('dialog[open]'));
     if (fromBaseline) return;
+    // The full-report filter reduces this session from two starts to one.
+    // The selection controls must stay under the pointer in both layouts.
+    const controls = () => ['.strip', '.filters'].map(selector => find(selector).getBoundingClientRect().top);
+    const before = controls();
+    function checkPositions() {
+      if (controls().some((top, index) => Math.abs(top - before[index]) > 1))
+        throw new Error('Session controls moved between the summary and single battle');
+    }
     find('.sample .tabs button:last-child').click();
     await wait('single full report', () => find('.single')?.innerText.includes('Mines'));
+    checkPositions();
     if (find('.coach-recovery')) throw new Error('Garage instructions shown for full reports only');
     find('.sample .tabs button:first-child').click();
     await wait('all results', () => rows().length === 2);
+    checkPositions();
     return;
   }
   if (find('.coach-recovery')) throw new Error('Stale garage instructions after receiving the full report');

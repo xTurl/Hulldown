@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRecording, type Match, type Recording } from '../main/services/spatial/analysis';
+import { visitPoints } from '../main/services/spatial/history';
 import type { MapFiles } from '../main/services/spatial/map-files';
 import { activeRecordingRow, clipEndEvent, replayFocusReason } from '../renderer/utils/replay-focus';
 import type { BattleMap } from '../shared/types/battle-map';
@@ -508,6 +509,7 @@ describe('nearby support', () => {
     expect(change(map)).toBeUndefined();
     map.allies![0].destroyedAt = 10;
     expect(change(map)).toMatchObject({ time: 12, support: { advanced: false, threat: 'F5' } });
+    expect(visitPoints(map).support).toMatchObject({ time: 10, x: .2, y: .5 });
     map.contacts = [];
     expect(change(map)).toBeUndefined();
   });

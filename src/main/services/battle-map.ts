@@ -6,7 +6,7 @@ import { directFire } from '../coach/insights';
 import { Worker } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { AppConfig } from '../../shared/types';
+import type { AppConfig, BattleRecord } from '../../shared/types';
 import type { BattleMapResult } from '../../shared/types/battle-map';
 import { canReadBattleMap, canReadRecordingEvents } from '../../shared/utils/training';
 import { getBattleByArenaId } from './repos/battles-repo';
@@ -14,9 +14,22 @@ import { indexedReplay } from './replay-parser';
 import type { MapRequest } from './spatial/read';
 import { getVehicle, resolveTankId } from './wg-data';
 
+export function mapRequest({ accountId, region, replaysDir: dir }: AppConfig, b: BattleRecord): MapRequest {
+  const { arenaId, playedAt, tankKey, damageReceived, shots, duration, lifeTime } = b;
+  const recordingOnly = canReadRecordingEvents(b);
+  const type = getVehicle(b.tankId ?? resolveTankId(tankKey, b.tankName))?.type;
+  return {
+    dir, filename: indexedReplay(dir, accountId, region, arenaId, b.source === 'report' || recordingOnly ? playedAt : undefined),
+    recordingOnly: recordingOnly ? { mapName: b.mapName, battleType: b.battleType } : undefined,
+    garage: !recordingOnly && b.source === 'report' ? { mapName: b.mapName, battleType: b.battleType, survived: b.survived } : undefined,
+    match: { accountId, region, arenaId, playedAt, tankKey, damageReceived, shots, duration, lifeTime,
+      directFire: directFire({ tankType: type }) },
+  };
+}
+
 let active: { cancel: () => void; worker: Worker; key: string; result: Promise<BattleMapResult> } | undefined;
 
-// Only the open battle is analysed. Rapidly switching rows cancels older work.
+// Playback analyses one battle at a time. Map history has its own worker.
 export async function getBattleMap(config: AppConfig, arenaId: string): Promise<BattleMapResult> {
   const { accountId, region, replaysDir: dir } = config;
   const b = getBattleByArenaId(accountId, arenaId, region);
@@ -26,16 +39,9 @@ export async function getBattleMap(config: AppConfig, arenaId: string): Promise<
     return { status: 'missing' };
   }
   diag('map','selected','detail',battleTrace(b));
-  const { playedAt, tankKey, damageReceived, shots, duration, lifeTime } = b;
-  const type = getVehicle(b.tankId ?? resolveTankId(tankKey, b.tankName))?.type;
-  const request: MapRequest = {
-    dir, filename: indexedReplay(dir, accountId, region, arenaId, b.source === 'report' || recordingOnly ? playedAt : undefined),
-    recordingOnly: recordingOnly ? { mapName: b.mapName, battleType: b.battleType } : undefined,
-    garage: !recordingOnly && b.source === 'report' ? { mapName: b.mapName, battleType: b.battleType, survived: b.survived } : undefined,
-    match: { accountId, region, arenaId, playedAt, tankKey, damageReceived, shots, duration, lifeTime,
-      directFire: directFire({ tankType: type }) },
-  };
+  const request = mapRequest(config, b);
   const key = JSON.stringify(request);
+
   if (active?.key === key) return active.result;
   active?.cancel();
   const start = Date.now();

@@ -313,6 +313,11 @@ export interface ReplayMapStat {
 }
 
 export interface ReplayTankStat {
+  practice?: {
+    tier?: number; hourly: number | null; timed: number; variation: number | null;
+    early: number; clocks: number; zero: number; marks: number; combined: number;
+    poorPen: number; eligiblePen: number;
+  };
   wnxRated?: number;
   wnxFallback?: boolean;
   tankId?: number; wn8: number | null; wnx: number | null; hasExpectedValues: boolean; survivalRate: number;
@@ -422,6 +427,7 @@ export interface SessionReview extends TodaySession {
   wn8Estimated?: boolean;
   wnxEstimated?: boolean;
   insights?: import('./insights').CoachInsight[];
+  form?: import('./insights').FormSignal[];
   expectedAt?: number | null;
   wnxUpdatedAt?: number;
   /** Change in session averages and aggregate ratings from the latest complete battle. */

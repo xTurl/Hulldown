@@ -1,4 +1,5 @@
-<script setup lang="ts">
+<script setup lang='ts'>
+import AdviceBasis from '../components/AdviceBasis.vue';
 import { mapLabel, language, tr } from '../i18n';
 import { uiEvent } from '../diagnostics';
 import { dateFormatter, date, number } from '../utils/format';
@@ -333,6 +334,9 @@ watch(
                 :alt="$t('Tank using the crest of a ridge for cover')"
               />
               <p>{{ $t(goal.instruction) }}</p>
+              <AdviceBasis :battle="selection.evidence[0]" :fact="selection.family === 'highlight' ? drill.reason : undefined"
+                :observation="selection.family !== 'highlight' ? $t(selection.detail) : undefined"
+                :hypothesis="selection.canTrain ? $t(goal.instruction) : undefined" />
               <template v-if="selection.canTrain">
                 <b class="target">{{ criterion(goal) }}</b>
                 <p class="note">

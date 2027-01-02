@@ -65,6 +65,14 @@ Hulldown reads vehicle models, flags and badges from the game installation next 
 - Choose **All battles** for the replay library. **All modes** includes older entries with an unknown mode. A Frontline battle with several vehicles appears once under **Multiple vehicles**. Open it for combined figures and the vehicle count. Rescanning the original replay corrects earlier single-vehicle results.
 - Open **Monitor** for a compact view, with or without a drill. **Previous battles** opens the two earlier reports when available. Choose a [credit goal](#credit-goals) to show its progress alongside the session.
 
+### After a battle
+
+**Latest full report** in the last session and Monitor gives a short review and a suggestion for the next battle. It uses the newest eligible report in the chart. The time and map identify that battle even if a newer result is pending. Select **Compact view** in Monitor to hide extra detail.
+
+**Session observation** compares up to 12 recent full reports with up to 12 earlier reports in the same session, tank and mode. Each group needs at least four eligible reports covering at least two thirds of the group. The comparison checks early destructions, penetration, damage (including assistance for light tanks) and HP balance against opponents who both dealt and received damage. It cannot establish why your results changed.
+
+The log remembers the period, tank, full-report filter and sorting for this account and region. When you open a report from the log, use **J** for the next battle in that order and **K** for the previous one. These shortcuts pause while you edit notes or use a dialog.
+
 ### Ratings and coverage
 
 **Account** shows the latest available [World of Tanks Rating (WTR)](https://developers.wargaming.net/reference/all/wot/account/wtr/) and [Personal Rating (PR)](https://developers.wargaming.net/reference/eu/wot/account/info/) from public WG sync. Session filters leave both ratings unchanged. Select **Sync WG data** in the player menu to refresh them.
@@ -85,6 +93,10 @@ Open **Lab** beside a score or go to **Coach → WN8 / WNX lab**. The lab uses f
 ## Review a battle
 
 Select a battle in the log to open its own page. **Statistics** shows the recorded figures, credits and available damage breakdown by opponent. **Coach** opens a review for a full single-vehicle Random Battle. For light tanks, the battle comparison and the vehicle and weekly trends use damage plus assistance. The optional starter drill uses average assistance. Switch tabs without losing your selected shot. Use **Back** or press Esc to return to the list. Incomplete battles and estimates still show the available details.
+
+Expand **Why this advice?** to see the recorded facts, the coach's observations and any hypothesis about a different decision. **Flag questionable advice** copies the advice into a local note for the example battle. Select **Save** to keep it. Flags have no effect on coaching or scores.
+
+Open **Notes** to mark a favourite or write a private note. When a replay position is available, **Insert position** adds the selected time and sector. The **Battle notebook** in Session lists saved battles and can show only favourites or flagged advice. The notebook stays in local profile storage, separated by account and region. Clearing that storage removes the notes.
 
 In **Statistics**, look for **Recorded events**. The two columns list **My shots** and **Hits and HP losses**, each in time order. Select a column heading to filter by outcome, including ricochets and hits for zero HP. The two columns stack when space is limited. Hover over a shot or focus it with the keyboard to highlight the opponent in the table when the recording matches the report. For a confirmed direct hit, the shot row shows the tank you hit and how much HP it lost. Zero means the recorded impact caused no immediate HP loss. The other column includes HP losses from all causes, with the responsible tank when known.
 
@@ -150,6 +162,21 @@ An unfinished drill carries over between sessions. If you have attempts, **End d
 - **Tanks** lets you compare the Wargaming (WG) career statistics of two vehicles or follow local results for 7, 30 or 60 days or all time. **Damage drops** flags a decline of at least 150 average damage and 20% against up to 30 earlier battles. Each sample needs at least five full reports.
 - **Trends** covers sessions, maps and career progress. Select a session or map to view the underlying battles.
 - **News** brings together official WoT news and patch updates.
+
+### Choosing a tank
+
+**What should I play?** lists up to three tanks per goal using the last 30 days. A tank needs five full Random Battle reports. When garage data is available, only vehicles in the garage qualify.
+
+- Earnings use net credits per hour of battle time across at least five timed reports. Queue and garage time are excluded.
+- WN8 requires known vehicle expectations. Consistency favours a smaller standard deviation of damage plus assistance relative to its mean.
+- Practice highlights recurring early destructions, battles without damage or assistance, or poor penetration. The issue must appear at least twice and in at least a quarter of eligible battles.
+- Gun marks uses the highest recorded mark count on eligible vehicles below three marks, then average damage plus assistance. The reports cannot show progress towards the next mark.
+
+### Comparing positions
+
+In **Trends**, open **Maps** and choose **Positions** for a map. Hulldown checks up to 30 of its newest full reports in the selected period. A readable recording and matching map files are required. Older recordings may differ from the installed map.
+
+Compare one mode at a time and filter by spawn side, vehicle class or result. Switch between opening routes with positions at 1:30, first HP losses, loss of support and firing positions for confirmed damaging shots. Select a sector to narrow the list, then open a battle for context. A missing marker can mean missing evidence. The number of visits and damage totals alone cannot tell you which position is best.
 
 ### Economy
 

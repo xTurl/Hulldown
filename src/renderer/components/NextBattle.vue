@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdviceBasis from './AdviceBasis.vue';
 import TankLabel from './TankLabel.vue';
 import TankTier from './TankTier.vue';
 import Icon from './Icon.vue';
@@ -122,6 +123,9 @@ onDeactivated(() => {
       <h4 class="display">{{ $t(title) }}</h4>
       <p v-if="!monitor || !trainable" class="dim" :class="{ explanation: trainable }">{{ $t(drill.reason) }}</p>
       <p v-else-if="drill.goal.kind !== 'opening'" class="dim">{{ $t(drill.goal.instruction) }}</p>
+      <AdviceBasis v-if="drill.insight" :battle="drill.evidence[0]" :fact="drill.insight.family === 'highlight' ? drill.reason : undefined"
+        :observation="drill.insight.family !== 'highlight' ? $t(drill.insight.detail) : undefined"
+        :hypothesis="trainable ? $t(drill.goal.instruction) : undefined" />
       <p v-if="tankSample" class="note mt-2">
         {{ $t('Full reports for this tank · {0} of {1}', tankSample.reports, tankSample.starts) }}
       </p>

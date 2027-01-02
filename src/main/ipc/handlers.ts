@@ -27,13 +27,14 @@ import { includesEstimatedWnx, reportWnx } from '../services/wnx-reports';
 import { aggregateRatings, validExpected } from '../../shared/utils/wn8';
 import {
   historyArgs, wgAccountArgs, assertString, assertNumber, assertOptionalNumber, assertConfig, assertBoolean, sessionQuerySchema, economyQuerySchema, creditActionSchema, languageSchema,
-  labPeriodSchema, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, updateArgs, setupIconsArgs, battleIconsArgs, thumbnailArgs, externalLinkArgs,
+  labPeriodSchema, sessionCursor, mapHistoryArgs, evidenceSchema, goalSchema, drillActionSchema, historyOffsetSchema, updateArgs, setupIconsArgs, battleIconsArgs, thumbnailArgs, externalLinkArgs,
 } from './validators';
 import type { TankDetails, WhatsNewInfo, UpdateProgress } from '../../shared/types';
 import * as appState from '../services/app-state';
 import { getReleaseNotesSince } from '../../shared/release-notes';
 import { getHistoricalReport, getSavedBattleDebrief, parseSavedAdvice } from '../coach/report-history';
 import { getLocalBattleDebrief, getLocalTankTips, getLocalWeeklyReport } from '../coach/local-coach';
+import { getMapHistory } from '../services/map-history';
 import { getBattleMap } from '../services/battle-map';
 import { prepareReplayRatings, readPlayerInfo, readTankDetails, readTankList } from '../services/public-stats';
 import { readSetupIcons } from '../services/setup-icons';
@@ -179,6 +180,7 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
     const { accountId, region } = playerWithVehicles();
     return getLocalBattleDebrief(accountId, assertString(arenaId, 'arenaId'), region, languageSchema.parse(language));
   });
+  handle('replays:map-history', (...args) => getMapHistory(playerWithVehicles(), ...mapHistoryArgs.parse(args)));
   handle('battle:map', arenaId => getBattleMap(playerWithVehicles(), assertString(arenaId, 'arenaId')));
   handle('battle:saved-debrief', arenaId =>
     getSavedBattleDebrief(configService.getConfig().accountId, assertString(arenaId, 'arenaId'))
@@ -383,11 +385,12 @@ export function registerHandlers(allowed: (event: Electron.IpcMainInvokeEvent) =
     return getEconomy(accountId, query, region);
   });
 
-  handle('replays:sessions', async (limit) => {
+  handle('replays:sessions', async (limit, cursor) => {
+    const before = sessionCursor.parse(cursor);
     const config = configService.getConfig();
     const requested = assertOptionalNumber(limit, 'limit', 30);
     await prepareReplayRatings(config);
-    return getSessions(config.accountId, Math.max(1, Math.min(100, Math.floor(requested))), Date.now(), config.region);
+    return getSessions(config.accountId, Math.max(1, Math.min(100, Math.floor(requested))), Math.min(Date.now(), before ? before - 1 : Infinity), config.region);
   });
 
   handle('app:version', () => app.getVersion());

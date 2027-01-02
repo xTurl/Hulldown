@@ -21,3 +21,14 @@ export interface CoachInsight {
   timeline?: { ids: number[]; total: number };
   targetBasis?: 'earlier' | 'median' | 'first-half';
 }
+
+export interface FormSignal {
+  key: string;
+  name: string;
+  mode: string;
+  kind: 'early' | 'penetration' | 'damage' | 'combined' | 'trades';
+  recent: number;
+  previous: number;
+  ids: number[];
+  earlier: number;
+}

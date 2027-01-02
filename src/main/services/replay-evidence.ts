@@ -77,6 +77,7 @@ export type RecordingTeam = Map<number, {
 }>;
 
 export interface RecordingTeams {
+  side?: 1 | 2;
   enemies?: RecordingTeam;
   allies?: RecordingTeam;
   playerMaxHp?: number;
@@ -112,7 +113,7 @@ export function startingTeams(roster: unknown, name: unknown, tankKey: string, l
     team.set(index, { key: row.vehicleType, until: lifeTime, maxHp: row.maxHealth });
   }
   if (allies.size === 14 && enemies.size === 15) {
-    return { id: own, teams: { allies, enemies, playerMaxHp: me.maxHealth } };
+    return { id: own, teams: { side: me.team, allies, enemies, playerMaxHp: me.maxHealth } };
   }
 }
 
@@ -190,7 +191,7 @@ export function recordingTeams(personal: unknown, owner: number, results: unknow
     const team = row.team === player.team ? allies : enemies;
     team.set(index, destroyed ? { ...tank, destroyedAt: row.lifeTime } : tank);
   }
-  return { enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined,
+  return { side: player.team, enemies: enemies.size === 15 ? enemies : undefined, allies: allies.size === 14 ? allies : undefined,
     playerMaxHp: reportedMaxHp(personal), ...enemies.size === 15 && incomingCounts(personal, enemies) };
 }
 

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import BattleNotes from './BattleNotes.vue';
+import { adviceEditor } from '../stores/notebook';
+import AdviceBasis from './AdviceBasis.vue';
 import TankTier from './TankTier.vue';
 import MasteryBadge from './MasteryBadge.vue';
 import WnxValue from './WnxValue.vue';
@@ -10,7 +13,7 @@ import { battleCoachHint, battleStatus, battleTimeParts, hasBattleCoach, isCoach
 import { useScanStore } from '../stores/scan';
 import { canReadBattleMap, canReadRecordingEvents, validLifetime } from '../../shared/utils/training';
 import { openingReturn } from '../../shared/utils/firing-position';
-import { ref, shallowRef, watch, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { provide, ref, shallowRef, watch, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import type { BattleMapResult } from '../../shared/types/battle-map';
 import type { RecordedEventKind } from '../../shared/utils/replay-timeline';
 import type { BattleRecord, BattleDebrief } from '../../shared/types';
@@ -74,6 +77,9 @@ async function watchEvent(kind: 'hit' | RecordedEventKind, index: number) {
 }
 const events = computed(() => map.value && 'events' in map.value ? map.value.events : undefined);
 const replayMap = ref<InstanceType<typeof ReplayMap>>();
+const notes = ref<InstanceType<typeof BattleNotes>>();
+const location = computed(() => timeline.value ? playback.value?.location : coaching.value ? replayMap.value?.location : undefined);
+provide(adviceEditor, text => notes.value?.edit(text));
 const opening = computed(() => map.value?.status === 'ready' ? openingReturn(map.value) : undefined);
 const split = computed(() => !timeline.value && (coaching.value
   ? map.value?.status === 'ready'
@@ -235,6 +241,7 @@ const lines = computed(() => {
 <template>
   <article data-battle-report class="battle" :class="{ timeline }">
     <header>
+      <slot name="navigation" />
       <button class="action back" @click="$emit('back')">
         <Icon name="next" class="rotate-180" />{{ $t('Back') }}
       </button>
@@ -244,6 +251,7 @@ const lines = computed(() => {
         <TankTier v-if="(battle.vehicleCount ?? 1) === 1" :image-key="battle.tankKey" :tier="battle.tankTier" :tank-id="battle.tankId" />
         {{ battleTitle }}
       </h2>
+      <BattleNotes ref="notes" :battle="battle" :location="location" @editing="playback?.pause()" />
       <MasteryBadge :rank="battle.markOfMastery" :size="32" />
       <div v-if="eligible || canPlay" class="tabs segmented" role="group" :aria-label="$t('Reports')">
         <button :aria-pressed="!coaching && !timeline" @click="switchView('stats')"><Icon name="session" />{{ $t('Statistics') }}</button>
@@ -327,7 +335,7 @@ const lines = computed(() => {
           <section v-if="coaching" class="coach-report my-4 border-y border-line py-3" aria-live="polite">
             <p v-if="error" class="negative">{{ $t(error) }}</p>
             <template v-else-if="report">
-              <CoachLesson v-if="report.lesson" :lesson="report.lesson">
+              <CoachLesson v-if="report.lesson" :lesson="report.lesson" :fact="report.summary" :observation="report.comparison">
                 <template v-if="incomingLesson && map?.status === 'ready' && map.incoming.length">
                   <button v-if="replayMap && !replayMap.receiving" class="action chosen !px-0 justify-self-start" @click="replayMap.showIncoming()">
                     <Icon name="coach" />{{ $t('Show incoming hits') }} <Icon name="next" />
@@ -338,6 +346,7 @@ const lines = computed(() => {
                 </template>
               </CoachLesson>
               <template v-else>
+                <AdviceBasis :fact="report.summary" :observation="report.comparison || report.tips[0]" />
                 <p v-if="baseline" class="comparison">{{ baseline }}</p>
                 <p v-if="report.tips[0]" class="font-bold">{{ $t(report.tips[0]) }}</p>
               </template>
@@ -348,6 +357,8 @@ const lines = computed(() => {
                 <summary>{{ $t('Your opening route') }}</summary>
                 <p>{{ $t('You drove about {0} m before your first shot at {1}. You fired just {2} m from your starting point.', number(opening.distance), duration(opening.time), opening.offset) }}</p>
                 <p class="mt-1">{{ $t('If you plan to defend {0} again, try taking up position there right away so you can support your team sooner.', opening.sector) }}</p>
+                <AdviceBasis replay :fact="opening.sector + ' · ' + duration(opening.time) + ' · ' + number(opening.distance) + ' m'"
+                  :hypothesis="$t('If you plan to defend {0} again, try taking up position there right away so you can support your team sooner.', opening.sector)" />
                 <button v-if="replayMap && !replayMap.showingOpening" class="action !px-0" @click="replayMap.showOpening()">
                   {{ $t('Show first shot on map') }} <Icon name="next" />
                 </button>
