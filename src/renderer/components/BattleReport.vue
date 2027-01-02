@@ -18,7 +18,7 @@ import type { BattleMapResult } from '../../shared/types/battle-map';
 import type { RecordedEventKind } from '../../shared/utils/replay-timeline';
 import type { BattleRecord, BattleDebrief } from '../../shared/types';
 import type { Goal } from '../../shared/types/drill';
-import { wn8Label, number, signed, clock, date, duration, wnxDescription } from '../utils/format';
+import { ratingHint, wn8Label, number, signed, clock, date, duration, wnxDescription } from '../utils/format';
 import { masteryLabel } from '../utils/tankDisplay';
 import { attemptLabel, completion, isReport } from '../utils/drill';
 import CoachShooting from './CoachShooting.vue';
@@ -205,7 +205,7 @@ const lines = computed(() => {
     ['Damage', number(b.damage)],
     ['Assist', number(b.assist)],
     ['Frags', b.kills],
-    ['WN8', wn8Label(b.wn8, b.statsEstimated)],
+    ['WN8', wn8Label(b.wn8)],
     ['WNX', b.wnx ?? '—'],
   ];
   if (full.value) core.push(['XP', number(b.xp)]);
@@ -379,7 +379,7 @@ const lines = computed(() => {
               v-for="[key, value] of lines"
               :key="key"
               :class="{ core: ['Damage', 'Assist', 'Frags'].includes(String(key)) }"
-              :title="key === 'WNX' ? $t(wnxDescription) : undefined"
+              :title="key === 'WNX' ? $t(wnxDescription) : key === 'WN8' ? ratingHint('WN8', battle.wn8 != null && battle.statsEstimated) : undefined"
             >
               <dt class="note">{{ $t(String(key)) }}</dt>
               <dd class="font-bold">

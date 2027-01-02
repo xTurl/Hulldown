@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getWnxColor } from '../../shared/utils/wnx';
-import { wnxDescription } from '../utils/format';
+import { ratingHint, wnxDescription } from '../utils/format';
 
 defineProps<{
   value?: number | null;
@@ -11,9 +11,8 @@ defineProps<{
 
 <template>
   <span v-if="value != null" class="wnx-value" :style="{ backgroundColor: getWnxColor(value) }"
-    :title="$t(fallback ? 'Tomato.gg uses fallback values for some tanks in this sample.'
-      : estimated ? 'This WNX includes results estimated from counters.' : wnxDescription)"
-  >{{ estimated ? '≈' : '' }}{{ value }}{{ fallback ? '*' : '' }}</span>
+    :title="ratingHint('WNX', estimated, fallback) ?? $t(wnxDescription)"
+  >{{ value }}{{ fallback ? '*' : '' }}</span>
   <span v-else class="dim" :title="$t('WNX requires a battle result and matching tank values.')">—</span>
 </template>
 

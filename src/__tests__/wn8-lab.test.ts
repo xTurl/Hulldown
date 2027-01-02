@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Wn8TankSample } from '../shared/types/wn8-lab';
 import { aggregateRatings, calculateWn8 } from '../shared/utils/wn8';
 import { canSimulate, preparePlan, simulate } from '../shared/utils/wn8-lab';
-import { parseLabAverage, wn8Label } from '../renderer/utils/format';
+import { parseLabAverage, ratingHint, wn8Label } from '../renderer/utils/format';
 
 const expected = { expDmg: 1000, expFrag: 1, expSpot: 1, expDef: 0.5, expWinRate: 0.5 };
 const sample: Wn8TankSample = {
@@ -16,10 +16,14 @@ const light: Wn8TankSample = {
 };
 
 describe('classic WN8 scenarios', () => {
-  it('distinguishes estimated ratings, measured zero and missing scores', () => {
-    expect(wn8Label(527, true)).toBe('≈527');
+  it('keeps scores numeric and explains counter estimates in the rating hint', () => {
+    expect(wn8Label(527)).toBe('527');
     expect(wn8Label(0)).toBe('0');
-    expect(wn8Label(null, true)).toBe('—');
+    expect(wn8Label(null)).toBe('—');
+    expect(ratingHint('WN8', false)).toBeUndefined();
+    expect(ratingHint('WN8', true)).toContain('WN8 includes results estimated from counters');
+    expect(ratingHint('WNX', true, true)).toMatch(/WNX includes results estimated from counters.*Tomato.gg/);
+    expect(ratingHint('WNX', false, true)).not.toContain('estimated');
   });
 
   it('accepts both decimal separators, preserving zero and rejecting malformed averages', () => {

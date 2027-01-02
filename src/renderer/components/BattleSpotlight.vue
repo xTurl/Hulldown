@@ -9,7 +9,7 @@ import { battleStatus, battleTimes } from '../utils/battleStatus';
 import { validLifetime } from '../../shared/utils/training';
 import { computed } from 'vue';
 import type { BattleRecord } from '../../shared/types';
-import { wn8Label, clock, date, duration, number } from '../utils/format';
+import { ratingHint, wn8Label, clock, date, duration, number } from '../utils/format';
 import { isReport } from '../utils/drill';
 import { useScanStore } from '../stores/scan';
 
@@ -67,7 +67,7 @@ const timing = computed(() => {
         </div>
         <div>
           <dt>WN8</dt>
-          <dd>{{ wn8Label(battle.wn8, battle.statsEstimated) }}</dd>
+          <dd :title="ratingHint('WN8', battle.wn8 != null && battle.statsEstimated)">{{ wn8Label(battle.wn8) }}</dd>
         </div>
         <div>
           <dt>WNX</dt>

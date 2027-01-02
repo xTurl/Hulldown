@@ -12,7 +12,7 @@ import type { ReplayMapStat, SessionSummary, ProgressSnapshot } from '../../shar
 import { getWn8Color, getWrColor } from '../../shared/utils/wn8';
 import { dayOptions } from '../../shared/utils/periods';
 import { DAY, MINUTE } from '../../shared/utils/time';
-import { wn8Label, fixed, wnxDescription, clock, date, number, signed } from '../utils/format';
+import { ratingHint, wn8Label, fixed, wnxDescription, clock, date, number, signed } from '../utils/format';
 import TrendBars, { type TrendBar } from '../components/TrendBars.vue';
 import CareerTrend from '../components/CareerTrend.vue';
 import Icon from '../components/Icon.vue';
@@ -111,8 +111,8 @@ const sessionBars = computed<TrendBar[]>(() =>
     .map((s) => {
       const value = s.battles ? (s[sessionMetric.value] ?? null) : null;
       const amount = value == null ? null : Math.round(value * 10) / 10;
-      const label = sessionMetric.value === 'wnx' ? wnxCaption(amount, s.wnxEstimated, s.wnxFallback)
-        : sessionMetric.value === 'wn8' && amount != null ? wn8Label(amount, s.wn8Estimated)
+      const estimated = sessionMetric.value === 'wn8' ? s.wn8Estimated : sessionMetric.value === 'wnx' && s.wnxEstimated;
+      const label = sessionMetric.value === 'wnx' ? wnxCaption(amount, s.wnxFallback)
         : amount == null ? tr('No data') : number(amount) + (sessionMetric.value === 'winRate' ? '%' : '');
       return {
         id: String(s.startedAt),
@@ -122,7 +122,8 @@ const sessionBars = computed<TrendBar[]>(() =>
         to: sessionLink(s),
         detail: sessionDate(s) + ' · ' +
           (sessionMetric.value === 'wnx' ? ratedBattles(s.wnxRated, s.total)
-            : sessionMetric.value === 'wn8' ? ratedBattles(s.rated, s.total) : s.battles + '/' + s.total + tr(' results')),
+            : sessionMetric.value === 'wn8' ? ratedBattles(s.rated, s.total) : s.battles + '/' + s.total + tr(' results')) +
+          (amount != null && estimated ? ' · ' + tr('Rating includes results estimated from counters.') : ''),
         partial: s.reports < s.total,
       };
     }),
@@ -228,8 +229,8 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       </div>
       <div v-if="recent?.battles" class="tools note mb-3">
         <b class="text-fg">{{ $t('Local replays') }} · {{ number(recent.battles) }} {{ $noun(recent.battles, 'battle') }}</b>
-        <strong v-if="recent.wn8 != null" class="rating" :style="{ '--rating': getWn8Color(recent.wn8) }">
-          {{ wn8Label(recent.wn8, recent.wn8Estimated) }} WN8 <template v-if="recent.rated !== recent.battles">· {{ ratedBattles(recent.rated, recent.battles) }}</template>
+        <strong v-if="recent.wn8 != null" :title="ratingHint('WN8', recent.wn8Estimated)" class="rating" :style="{ '--rating': getWn8Color(recent.wn8) }">
+          {{ wn8Label(recent.wn8) }} WN8 <template v-if="recent.rated !== recent.battles">· {{ ratedBattles(recent.rated, recent.battles) }}</template>
         </strong>
         <strong><WnxValue :value="recent.wnx" :fallback="recent.wnxFallback" :estimated="recent.wnxEstimated" /> WNX
           <template v-if="recent.wnxRated !== recent.battles">· {{ ratedBattles(recent.wnxRated, recent.battles) }}</template>
@@ -265,7 +266,6 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
       </div>
       <p class="note mb-2">
         {{ $t('Select a bar or row to review all starts. Stripes mark missing reports. Credits use full reports only.') }}
-        <template v-if="sessions.some(s => s.wn8Estimated || s.wnxEstimated)"> ≈ {{ $t('Rating includes results estimated from counters.') }}</template>
         <template v-if="sessions.some(s => s.wnxFallback)"> * {{ $t('Tomato.gg fallback') }}</template>
       </p>
       <div class="overflow-x-auto">
@@ -313,8 +313,8 @@ const playerWR = computed(() => (career.value?.battles ? (100 * career.value.win
               <td>{{ s.battles ? fixed(s.winRate, 1) + '%' : '—' }}</td>
               <td>{{ s.battles ? number(s.avgDamage) : '—' }}</td>
               <td :title="ratedBattles(s.rated, s.total)">
-                <span v-if="s.wn8 != null" class="rating" :style="{ '--rating': getWn8Color(s.wn8) }">{{
-                  wn8Label(s.wn8, s.wn8Estimated)
+                <span v-if="s.wn8 != null" :title="ratingHint('WN8', s.wn8Estimated)" class="rating" :style="{ '--rating': getWn8Color(s.wn8) }">{{
+                  wn8Label(s.wn8)
                 }}</span
                 ><span v-else>—</span>
                 <small v-if="s.rated !== s.battles" class="block dim">{{ ratedBattles(s.rated, s.total) }}</small>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { SessionSummary } from '../../shared/types';
-import { clock, date, fixed, number, signed, wn8Label } from '../utils/format';
+import { clock, date, fixed, number, signed, ratingHint } from '../utils/format';
 const props = defineProps<{ sessions: SessionSummary[]; limit: number }>();
 const older = ref<SessionSummary[]>([]);
 const sessions = computed(() => [...props.sessions, ...older.value]);
@@ -44,11 +44,13 @@ const rows = computed(() => metrics.map(([name, get]) => {
   const cells = values.map((n, i) => {
     const s = pair.value[i];
     if (n == null) return '—';
-    if (name === 'WN8') return wn8Label(n, s.wn8Estimated) + ' (' + s.rated + ')';
-    if (name === 'WNX') return wn8Label(n, s.wnxEstimated) + (s.wnxFallback ? '*' : '') + ' (' + s.wnxRated + ')';
+    if (name === 'WN8') return number(n) + ' (' + s.rated + ')';
+    if (name === 'WNX') return number(n) + (s.wnxFallback ? '*' : '') + ' (' + s.wnxRated + ')';
     return name === 'Win rate' ? fixed(n, 1) + '%' : number(n);
   });
-  return { name, cells, delta: a == null || b == null ? '—' : name === 'Win rate'
+  const hints = pair.value.map(s => name === 'WN8' ? ratingHint('WN8', s.wn8Estimated)
+    : name === 'WNX' ? ratingHint('WNX', s.wnxEstimated, s.wnxFallback) : undefined);
+  return { name, cells, hints, delta: a == null || b == null ? '—' : name === 'Win rate'
     ? signed(Math.round((a - b) * 10) / 10) + ' pp' : signed(a - b) };
 }));
 </script>
@@ -71,7 +73,7 @@ const rows = computed(() => metrics.map(([name, get]) => {
         <tbody>
           <tr><td>{{ $t('Full reports / results / starts') }}</td><td v-for="s in pair" :key="s.startedAt">{{ s.reports }} / {{ s.battles }} / {{ s.total }}</td><td /></tr>
           <tr v-for="row in rows" :key="row.name"><td>{{ $t(row.name) }}</td>
-            <td v-for="(value,i) in row.cells" :key="i">{{ value }}</td><td>{{ row.delta }}</td>
+            <td v-for="(value,i) in row.cells" :key="i" :title="row.hints[i]">{{ value }}</td><td>{{ row.delta }}</td>
           </tr>
         </tbody>
       </table>

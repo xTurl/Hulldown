@@ -13,7 +13,7 @@ import { battleStatus } from '../utils/battleStatus';
 import { computed, ref, shallowRef } from 'vue';
 import { uiEvent } from '../diagnostics';
 import type { SessionReview } from '../../shared/types';
-import { wn8Label, clock, date, number } from '../utils/format';
+import { ratingHint, wn8Label, clock, date, number } from '../utils/format';
 import { useBattlesInvalidation } from '../composables/useBattlesInvalidation';
 import { useScanStore } from '../stores/scan';
 import { useBattleStore } from '../stores/battle';
@@ -154,7 +154,7 @@ useBattlesInvalidation(load);
             </span>
             <b :class="b.result">{{ $t(battleStatus(b, scan.lastScan || Date.now())) }}</b>
             <span v-if="b.result !== 'incomplete'"
-              >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} {{ wn8Label(b.wn8, b.statsEstimated) }} WN8 ·
+              >{{ b.statsEstimated ? $t('Est. ') : '' }}{{ number(b.damage) }} {{ $t('damage ·') }} <span :title="ratingHint('WN8', b.wn8 != null && b.statsEstimated)">{{ wn8Label(b.wn8) }} WN8</span> ·
               <WnxValue :value="b.wnx" :estimated="b.statsEstimated" :fallback="b.wnxFallback" /> WNX</span
             >
           </button>

@@ -10,7 +10,7 @@ import { computed, nextTick, onActivated, ref } from 'vue';
 import type { BattleRecord, SessionReview, SessionSort } from '../../shared/types';
 import { getWn8Color } from '../../shared/utils/wn8';
 import { tankTypeIcon } from '../utils/tankDisplay';
-import { wn8Label, clock, date, number, wnxDescription } from '../utils/format';
+import { ratingHint, wn8Label, clock, date, number, wnxDescription } from '../utils/format';
 import Icon from './Icon.vue';
 import TankThumbnail from './TankThumbnail.vue';
 
@@ -196,8 +196,9 @@ defineExpose({ jump, resetScroll, scrolled: () => !!(resume?.top || scroller.val
             <td v-for="key in ['damage', 'assist', 'kills'] as const" :key="key" :data-field="key">
               {{ b.result === 'incomplete' ? '—' : number(b[key]) }}
             </td>
-            <td data-field="wn8" :class="{ rating: b.wn8 != null }" :style="{ '--rating': getWn8Color(b.wn8 ?? 0) }">
-              {{ wn8Label(b.wn8, b.statsEstimated) }}
+            <td data-field="wn8" :title="ratingHint('WN8', b.wn8 != null && b.statsEstimated)"
+              :class="{ rating: b.wn8 != null }" :style="{ '--rating': getWn8Color(b.wn8 ?? 0) }">
+              {{ wn8Label(b.wn8) }}
             </td>
             <td data-field="wnx">
               <WnxValue :value="b.wnx" :fallback="b.wnxFallback" :estimated="b.statsEstimated" />

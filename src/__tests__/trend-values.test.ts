@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { accountRatings, barScale, chartDestination, ratedBattles, wnxCaption } from '../renderer/components/trend-values';
 
 describe('Trend presentation', () => {
-  it('retains the WNX estimate and fallback in chart captions without confusing zero with no data', () => {
-    expect(wnxCaption(859, true)).toBe('≈859');
-    expect(wnxCaption(0, false)).toBe('0');
-    expect(wnxCaption(null, true)).toBe('No data');
-    expect(wnxCaption(859, false, 1)).toContain('Tomato.gg');
+  it('shows plain WNX scores in captions and keeps the fallback and missing data distinct', () => {
+    expect(wnxCaption(859)).toBe('859');
+    expect(wnxCaption(0)).toBe('0');
+    expect(wnxCaption(null)).toBe('No data');
+    expect(wnxCaption(859, 1)).toBe('859 * Tomato.gg fallback');
   });
   it('keeps win rates absolute and other metrics relative to the visible maximum', () => {
     expect(barScale('winRate', [30, 35])).toBe(100);

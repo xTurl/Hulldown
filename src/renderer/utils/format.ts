@@ -1,4 +1,4 @@
-import { language, locale } from '../i18n';
+import { language, locale, tr } from '../i18n';
 
 export function dateFormatter(options: Intl.DateTimeFormatOptions) {
   const formats = {
@@ -28,8 +28,15 @@ export function parseLabAverage(text: string) {
   return /^(?:\d+(?:[.,]\d{0,2})?|[.,]\d{1,2})$/.test(value) ? Number(value.replace(',', '.')) : NaN;
 }
 export const number = (n: number) => n.toLocaleString(locale.value);
-export function wn8Label(value?: number | null, estimated = false) {
-  return value == null ? '—' : (estimated ? '≈' : '') + number(value);
+export function wn8Label(value?: number | null) {
+  return value == null ? '—' : number(value);
+}
+export function ratingHint(metric: 'WN8' | 'WNX', estimated?: boolean, fallback?: boolean | number) {
+  const notes = [];
+  if (estimated) notes.push(tr(metric === 'WN8' ? 'This WN8 includes results estimated from counters.'
+    : 'This WNX includes results estimated from counters.'));
+  if (metric === 'WNX' && fallback) notes.push(tr('Tomato.gg uses fallback values for some tanks in this sample.'));
+  return notes.join(' ') || undefined;
 }
 export const signed = (n: number) => n.toLocaleString(locale.value, { signDisplay: 'exceptZero' });
 export const clock = dateFormatter({ hour: '2-digit', minute: '2-digit' });

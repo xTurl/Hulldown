@@ -18,7 +18,8 @@
 ### Vehicles, ratings and updates
 
 - Vehicle selectors and battle reports use models, nation flags, tiers and mastery badges from your local game files when available. The session shows account WTR and Personal Rating separately from filtered results.
-- See which WN8 and WNX results include estimates, how many battles each rating covers and when WNX uses fallback values. Session XP, net credits and gun marks come from full reports.
+- WN8 and WNX scores no longer show an approximation sign. Hover over a score to see whether it includes estimates from tank counters. Battle counts still show rating coverage, and an asterisk marks WNX fallback values.
+- Session XP, net credits and gun marks come from full reports.
 - Supported Windows installations can download and verify signed update packages in Hulldown. Choose **Restart and install** when ready. Manual downloads remain available on Windows and Linux.
 
 ## v1.17.2

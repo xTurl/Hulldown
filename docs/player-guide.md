@@ -77,7 +77,7 @@ The log remembers the period, tank, full-report filter and sorting for this acco
 
 **Account** shows the latest available [World of Tanks Rating (WTR)](https://developers.wargaming.net/reference/all/wot/account/wtr/) and [Personal Rating (PR)](https://developers.wargaming.net/reference/eu/wot/account/info/) from public WG sync. Session filters leave both ratings unchanged. Select **Sync WG data** in the player menu to refresh them.
 
-The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. An approximation sign marks a rating that includes a counter estimate. When the lab uses fewer battles, the number beside its link counts the full reports rated by that formula. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
+The count beside each rating tells you how many battles contributed. A star indicates that Tomato.gg supplied fallback values for at least one tank. Hover over a WN8 or WNX score to check whether it includes results estimated from tank counters. When the lab uses fewer battles, the number beside its link counts the full reports rated by that formula. A dash means the rating is unavailable. Filtering by map changes the set of battles and has no rating multiplier.
 
 Open the player menu to compare **Battles used** for WN8 and WNX with **Battles on WG account**. Hulldown calculates each rating from tank statistics, so a tank with missing data can lower the count for one rating. If either count is higher than the account total, Wargaming may have updated the tank statistics first. Try **Sync WG data** again in a few minutes.
 

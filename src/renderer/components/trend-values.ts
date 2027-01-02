@@ -2,9 +2,9 @@ import { noun, tr } from '../i18n';
 import type { PlayerInfo } from '../../shared/types';
 import { number } from '../utils/format';
 
-export function wnxCaption(value: number | null, estimated: boolean, fallback?: number) {
+export function wnxCaption(value: number | null, fallback?: number) {
   if (value == null) return tr('No data');
-  return (estimated ? '≈' : '') + number(value) +
+  return number(value) +
     (fallback ? ' * ' + tr('Tomato.gg fallback') : '');
 }
 

@@ -5,7 +5,7 @@ import type { SessionQuery, SessionReview } from '../../shared/types';
 import { COACH_PERIODS } from '../../shared/utils/periods';
 import { getWn8Color } from '../../shared/utils/wn8';
 import { getWnxColor } from '../../shared/utils/wnx';
-import { fixed, number, wnxDescription } from '../utils/format';
+import { fixed, number, ratingHint, wnxDescription } from '../utils/format';
 import LastBattleChange from './LastBattleChange.vue';
 
 const props = defineProps<{ review: SessionReview; filters?: SessionQuery; monitor?: boolean }>();
@@ -38,9 +38,9 @@ const labQuery = computed(() => {
         >
       </dt>
       <dd>
-        <strong :class="{ rating: stats.wn8 != null }" :style="{ '--rating': getWn8Color(stats.wn8 ?? 0) }">
-          <small v-if="stats.wn8 != null && !filters?.reportsOnly && review.wn8Estimated"
-            :title="$t('This WN8 includes results estimated from counters.')">≈</small>{{ stats.wn8 == null ? '—' : number(stats.wn8) }}
+        <strong :class="{ rating: stats.wn8 != null }" :style="{ '--rating': getWn8Color(stats.wn8 ?? 0) }"
+          :title="ratingHint('WN8', stats.wn8 != null && !filters?.reportsOnly && review.wn8Estimated)">
+          {{ stats.wn8 == null ? '—' : number(stats.wn8) }}
         </strong>
         <LastBattleChange :value="change?.wn8" />
       </dd>
@@ -59,9 +59,9 @@ const labQuery = computed(() => {
           >Lab<template v-if="review.reports.wnxRated !== stats.wnxRated"> · {{ review.reports.wnxRated }}</template> <Icon name="next" class="size-4" /></router-link>
       </dt>
       <dd>
-        <strong :class="{ rating: stats.wnx != null }" :style="{ '--rating': getWnxColor(stats.wnx ?? 0) }">
-          <small v-if="stats.wnx != null && !filters?.reportsOnly && review.wnxEstimated"
-            :title="$t('This WNX includes results estimated from counters.')">≈</small>{{ stats.wnx == null ? '—' : number(stats.wnx) }}
+        <strong :class="{ rating: stats.wnx != null }" :style="{ '--rating': getWnxColor(stats.wnx ?? 0) }"
+          :title="ratingHint('WNX', stats.wnx != null && !filters?.reportsOnly && review.wnxEstimated, stats.wnxFallback)">
+          {{ stats.wnx == null ? '—' : number(stats.wnx) }}
         </strong>
         <LastBattleChange :value="change?.wnx" />
       </dd>
@@ -136,7 +136,6 @@ const labQuery = computed(() => {
   grid-template-rows: subgrid;
   grid-row: span 2;
 }
-.figures:not(.monitor) strong:has(small) { font-size: .85em; }
 .figures div:first-child {
   padding-left: 0;
 }
